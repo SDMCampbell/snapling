@@ -1,0 +1,213 @@
+/**
+ * Snapling shared contracts.
+ *
+ * This file is the agreement between the four modules:
+ *   engine/ + room/   -> Game, PhysicsWorld, input, camera, the blank room
+ *   capture/ + voxel/ -> photo -> VoxelModel pipeline
+ *   avatar/           -> VoxelModel -> living, physically simulated creature
+ *   ui/               -> mobile screens, storage, wiring everything together
+ *
+ * Change it only by agreement (the project lead owns it). Additive changes are OK
+ * if every module still compiles.
+ *
+ * Conventions:
+ *   - Units are meters and seconds. +Y is up. Gravity is -9.81 Y.
+ *   - The room floor is the plane y = 0. The room is ~6m x 6m, centered on the origin.
+ *   - A VoxelModel's "front" (the side the photo was taken from) faces +Z.
+ */
+import type * as THREE from 'three';
+import type JoltNS from 'jolt-physics';
+
+// ---------------------------------------------------------------------------
+// Jolt typing helpers
+// ---------------------------------------------------------------------------
+
+/** The initialised Jolt module (what `await initJolt()` resolves to). */
+export type JoltApi = typeof JoltNS;
+
+// ---------------------------------------------------------------------------
+// Voxel data (produced by capture/voxel, consumed by avatar + ui)
+// ---------------------------------------------------------------------------
+
+export type Archetype = 'blob' | 'biped' | 'quadruped' | 'object';
+
+export interface VoxelModelMeta {
+  name: string;
+  source: 'photo' | 'demo';
+  createdAt: number; // epoch ms
+  /** Best guess at body plan. 'blob' is the safe default. */
+  archetype: Archetype;
+  /** Small JPEG/PNG data URL of the cut-out subject, for gallery cards. */
+  thumbnail?: string;
+  /** Where the eyes should sit, in voxel coordinates (float). Optional hint. */
+  eyeHint?: { left: Vec3; right: Vec3 };
+}
+
+export interface Vec3 { x: number; y: number; z: number }
+
+export interface VoxelModel {
+  /** Grid dimensions in voxels. Each axis <= 48. */
+  size: Vec3;
+  /** Edge length of one voxel in meters (so the whole creature is ~0.4-0.9m tall). */
+  voxelSize: number;
+  /**
+   * Dense grid, index = x + y * size.x + z * size.x * size.y.
+   * 0 = empty, n > 0 = palette[n - 1].
+   * y = 0 is the bottom (feet), z = size.z - 1 is the front face.
+   */
+  data: Uint16Array;
+  /** Colors as 0xRRGGBB, sRGB. <= 256 entries. */
+  palette: number[];
+  meta: VoxelModelMeta;
+}
+
+export const voxelIndex = (m: Pick<VoxelModel, 'size'>, x: number, y: number, z: number) =>
+  x + y * m.size.x + z * m.size.x * m.size.y;
+
+// ---------------------------------------------------------------------------
+// Photo -> voxel pipeline (capture/)
+// ---------------------------------------------------------------------------
+
+export type PipelineStage =
+  | 'loading-image'
+  | 'loading-models'   // downloading / warming ML models (first run only)
+  | 'segmenting'       // cutting the subject out of the background
+  | 'estimating-depth'
+  | 'voxelizing'
+  | 'done';
+
+export interface PipelineProgress {
+  stage: PipelineStage;
+  /** 0..1 within the whole pipeline. */
+  progress: number;
+  /** Short human text, e.g. "Downloading brain (12 MB)". */
+  message: string;
+}
+
+export interface PhotoToVoxelOptions {
+  /** Target resolution on the longest axis. Default 32. */
+  resolution?: number;
+  /** 'auto' tries ML models then falls back to the heuristic path. */
+  quality?: 'auto' | 'heuristic';
+  onProgress?: (p: PipelineProgress) => void;
+  signal?: AbortSignal;
+}
+
+/** Implemented in src/capture/index.ts */
+export type PhotoToVoxel = (image: Blob | HTMLImageElement | ImageBitmap, opts?: PhotoToVoxelOptions) => Promise<VoxelModel>;
+
+// ---------------------------------------------------------------------------
+// Engine (engine/, room/)
+// ---------------------------------------------------------------------------
+
+/** Object layers. Two-layer setup like the Jolt samples. */
+export const LAYER_NON_MOVING = 0;
+export const LAYER_MOVING = 1;
+
+export interface PhysicsWorld {
+  readonly Jolt: JoltApi;
+  readonly jolt: JoltNS.JoltInterface;
+  readonly system: JoltNS.PhysicsSystem;
+  readonly bodyInterface: JoltNS.BodyInterface;
+  /** Fixed physics timestep in seconds (1/60). */
+  readonly fixedDt: number;
+  /** Called before every fixed physics step (apply forces / drive soft bodies here). */
+  onPreStep(cb: (dt: number) => void): () => void;
+  /** Called after every fixed physics step. */
+  onPostStep(cb: (dt: number) => void): () => void;
+  /** Cast a ray against the physics world. Returns null on miss. */
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null;
+}
+
+export interface RayHit {
+  bodyId: JoltNS.BodyID;
+  point: THREE.Vector3;
+  distance: number;
+}
+
+/**
+ * Anything in the world that wants per-frame updates and touch interaction.
+ * The engine calls update() once per rendered frame (after physics steps),
+ * and routes pointer interaction through pick()/GrabHandle.
+ */
+export interface Entity {
+  readonly object3d: THREE.Object3D;
+  /** Per render frame, after physics. dt in seconds (clamped). */
+  update(dt: number, time: number): void;
+  /**
+   * Called when the player touches the screen. Return a handle if this entity
+   * accepts the grab (closest hit wins), else null.
+   */
+  pick?(ray: THREE.Ray): GrabCandidate | null;
+  dispose(): void;
+}
+
+export interface GrabCandidate {
+  distance: number; // along the ray
+  begin(): GrabHandle;
+}
+
+export interface GrabHandle {
+  /** World-space point the finger is dragging toward (on a camera-facing plane). */
+  move(target: THREE.Vector3): void;
+  /** Finger lifted. velocity = finger's world-space velocity (m/s) for flings. */
+  release(velocity: THREE.Vector3): void;
+}
+
+/** A quick tap (no drag). Entities may react (poke, boop). */
+export interface TapEvent {
+  ray: THREE.Ray;
+  screen: { x: number; y: number };
+}
+
+export interface Game {
+  readonly scene: THREE.Scene;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly physics: PhysicsWorld;
+  readonly canvas: HTMLCanvasElement;
+  add(entity: Entity): void;
+  remove(entity: Entity): void;
+  /** Point the orbit camera at a world position (smoothly). */
+  focus(target: THREE.Vector3): void;
+  /** Spawn a small particle burst (dust, sparkles, stars) at a point. */
+  burst(kind: 'dust' | 'sparkle' | 'stars', at: THREE.Vector3): void;
+  /** Subscribe to taps that did not start a grab. */
+  onTap(cb: (e: TapEvent) => void): () => void;
+  /** Where the player's finger currently is in world space (for "look at me"), or null. */
+  readonly pointerWorld: THREE.Vector3 | null;
+  pause(): void;
+  resume(): void;
+  dispose(): void;
+}
+
+/** Implemented in src/engine/index.ts */
+export type CreateGame = (container: HTMLElement) => Promise<Game>;
+
+// ---------------------------------------------------------------------------
+// Avatar (avatar/)
+// ---------------------------------------------------------------------------
+
+export type Mood = 'idle' | 'curious' | 'happy' | 'dizzy' | 'scared' | 'sleepy';
+
+export interface Avatar extends Entity {
+  readonly model: VoxelModel;
+  readonly mood: Mood;
+  /** World-space center of mass. */
+  readonly position: THREE.Vector3;
+  /** Teleport (used when spawning / resetting). */
+  placeAt(p: THREE.Vector3): void;
+  /** Trigger a named reaction from UI buttons. */
+  act(action: 'jump' | 'wave' | 'spin' | 'sleep' | 'wake'): void;
+  onMoodChange(cb: (m: Mood) => void): () => void;
+}
+
+/** Implemented in src/avatar/index.ts */
+export type CreateAvatar = (game: Game, model: VoxelModel) => Avatar;
+
+// ---------------------------------------------------------------------------
+// Room (room/)
+// ---------------------------------------------------------------------------
+
+/** Implemented in src/room/index.ts. Returns the room entity (walls, floor, light). */
+export type CreateRoom = (game: Game) => Entity;
