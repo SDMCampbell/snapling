@@ -1,14 +1,18 @@
 import * as THREE from 'three';
+import type { BurstKind } from '../core/contracts';
 
-export type BurstKind = 'dust' | 'sparkle' | 'stars';
+export type { BurstKind };
 
-const CAPACITY = 384;
+const CAPACITY = 512;
 const CELL_DUST = 0;
 const CELL_SPARKLE = 1;
 const CELL_STAR = 2;
-const CELLS = 3;
+const CELL_RING = 3;
+const CELL_POW = 4;
+const CELL_CHUNK = 5;
+const CELLS = 6;
 
-/** Draws a 3-cell sprite atlas: soft puff, 4-point twinkle, 5-point star. */
+/** Draws the sprite atlas: soft puff, 4-point twinkle, 5-point star, shock ring, comic POW flash, voxel chunk. */
 function makeAtlas(): THREE.Texture {
   const cell = 64;
   const canvas = document.createElement('canvas');
@@ -69,6 +73,46 @@ function makeAtlas(): THREE.Texture {
     g.fillStyle = '#fff';
     path();
     g.fill();
+  }
+
+  // 3: shock ring
+  {
+    const cx = cell * 3.5, cy = cell * 0.5;
+    g.lineWidth = cell * 0.09;
+    g.strokeStyle = '#fff';
+    g.beginPath();
+    g.arc(cx, cy, cell * 0.4, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = cell * 0.04;
+    g.strokeStyle = 'rgba(255,255,255,0.5)';
+    g.beginPath();
+    g.arc(cx, cy, cell * 0.31, 0, Math.PI * 2);
+    g.stroke();
+  }
+  // 4: comic "POW" flash: irregular spiky burst
+  {
+    const cx = cell * 4.5, cy = cell * 0.5;
+    const spikes = 11;
+    g.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const a = (i / (spikes * 2)) * Math.PI * 2 + 0.2;
+      const jag = [1, 0.82, 0.95, 0.75, 1, 0.88][i % 6];
+      const rad = (i % 2 === 0 ? cell * 0.48 * jag : cell * 0.24);
+      const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.closePath();
+    g.fillStyle = '#fff';
+    g.fill();
+  }
+  // 5: voxel chunk: a little bevelled square (lighter top-left edge reads as a cube)
+  {
+    const x0 = cell * 5 + cell * 0.2, y0 = cell * 0.2, w = cell * 0.6;
+    g.fillStyle = 'rgba(255,255,255,0.78)';
+    g.fillRect(x0, y0, w, w);
+    g.fillStyle = '#fff';
+    g.fillRect(x0, y0, w, w * 0.22);
+    g.fillRect(x0, y0, w * 0.22, w);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -155,7 +199,11 @@ export class Particles {
   private aliveCount = 0;
   private dirty = false;
 
-  constructor() {
+  private readonly camera: THREE.Camera | null;
+  private readonly toCam = new THREE.Vector3();
+
+  constructor(camera?: THREE.Camera) {
+    this.camera = camera ?? null;
     this.pos = new Float32Array(CAPACITY * 3);
     this.col = new Float32Array(CAPACITY * 3);
     this.alpha = new Float32Array(CAPACITY);
@@ -261,6 +309,41 @@ export class Particles {
           -2.2, 2.6, (R() - 0.5) * 6, 1, 1,
         );
       }
+    } else if (kind === 'impact') {
+      // Comic hit flash: pulled toward the camera so the creature doesn't hide it.
+      let x = at.x, y = at.y, z = at.z;
+      if (this.camera) {
+        const d = this.toCam.copy(this.camera.position).sub(at);
+        const len = d.length();
+        if (len > 1e-4) { d.multiplyScalar(Math.min(0.22, len * 0.5) / len); x += d.x; y += d.y; z += d.z; }
+      }
+      this.spawn(x, y, z, 0, 0, 0, 0xfff3b0, 0.1, 0.15, 0.22, CELL_POW, 0, 0, (R() - 0.5) * 4, 0, 0.9);
+      this.spawn(x, y, z, 0, 0, 0, 0xffffff, 0.22, 0.06, 0.42, CELL_RING, 0, 0, 0, 0, 0.75);
+      const n = 7;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + R() * 0.6;
+        const b = (R() - 0.3) * 1.2;
+        const sp = 3 + R() * 2.5;
+        this.spawn(
+          x, y, z,
+          Math.cos(a) * sp, Math.sin(b) * sp * 0.6 + 0.6, Math.sin(a) * sp,
+          k % 2 ? 0xfff1a8 : 0xffffff, 0.16 + R() * 0.08, 0.05, 0.01, CELL_SPARKLE,
+          -3, 7, 0, 0, 1,
+        );
+      }
+    } else if (kind === 'debris') {
+      const colors = [0xf4efe6, 0xe6dccd, 0xd9cbbb, 0xfffaf2, 0xc9b9a8];
+      const n = 10;
+      for (let k = 0; k < n; k++) {
+        const a = R() * Math.PI * 2;
+        const sp = 1.2 + R() * 2.2;
+        this.spawn(
+          at.x, at.y, at.z,
+          Math.cos(a) * sp, 1.2 + R() * 2.4, Math.sin(a) * sp,
+          colors[k % colors.length], 0.9 + R() * 0.5, 0.05 + R() * 0.035, 0.04, CELL_CHUNK,
+          -9.8, 0.6, (R() - 0.5) * 14, 0, 1,
+        );
+      }
     } else {
       // dizzy stars: a ring that pops outward and drifts upward while spinning
       const colors = [0xffd84a, 0xffe98a, 0xffc23d];
@@ -307,16 +390,23 @@ export class Particles {
       p[i3] += v[i3] * dt;
       p[i3 + 1] += v[i3 + 1] * dt;
       p[i3 + 2] += v[i3 + 2] * dt;
-      if (p[i3 + 1] < 0.01) { p[i3 + 1] = 0.01; v[i3 + 1] = Math.abs(v[i3 + 1]) * 0.3; }
+      if (p[i3 + 1] < 0.02) {
+        p[i3 + 1] = 0.02;
+        v[i3 + 1] = Math.abs(v[i3 + 1]) * 0.35;
+        v[i3] *= 0.6;
+        v[i3 + 2] *= 0.6;
+        this.spin[i] *= 0.5;
+      }
 
       const t = age / life;
       // pop in fast, then ease to the end size
-      const popIn = Math.min(1, age / 0.08);
+      const c = this.cell[i];
+      const popIn = c === CELL_RING || c === CELL_POW ? 1 : Math.min(1, age / 0.08);
       const ease = 1 - (1 - t) * (1 - t);
       let s = (this.size0[i] + (this.size1[i] - this.size0[i]) * ease) * (0.4 + 0.6 * popIn);
       if (this.twinkle[i] > 0) s *= 0.75 + 0.25 * Math.sin(time * 28 + i * 1.7);
       this.size[i] = s;
-      const fadeOut = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+      const fadeOut = c === CELL_RING ? 1 - t : t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
       this.alpha[i] = this.alpha0[i] * fadeOut * fadeOut;
       this.rot[i] += this.spin[i] * dt;
     }

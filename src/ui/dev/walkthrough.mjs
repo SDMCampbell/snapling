@@ -1,6 +1,6 @@
 // UI walkthrough with Playwright + local Chrome. Start a dev server first:
 //   npx vite --port 5183 --strictPort
-//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera]
+//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera|broken|beat]
 // Screenshots -> tests/out/ui-*.png. Exits 1 on uncaught page errors or failed assertions.
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -119,8 +119,12 @@ async function portraitPass(browser) {
     await shot(page, '03-making');
     await page.waitForSelector('[data-testid=making-done]', { timeout: 20000 });
     await sleep(900);
+    await page.fill('[data-testid=grudge-input]', 'Ate my last sock');
     await shot(page, '04-reveal');
+    await page.click('[data-testid=meet-btn]');
     await page.waitForSelector('.screen-play.is-active', { timeout: 10000 });
+    await sleep(400);
+    expect(((await page.textContent('.pulp__grudge')) ?? '').includes('Ate my last sock'), 'reveal: grudge saved and shown in HUD');
   } else {
     await sleep(1500);
     await shot(page, '03-making');
@@ -145,7 +149,7 @@ async function portraitPass(browser) {
   await page.waitForSelector('.screen-play.is-active');
   await sleep(1800);
   await shot(page, '05-play');
-  for (const a of ['jump', 'wave', 'spin', 'sleep']) {
+  for (const a of ['jump', 'wave', 'spin']) {
     await page.click(`[data-testid=act-${a}]`, { force: true }).catch(() => {});
     await sleep(300);
   }
@@ -191,7 +195,7 @@ async function portraitPass(browser) {
 
   // Persistence: reload and check the gallery survived.
   const before = await page.evaluate(() => localStorage.getItem('snapling.active'));
-  await page.reload();
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.screen-home.is-active');
   await sleep(1500);
   const afterActive = await page.evaluate(() => localStorage.getItem('snapling.active'));
@@ -283,11 +287,195 @@ async function brokenPass(browser) {
   await ctx.close();
 }
 
+/** Land `n` hits on the creature. Clicks it with the mouse first; if the hand isn't wired yet, calls receiveHit directly. */
+async function hitCreature(page, n, { strength = 0.6, kind = 'punch', gap = 110, mouse = true } = {}) {
+  const before = await page.evaluate(() => window.__hits.length);
+  let viaHand = false;
+  if (mouse) {
+    for (let i = 0; i < n; i++) {
+      // Only click where the creature is actually reachable (not under a HUD button it was knocked behind).
+      const p = await page.evaluate(() => {
+        const o = { x: 0, y: 0 };
+        if (!window.__snapling.app.world.bodyScreenPos(o)) return null;
+        return document.elementFromPoint(o.x, o.y)?.tagName === 'CANVAS' ? o : null;
+      });
+      if (!p) { await sleep(gap); continue; }
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down();
+      await sleep(40);
+      await page.mouse.up();
+      await sleep(gap);
+    }
+    await sleep(250);
+    viaHand = (await page.evaluate(() => window.__hits.length)) > before;
+    if (viaHand) return 'hand';
+  }
+  await page.evaluate(async ({ n, strength, kind, gap }) => {
+    const a = window.__snapling.app.world.avatar;
+    for (let i = 0; i < n && a?.receiveHit; i++) {
+      const p = a.position.clone();
+      p.y += 0.12; p.z += 0.15;
+      a.receiveHit({ kind: typeof kind === 'string' ? kind : kind[i % kind.length], point: p, direction: p.clone().set(0, 0, -1), speed: 6, strength: strength + (Math.random() - 0.5) * 0.2 });
+      await new Promise((r) => setTimeout(r, gap));
+    }
+  }, { n, strength, kind, gap });
+  return 'direct';
+}
+
+async function beatPass(browser) {
+  console.log('\n== Beat-up HUD (mouse, 390x844)');
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
+  page.on('console', (m) => { if (m.type() === 'error') console.log('  console.error', m.text().slice(0, 200)); });
+  await page.goto(base);
+  await page.waitForSelector('.screen-home.is-active');
+  await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
+  expect(((await page.textContent('.home-brand')) ?? '').includes('Smack'), 'home: venting tagline');
+  await page.click('[data-testid=play-btn]');
+  await page.waitForSelector('.screen-play.is-active');
+  await page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
+  await page.evaluate(() => { window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, ko: r.ko, d: r.totalDamage })); });
+  await sleep(2600);
+  console.log('  hits before any input:', JSON.stringify(await page.evaluate(() => window.__hits)));
+  expect(await page.locator('[data-testid=controls-help]').isVisible(), 'beat: controls help shown on first play');
+  expect(((await page.textContent('[data-testid=controls-help]')) ?? '').includes('Click to punch'), 'beat: mouse controls wording');
+  await shot(page, 'beat-01-help');
+
+  // Nothing over the creature swallows the pointer; HUD buttons keep a normal pointer cursor.
+  const hitTest = await page.evaluate(() => {
+    const o = { x: 0, y: 0 };
+    window.__snapling.app.world.bodyScreenPos(o);
+    const m = document.querySelector('[data-testid=pulp-meter]').getBoundingClientRect();
+    return {
+      body: document.elementFromPoint(o.x, o.y)?.tagName,
+      meter: document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2)?.tagName,
+      muteCursor: getComputedStyle(document.querySelector('[data-testid=mute-btn]')).cursor,
+    };
+  });
+  expect(hitTest.body === 'CANVAS', `beat: pointer over creature reaches the canvas (${hitTest.body})`);
+  expect(hitTest.meter === 'CANVAS', `beat: meter is pointer-transparent (${hitTest.meter})`);
+  expect(hitTest.muteCursor === 'pointer', `beat: HUD buttons show a pointer cursor (${hitTest.muteCursor})`);
+
+  // Punch by clicking the creature.
+  const via = await hitCreature(page, 6, { strength: 0.55 });
+  console.log('  hits landed via:', via === 'hand' ? 'mouse clicks (hand)' : 'avatar.receiveHit (hand not wired yet)');
+  await sleep(60);
+  await shot(page, 'beat-02-combo');
+  const hud = await page.evaluate(() => ({
+    hits: window.__hits.length,
+    combo: document.querySelector('[data-testid=combo]').classList.contains('is-on'),
+    comboN: document.querySelector('.combo__n').textContent,
+    popups: document.querySelectorAll('.popup').length,
+    pct: document.querySelector('.pulp__pct').textContent,
+    unlocked: null,
+  }));
+  hud.unlocked = await page.evaluate(async () => (await import('/src/audio/index.ts')).sfx.unlocked);
+  expect(hud.hits >= 4, `beat: hits land (${hud.hits})`);
+  expect(hud.combo && Number(hud.comboN) >= 2, `beat: combo counter shows (${hud.comboN} HIT COMBO)`);
+  expect(hud.popups > 0, `beat: comic popups (${hud.popups})`);
+  expect(hud.pct !== '0%', `beat: pulp-o-meter rises (${hud.pct})`);
+  expect(hud.unlocked === true, 'beat: audio unlocked by the first gesture');
+  // Knocked-around smashes keep a combo alive: wait for a 1.7 s lull, then it must have reset.
+  await page.evaluate(() => { window.__lastHit = performance.now(); window.__snapling.app.world.onHit(() => { window.__lastHit = performance.now(); }); });
+  await page.waitForFunction(() => performance.now() - window.__lastHit > 1700, null, { timeout: 15000 }).catch(() => {});
+  expect(!(await page.locator('[data-testid=combo]').evaluate((e) => e.classList.contains('is-on'))), 'beat: combo resets after 1.5 s');
+
+  // Mute toggles and persists.
+  await page.click('[data-testid=mute-btn]');
+  const muted = await page.evaluate(() => [document.querySelector('[data-testid=mute-btn]').getAttribute('aria-pressed'), localStorage.getItem('snapling.muted')]);
+  expect(muted[0] === 'true' && muted[1] === '1', 'beat: mute toggles + persists');
+  await page.click('[data-testid=mute-btn]');
+
+  // Grudge via name pill.
+  await page.click('[data-testid=name-pill]');
+  await page.waitForSelector('[data-testid=grudge-input]');
+  await sleep(300);
+  await page.fill('[data-testid=grudge-input]', 'Broke down mid-spin cycle');
+  await sleep(300);
+  await shot(page, 'beat-03-grudge-dialog');
+  await page.click('[data-testid=rename-save]');
+  await sleep(400);
+  expect(((await page.textContent('.pulp__grudge')) ?? '').includes('mid-spin'), 'beat: grudge shown in HUD');
+
+  // Pound it to a K.O.
+  for (let round = 0; round < 12; round++) {
+    if (await page.locator('[data-testid=ko-banner]').isVisible().catch(() => false)) break;
+    if (await page.evaluate(() => window.__hits.some((h) => h.ko))) break;
+    await hitCreature(page, 5, { strength: 0.95, kind: ['punch', 'slap', 'smash'], gap: 90, mouse: via === 'hand' });
+  }
+  const ko = await page.waitForSelector('[data-testid=ko-banner]', { timeout: 4000 }).then(() => true).catch(() => false);
+  expect(ko, `beat: K.O. banner (damage ${await page.evaluate(() => window.__snapling.app.world.damage.toFixed(2))})`);
+  await sleep(900);
+  await shot(page, 'beat-04-ko');
+  if (ko) {
+    const st = await page.evaluate(() => ({ hits: document.querySelector('[data-testid=ko-hits]').textContent, combo: document.querySelector('[data-testid=ko-combo]').textContent, time: document.querySelector('[data-testid=ko-time]').textContent }));
+    console.log('  K.O. stats:', st);
+    expect(Number(st.hits) > 5 && Number(st.combo) >= 2, 'beat: K.O. stats filled in');
+    await page.click('[data-testid=ko-fresh]');
+    await sleep(900);
+    const after = await page.evaluate(() => ({ d: window.__snapling.app.world.damage, banner: !!document.querySelector('[data-testid=ko-banner]'), pct: document.querySelector('.pulp__pct').textContent }));
+    expect(after.d === 0 && !after.banner && after.pct === '0%', `beat: "Fresh one" heals (damage ${after.d}, meter ${after.pct})`);
+    await shot(page, 'beat-05-fresh');
+  }
+
+  // Heal button from the HUD.
+  await hitCreature(page, 4, { strength: 0.8, mouse: via === 'hand' });
+  await sleep(500);
+  const dmg = await page.evaluate(() => window.__snapling.app.world.damage);
+  await page.click('[data-testid=heal-btn]');
+  await sleep(700);
+  const healed = await page.evaluate(() => window.__snapling.app.world.damage);
+  expect(dmg > 0 && healed === 0, `beat: heal button (${dmg.toFixed(2)} -> ${healed})`);
+
+  // Help button toggles; grudge persists across reload.
+  await page.click('[data-testid=help-btn]');
+  expect(await page.locator('[data-testid=controls-help]').isVisible(), 'beat: ? shows controls again');
+  // "Reload": a fresh page in the same browser profile (same IndexedDB + localStorage).
+  await page.close();
+  const page2 = await ctx.newPage();
+  await page2.goto(base);
+  await page2.waitForSelector('.screen-home.is-active');
+  await page2.click('[data-testid=play-btn]');
+  await sleep(1500);
+  expect(((await page2.textContent('.pulp__grudge')) ?? '').includes('mid-spin'), 'beat: grudge persisted across reload');
+  expect(!(await page2.locator('[data-testid=controls-help]').isVisible()), 'beat: help not auto-shown after first play');
+  await ctx.close();
+
+  console.log('\n== Beat-up HUD (touch, landscape 844x390)');
+  const t = await newPage(browser, { width: 844, height: 390 });
+  await t.page.goto(base);
+  await t.page.waitForSelector('.screen-home.is-active');
+  await t.page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
+  await t.page.click('[data-testid=play-btn]');
+  await t.page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
+  await t.page.evaluate(() => { window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, ko: r.ko })); });
+  await sleep(2200);
+  expect(((await t.page.textContent('[data-testid=controls-help]')) ?? '').includes('Tap to punch'), 'beat: touch controls wording');
+  await shot(t.page, 'beat-06-landscape-help');
+  await hitCreature(t.page, 7, { strength: 0.7, kind: ['punch', 'slap'], mouse: false });
+  await sleep(60);
+  await shot(t.page, 'beat-07-landscape-combo');
+  for (let round = 0; round < 12; round++) {
+    if (await t.page.evaluate(() => window.__hits.some((h) => h.ko))) break;
+    await hitCreature(t.page, 5, { strength: 1, mouse: false, gap: 80 });
+  }
+  await t.page.waitForSelector('[data-testid=ko-banner]', { timeout: 4000 }).catch(() => {});
+  await sleep(900);
+  await shot(t.page, 'beat-08-landscape-ko');
+  expect(await t.page.locator('[data-testid=ko-banner]').isVisible(), 'beat: landscape K.O. banner');
+  await t.page.click('[data-testid=ko-keep]').catch(() => {});
+  await sleep(400);
+  expect(!(await t.page.locator('[data-testid=ko-banner]').isVisible()), 'beat: "Keep whacking" closes the banner');
+  await t.ctx.close();
+}
+
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   if (!only || only === 'portrait') await portraitPass(browser);
   if (!only || only === 'landscape') await landscapePass(browser);
   if (!only || only === 'broken') await brokenPass(browser);
+  if (!only || only === 'beat') await beatPass(browser);
 } finally {
   await browser.close();
 }

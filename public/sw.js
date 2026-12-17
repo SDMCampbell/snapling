@@ -6,7 +6,7 @@
  *  - Everything else cross-origin (Hugging Face model files, ONNX runtime from CDNs) is NOT touched:
  *    transformers.js caches models itself.
  */
-const VERSION = 'snapling-v1';
+const VERSION = 'snapling-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 

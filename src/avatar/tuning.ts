@@ -113,11 +113,14 @@ export const MOTION = {
   popTime: 0.3,
   popRate: 0.3,
   /** Seconds lying tilted on the ground before the watchdog pops it upright. */
-  stuckPopAfter: 4.5,
+  stuckPopAfter: 2.2,
   /** Rolling resistance on the floor (1/s). */
   rollDamping: 6,
   /** Yaw spin friction on the floor (1/s); suspended while an own spin is playing. */
-  spinDamping: 1.5,
+  spinDamping: 4,
+  /** Body spin cap (rad/s) and in-air spin damping (1/s). */
+  maxSpin: 10,
+  airSpinDamping: 0.6,
 } as const;
 
 export const BRAIN = {
@@ -131,4 +134,84 @@ export const BRAIN = {
   scaredShake: 9,
   scaredLinger: 2,
   wanderRadius: 2.0,
+} as const;
+
+/** Hits: how a punch / slap / smash moves the jelly (velocities in m/s at strength 1). */
+export const HIT = {
+  /** Whole-body shove (big punches knock it across the room). */
+  global: 5.2,
+  /** Extra local dent velocity at the contact point (gaussian falloff). */
+  local: 3.6,
+  /** Upward pop per hit so a flurry juggles it. */
+  lift: 1.9,
+  /** Local falloff radius as a fraction of the body's half size. */
+  radius: 0.6,
+  /** Squash kick (squash spring velocity) per unit strength. */
+  squashKick: -5,
+  /** Smash detection: COM velocity change (m/s, collision only) to count as a slam, and full-strength speed. */
+  smashMinSpeed: 4.6,
+  smashFullSpeed: 12,
+  smashCooldown: 0.25,
+  /** No smashes for this long after spawn / placeAt / heal (being dropped in never hurts). */
+  smashGrace: 1.5,
+} as const;
+
+/** Damage model. damage runs 0 (fresh) .. 1 (KO). */
+export const DAMAGE = {
+  /**
+   * Damage per hit at strength 1. Hand hits scale as per * (handFloor + (1 - handFloor) * strength):
+   * a plain click (strength ~0.45) is ~43 to KO, hard punches (0.85-1) ~25-28; knock-on smashes add up.
+   */
+  punch: 0.04,
+  slap: 0.03,
+  handFloor: 0.25,
+  smash: 0.055,
+  /** Hits weaker than this deal no damage (but still react). */
+  minStrength: 0.06,
+  /** Knocked-off voxels: thresholds, count range, search radius (voxels), global / per-cell limits. */
+  knockStrength: 0.65,
+  knockDamage: 0.25,
+  knockMin: 3,
+  knockMax: 9,
+  knockRadius: 4.5,
+  maxRemovedFrac: 0.14,
+  cellKeepFrac: 0.35,
+  /** Never knock off voxels this close (voxels) to an eye anchor, beyond the eye radius. */
+  eyeGuard: 1.5,
+  /** Bruises (per voxel, 0..1): radius range (voxels), amount per strength-1 hit, fade. */
+  bruiseRadiusMin: 3,
+  bruiseRadiusMax: 6.5,
+  bruiseAmount: 1.5,
+  /** Fraction of a voxel's peak bruise that never fades (until heal). */
+  bruiseFloor: 0.6,
+  bruiseFade: 0.025,
+  /** Seconds for a fresh red bruise to age to purple. */
+  bruiseAge: 14,
+  /** Dents (visual lattice offsets, body-local): min strength, depth per strength-1 hit and cap, in cells. */
+  dentStrength: 0.4,
+  dentDepth: 0.16,
+  dentMax: 0.42,
+  dentRadius: 1.25,
+  /** Debris: lifetime (s), fade-out (s), max alive, launch speed (m/s). */
+  debrisLife: 7,
+  debrisFade: 1,
+  debrisMax: 60,
+  debrisSpeed: 3.4,
+  /** Muscle tone while knocked out (limp). */
+  koTone: 0.16,
+} as const;
+
+export const MOODS = {
+  /** 'hurt' after a hit (s, scaled up by strength). */
+  hurtTime: 0.55,
+  /** Hits within angryWindow seconds that make it angry, and how long anger lasts after the last hit. */
+  angryHits: 4,
+  angryWindow: 3,
+  angryTime: 5,
+  /** No 'happy' for this long after being hit, nor ever above this damage (until healed). */
+  sulkTime: 20,
+  sulkDamage: 0.3,
+  /** Angry puff (visual inflation) and red flush. */
+  angryPuff: 0.07,
+  angryFlush: 0.6,
 } as const;

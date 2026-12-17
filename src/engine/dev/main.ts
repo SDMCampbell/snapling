@@ -4,9 +4,18 @@
  */
 import * as THREE from 'three';
 import type JoltNS from 'jolt-physics';
-import { LAYER_MOVING, type Entity, type GrabCandidate, type GrabHandle, type Game } from '../../core/contracts';
-import { createGame } from '../index';
+import {
+  LAYER_MOVING, type Entity, type GrabCandidate, type GrabHandle, type Game, type HitInfo, type HitResult, type HandEvent,
+} from '../../core/contracts';
+import { createGame, type EngineGame } from '../index';
 import { createRoom } from '../../room/index';
+import { createAvatar } from '../../avatar/index';
+import { createDemoModel } from '../../voxel/demo';
+
+const params = new URLSearchParams(location.search);
+const WITH_AVATAR = params.has('avatar');
+const hits: Array<{ kind: string; strength: number; who: string }> = [];
+const handEvents: Array<{ type: string; speed: number }> = [];
 
 const COLORS = [0xff8fa3, 0x7cc6fe, 0xffd166, 0x95e1a8, 0xc3a6ff];
 
@@ -115,6 +124,15 @@ function createTestBox(game: Game, size: number, at: THREE.Vector3, color: numbe
         },
       };
     },
+    receiveHit(h: HitInfo): HitResult {
+      // knock the box along the hit direction, scaled by strength
+      const k = 1.2 + h.strength * 4;
+      vTmp.Set(h.direction.x * k, h.direction.y * k + 1.2 * h.strength, h.direction.z * k);
+      rTmp.Set(h.point.x, h.point.y, h.point.z);
+      bodyInterface.AddImpulse(id, vTmp, rTmp);
+      hits.push({ kind: h.kind, strength: h.strength, who: 'box' });
+      return { ...h, damageDealt: 0, totalDamage: 0, ko: false, voxelsLost: 0 };
+    },
     poke(dir, at) {
       vTmp.Set(dir.x * 2.5, 2.2, dir.z * 2.5);
       rTmp.Set(at.x, at.y, at.z);
@@ -136,50 +154,67 @@ function createTestBox(game: Game, size: number, at: THREE.Vector3, color: numbe
 
 async function main() {
   const app = document.getElementById('app')!;
-  const game = await createGame(app);
+  const game = (await createGame(app)) as EngineGame;
   createRoom(game); // adds itself (game.add is idempotent)
 
   const boxes: TestBox[] = [];
-  const spots: Array<[number, number, number, number]> = [
-    [0, 0.6, 0, 0.42],
-    [-0.9, 1.2, -0.6, 0.3],
-    [0.9, 1.6, -0.4, 0.3],
-    [0.5, 2.2, 0.9, 0.22],
-    [-0.6, 2.6, 0.8, 0.22],
-  ];
+  const spots: Array<[number, number, number, number]> = WITH_AVATAR
+    ? [[-1.1, 0.6, -0.4, 0.3], [1.1, 0.8, -0.5, 0.26]]
+    : [
+      [0, 0.6, 0, 0.42],
+      [-0.9, 1.2, -0.6, 0.3],
+      [0.9, 1.6, -0.4, 0.3],
+      [0.5, 2.2, 0.9, 0.22],
+      [-0.6, 2.6, 0.8, 0.22],
+    ];
   spots.forEach(([x, y, z, s], i) => {
     const b = createTestBox(game, s, new THREE.Vector3(x, y, z), COLORS[i % COLORS.length]);
     boxes.push(b);
     game.add(b);
   });
 
+  let avatar: ReturnType<typeof createAvatar> | null = null;
+  if (WITH_AVATAR) {
+    avatar = createAvatar(game, createDemoModel());
+    avatar.placeAt(new THREE.Vector3(0, 0, 0));
+    game.add(avatar);
+    avatar.onHit((r) => hits.push({ kind: r.kind, strength: r.strength, who: 'avatar' }));
+    const follow: Entity = {
+      object3d: new THREE.Object3D(),
+      update() { if (avatar) game.focus(avatar.position); },
+      dispose() {},
+    };
+    game.add(follow);
+  }
+  game.onHand((e: HandEvent) => handEvents.push({ type: e.type, speed: +e.speed.toFixed(2) }));
+
   const tmp = new THREE.Vector3();
   game.onTap((e) => {
-    let best: TestBox | null = null;
-    let bestD = Infinity;
-    for (const b of boxes) {
-      const d = b.hit(e.ray);
-      if (d !== null && d < bestD) { bestD = d; best = b; }
-    }
-    if (best) {
-      const at = e.ray.at(bestD, new THREE.Vector3());
-      best.poke(tmp.copy(e.ray.direction).setY(0).normalize(), at);
-      game.burst('sparkle', at);
-    } else {
-      const hit = game.physics.raycast(e.ray.origin, e.ray.direction, 20);
-      if (hit) game.burst('dust', hit.point);
-    }
+    // boxes implement receiveHit, so taps only arrive for empty space here
+    const hit = game.physics.raycast(e.ray.origin, e.ray.direction, 20);
+    if (hit) game.burst('dust', hit.point);
+    void tmp;
   });
+
+  const toScreen = (p: THREE.Vector3) => {
+    const v = p.clone().project(game.camera);
+    const r = game.canvas.getBoundingClientRect();
+    return [r.left + (v.x * 0.5 + 0.5) * r.width, r.top + (-v.y * 0.5 + 0.5) * r.height];
+  };
 
   (window as unknown as Record<string, unknown>).__harness = {
     game,
     boxes,
+    avatar,
+    hits,
+    handEvents,
     boxPosition: (i: number) => boxes[i].position().toArray(),
-    project: (i: number) => {
-      const v = boxes[i].position().project(game.camera);
-      const r = game.canvas.getBoundingClientRect();
-      return [r.left + (v.x * 0.5 + 0.5) * r.width, r.top + (-v.y * 0.5 + 0.5) * r.height];
-    },
+    project: (i: number) => toScreen(boxes[i].position()),
+    avatarPosition: () => (avatar ? avatar.position.toArray() : null),
+    avatarScreen: () => (avatar ? toScreen(avatar.position) : null),
+    avatarState: () => (avatar ? { mood: avatar.mood, damage: avatar.damage } : null),
+    /** Put the creature back in the middle (between test phases). */
+    resetAvatar: () => { avatar?.placeAt(new THREE.Vector3(0, 0, 0)); },
     burstAll: () => {
       game.burst('dust', new THREE.Vector3(-0.8, 0, 0.6));
       game.burst('sparkle', new THREE.Vector3(0, 0.9, 0.4));

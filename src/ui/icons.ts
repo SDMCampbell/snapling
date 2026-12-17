@@ -37,6 +37,14 @@ const P: Record<string, string> = {
   finger:
     '<path d="M9.5 13.5V5.2a1.7 1.7 0 0 1 3.4 0v6.3l4.4.9a2.4 2.4 0 0 1 1.9 2.7l-.6 4a3.4 3.4 0 0 1-3.3 2.9h-3.6a3.4 3.4 0 0 1-2.8-1.5l-3-4.4a1.6 1.6 0 0 1 2.6-1.8z"/>',
   bolt: '<path d="M13 3 5.5 13.2h5.6L10 21l8.5-10.6h-5.7z" fill="currentColor"/>',
+  volume: '<path d="M4 9.5h3.5L12 5.6v12.8l-4.5-3.9H4z"/><path d="M15.6 9.2a4 4 0 0 1 0 5.6"/><path d="M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/>',
+  mute: '<path d="M4 9.5h3.5L12 5.6v12.8l-4.5-3.9H4z"/><path d="M16 9.6l4.8 4.8M20.8 9.6 16 14.4"/>',
+  help: '<circle cx="12" cy="12" r="8.6"/><path d="M9.6 9.7a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.8-1.1 1.5v.4"/><circle cx="12" cy="16.7" r=".5" fill="currentColor"/>',
+  fist: '<path d="M6.5 11V8.4a1.6 1.6 0 0 1 3.2 0V10M9.7 9.6V7.6a1.6 1.6 0 0 1 3.2 0v2.2M12.9 9.8V8a1.6 1.6 0 0 1 3.2 0v2M16.1 10.2V9.4a1.6 1.6 0 0 1 3.2 0V14a6 6 0 0 1-6 6h-1.6a5.2 5.2 0 0 1-5.2-5.2V11"/><path d="M6.5 12.6h4.6a1.6 1.6 0 0 1 0 3.2H9"/>',
+  toss: '<path d="M4.5 19.5C7 12 12 7.2 19 5.5"/><path d="M13.6 4.6l5.4.9-1 5.3"/><circle cx="6" cy="8" r="2.2"/>',
+  swipe: '<path d="M3.5 12h12.5"/><path d="M12.5 7.8 16.8 12l-4.3 4.2"/><path d="M20 6.5v11"/><path d="M3.5 8h4M3.5 16h4"/>',
+  orbit: '<ellipse cx="12" cy="12" rx="9" ry="4.6"/><circle cx="12" cy="12" r="2.3" fill="currentColor"/><path d="M17.6 5.9l2.7.6-.7 2.6"/>',
+  heart: '<path d="M12 20s-7.6-4.5-7.6-10A4.3 4.3 0 0 1 12 7.5 4.3 4.3 0 0 1 19.6 10c0 5.5-7.6 10-7.6 10z"/><path d="M12 10.6v4.6M9.7 12.9h4.6"/>',
 };
 
 export type IconName = keyof typeof P;

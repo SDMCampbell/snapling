@@ -1,7 +1,7 @@
 /** Making: the photo, honest stage-by-stage progress with playful copy, a waiting animation, cancel, reveal. */
 import type { PipelineProgress, PipelineStage, VoxelModel } from '../../core/contracts';
 import type { App, Screen } from '../app';
-import { button, errorCard } from '../components';
+import { button, errorCard, grudgeField } from '../components';
 import { clear, errorMessage, h, isAbort, reducedMotion } from '../dom';
 import { icon } from '../icons';
 import { buzz } from '../platform';
@@ -117,20 +117,38 @@ export function createMaking(app: App): Screen {
     buzz([30, 60, 30]);
   };
 
-  const showDone = (name: string, portrait: string) => {
+  const showDone = (id: string, name: string, portrait: string) => {
     working.hidden = true;
     polaroid.classList.add('is-done');
     clear(result);
+    const grudge = grudgeField('');
+    const meet = async () => {
+      clearTimeout(autoTimer);
+      const g = grudge.value.trim();
+      if (g) {
+        try {
+          await app.creatures.setGrudge(id, g);
+          if (app.world.model) app.world.model.meta.grudge = app.creatures.active.grudge || undefined;
+        } catch (e) { console.warn('[ui] grudge not saved:', e); }
+      }
+      if (app.current === 'making') app.go('play', { fresh: true });
+    };
+    // Typing a grudge pauses the auto-advance.
+    const hold = () => clearTimeout(autoTimer);
+    grudge.addEventListener('focus', hold);
+    grudge.addEventListener('input', hold);
+    grudge.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); meet(); } });
     result.appendChild(h('div', { class: 'reveal', 'data-testid': 'making-done' },
       h('div', { class: 'reveal__burst', 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('span', { style: `--k:${i}` }))),
       portrait ? h('img', { class: 'reveal__img', src: portrait, alt: '' }) : null,
       h('h2', { class: 'reveal__title' }, "It's alive!"),
       h('p', { class: 'reveal__sub' }, 'Say hi to ', h('strong', null, name)),
-      button({ label: `Meet ${name}`, icon: 'play', variant: 'primary', size: 'lg', className: 'btn--block', onClick: () => app.go('play', { fresh: true }), testid: 'meet-btn' }),
+      h('label', { class: 'reveal__grudge' }, h('span', null, 'What did it do to you?', h('em', null, ' (optional)')), grudge),
+      button({ label: `Meet ${name}`, icon: 'fist', variant: 'primary', size: 'lg', className: 'btn--block', onClick: meet, testid: 'meet-btn' }),
     ));
     result.hidden = false;
     buzz([10, 40, 10, 40, 30]);
-    autoTimer = window.setTimeout(() => { if (app.current === 'making') app.go('play', { fresh: true }); }, reducedMotion() ? 4000 : 2800);
+    autoTimer = window.setTimeout(meet, reducedMotion() ? 9000 : 7000);
   };
 
   async function run(blob: Blob) {
@@ -161,7 +179,7 @@ export function createMaking(app: App): Screen {
       if (my !== token) return;
       app.creatures.setActive(entry.id);
       app.world.setCreature(model); // spawns while the reveal plays
-      showDone(entry.name, entry.portrait);
+      showDone(entry.id, entry.name, entry.portrait);
     } catch (err) {
       console.warn('[ui] saving creature failed:', err);
       if (my === token) showError(err);

@@ -4,7 +4,7 @@
  * Engine/room/avatar/capture failures are caught and rendered as friendly cards; never a white screen.
  */
 import type { App, Screen, ScreenName } from './app';
-import { button, confirmDialog, errorCard, promptDialog, setModalLayer, setToastHost, sheet, toast } from './components';
+import { button, confirmDialog, creatureDialog, errorCard, setModalLayer, setToastHost, sheet, toast } from './components';
 import { BEAN_ID, createCreatures } from './creatures';
 import { errorMessage, h, nextFrame } from './dom';
 import { hardenPage } from './platform';
@@ -13,6 +13,7 @@ import { openGallerySheet } from './screens/gallery';
 import { createHome } from './screens/home';
 import { createMaking } from './screens/making';
 import { createPlay } from './screens/play';
+import { installSound } from './sound';
 import { createWorld } from './world';
 
 export async function mountApp(root: HTMLElement): Promise<void> {
@@ -75,11 +76,15 @@ export async function mountApp(root: HTMLElement): Promise<void> {
     async renameCreature(id) {
       const entry = creatures.entries.find((e) => e.id === id);
       if (!entry) return;
-      const name = await promptDialog({ title: 'Name your critter', value: entry.name, confirm: 'Save', placeholder: 'e.g. Sir Wobbles' });
-      if (name === null || !name.trim() || name.trim() === entry.name) return;
+      const res = await creatureDialog({ name: entry.name, grudge: entry.grudge });
+      if (!res) return;
       try {
-        await creatures.rename(id, name);
-        if (id === creatures.activeId && world.model) world.model.meta.name = creatures.active.name;
+        if (res.name.trim() && res.name.trim() !== entry.name) await creatures.rename(id, res.name);
+        if (res.grudge.trim() !== entry.grudge) await creatures.setGrudge(id, res.grudge);
+        if (id === creatures.activeId && world.model) {
+          world.model.meta.name = creatures.active.name;
+          world.model.meta.grudge = creatures.active.grudge || undefined;
+        }
       } catch (err) {
         toast(`Couldn't rename: ${errorMessage(err)}`, 'error');
       }
@@ -183,6 +188,9 @@ export async function mountApp(root: HTMLElement): Promise<void> {
   window.addEventListener('unhandledrejection', (e) => {
     console.warn('[ui] unhandled rejection:', e.reason);
   });
+
+  installSound(app);
+  if (import.meta.env.DEV) (window as unknown as { __snapling: unknown }).__snapling = { app };
 
   // --- Boot -----------------------------------------------------------------
   go('home');

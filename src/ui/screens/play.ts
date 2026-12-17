@@ -1,83 +1,114 @@
-/** Play: full-screen 3D with a minimal HUD (back, name, gallery, actions, mood bubble, first-play hint). */
+/**
+ * Play: full-screen 3D with the beat-up HUD.
+ *   top:    back · name pill (tap: name + grudge) · gallery
+ *           Pulp-o-meter (+ grudge line) · mute / help buttons
+ *   bottom: compact tricks (jump / wave / spin) · Fresh (heal)
+ * Popups, combo, edge flash and the K.O. banner live in a pointer-transparent layer.
+ */
+import { sfx } from '../../audio';
 import type { App, Screen } from '../app';
+import { createBeatHud } from '../beat';
 import { createBubble } from '../bubble';
-import { button, errorCard } from '../components';
+import { button, errorCard, toast } from '../components';
 import { clear, h } from '../dom';
 import { icon, type IconName } from '../icons';
 import { prefs } from '../platform';
 import type { AvatarAction } from '../world';
 
-const ACTIONS: { id: AvatarAction; label: string; icon: IconName; tone: string }[] = [
-  { id: 'jump', label: 'Jump', icon: 'jump', tone: 'sun' },
-  { id: 'wave', label: 'Wave', icon: 'wave', tone: 'pink' },
-  { id: 'spin', label: 'Spin', icon: 'spin', tone: 'mint' },
-  { id: 'sleep', label: 'Sleep', icon: 'sleep', tone: 'grape' },
+const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
+  { id: 'jump', label: 'Jump', icon: 'jump' },
+  { id: 'wave', label: 'Wave', icon: 'wave' },
+  { id: 'spin', label: 'Spin', icon: 'spin' },
 ];
 
 export function createPlay(app: App): Screen {
   const nameText = h('span', { class: 'namepill__text' });
   const namePill = h('button', {
-    type: 'button', class: 'namepill', 'aria-label': 'Rename creature', 'data-testid': 'name-pill',
+    type: 'button', class: 'namepill', 'aria-label': 'Edit name and grudge', 'data-testid': 'name-pill',
     onClick: () => app.renameCreature(app.creatures.activeId),
   }, nameText, icon('pencil', 18));
 
-  const bubble = createBubble(app, { followMood: true, topFallback: 0.28 });
-
-  const hint = h('div', { class: 'hint', hidden: true, 'data-testid': 'play-hint' },
-    h('div', { class: 'hint__finger', 'aria-hidden': 'true' }, icon('finger', 40)),
-    h('p', { class: 'hint__text' }, 'drag me! fling me!'),
-  );
-
+  const bubble = createBubble(app, {
+    followMood: true, topFallback: 0.32,
+    // Keep clear of the top bar + meter (one row in landscape, two in portrait).
+    minTop: () => Math.min(196, meterBottom() + 12),
+  });
+  const hud = createBeatHud(app);
+  const meterBottom = () => hud.meter.getBoundingClientRect().bottom || 150;
   const statusBox = h('div', { class: 'play-status' });
 
-  let sleepBtn: HTMLButtonElement | null = null;
-  const actionBtns = ACTIONS.map((a) => {
+  const muteBtn = h('button', {
+    type: 'button', class: 'btn btn--secondary btn--round', 'data-testid': 'mute-btn',
+    onClick: () => sfx.setMuted(!sfx.muted),
+  });
+  const renderMute = () => {
+    clear(muteBtn);
+    muteBtn.appendChild(icon(sfx.muted ? 'mute' : 'volume', 24));
+    muteBtn.setAttribute('aria-label', sfx.muted ? 'Sound off (tap to turn on)' : 'Sound on (tap to mute)');
+    muteBtn.setAttribute('aria-pressed', sfx.muted ? 'true' : 'false');
+  };
+  sfx.onMuteChange(renderMute);
+  renderMute();
+  const helpBtn = button({ icon: 'help', size: 'icon', variant: 'secondary', aria: 'How to play', className: 'btn--round', onClick: () => hud.toggleHelp(), testid: 'help-btn' });
+
+  const trickBtns = TRICKS.map((a) => {
     const b = h('button', {
-      type: 'button', class: `act act--${a.tone}`, 'data-action': a.id, 'data-testid': `act-${a.id}`, 'data-buzz': '14',
-      onClick: () => doAct(a.id === 'sleep' && app.world.mood === 'sleepy' ? 'wake' : a.id, b),
-    }, h('span', { class: 'act__ico' }, icon(a.icon, 28)), h('span', { class: 'act__label' }, a.label));
-    if (a.id === 'sleep') sleepBtn = b;
+      type: 'button', class: 'trick', 'aria-label': a.label, title: a.label, 'data-testid': `act-${a.id}`, 'data-buzz': '14',
+      onClick: () => doAct(a.id, b),
+    }, icon(a.icon, 24), h('span', { class: 'trick__label' }, a.label));
     return b;
   });
-  const actionBar = h('nav', { class: 'actions', 'aria-label': 'Actions' }, actionBtns);
+  const healBtn = h('button', {
+    type: 'button', class: 'btn btn--mint btn--md heal-btn', 'data-testid': 'heal-btn', 'aria-label': 'Fresh one: heal the creature',
+    onClick: () => {
+      if (!app.world.avatar) return;
+      const before = app.world.damage;
+      hud.heal();
+      if (typeof app.world.avatar.heal !== 'function') toast('Healing is still being invented. Hang tight!', 'info');
+      else if (before > 0.05) bubble.say('Good as new!', 2000);
+    },
+  }, icon('heart', 24), h('span', { class: 'btn__label' }, 'Fresh'));
+
+  const tricks = h('nav', { class: 'tricks', 'aria-label': 'Tricks' }, trickBtns);
+  const bottom = h('div', { class: 'play-bottom' }, tricks, healBtn);
 
   const el = h('section', { class: 'screen screen-play', 'aria-label': 'Play', 'data-screen': 'play' },
+    hud.layer,
     h('header', { class: 'play-top' },
-      button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back' }),
-      namePill,
-      button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'play-gallery' }),
+      h('div', { class: 'play-top__row' },
+        button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back' }),
+        namePill,
+        button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'play-gallery' }),
+      ),
+      h('div', { class: 'play-top__row play-top__row--meter' },
+        hud.meter,
+        h('div', { class: 'play-side' }, muteBtn, helpBtn),
+      ),
     ),
+    hud.combo,
     bubble.el,
-    hint,
+    hud.help,
     statusBox,
-    actionBar,
+    bottom,
+    hud.ko,
   );
 
   function doAct(action: AvatarAction, btn: HTMLElement) {
     btn.classList.remove('is-pop');
     void btn.offsetWidth;
     btn.classList.add('is-pop');
-    dismissHint();
-    if (!app.world.act(action)) return;
-    if (action === 'sleep') setSleepLabel(true);
-    if (action === 'wake') setSleepLabel(false);
+    app.world.act(action);
   }
 
-  function setSleepLabel(asleep: boolean) {
-    if (!sleepBtn) return;
-    sleepBtn.querySelector('.act__label')!.textContent = asleep ? 'Wake' : 'Sleep';
-    const ico = sleepBtn.querySelector('.act__ico')!;
-    clear(ico);
-    ico.appendChild(icon(asleep ? 'sun' : 'sleep', 28));
-  }
-
+  let lastAvatar: unknown = null;
   const renderStatus = () => {
     const w = app.world;
     nameText.textContent = app.creatures.active.name;
+    if (w.avatar !== lastAvatar) { lastAvatar = w.avatar; hud.reset(); }
     clear(statusBox);
     const live = !!w.avatar;
-    actionBar.classList.toggle('is-disabled', !live);
-    actionBtns.forEach((b) => b.setAttribute('aria-disabled', live ? 'false' : 'true'));
+    bottom.classList.toggle('is-disabled', !live);
+    [...trickBtns, healBtn].forEach((b) => b.setAttribute('aria-disabled', live ? 'false' : 'true'));
     if (w.status === 'booting' && !live) {
       statusBox.appendChild(h('div', { class: 'card loading-card', role: 'status' },
         h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', null, 'Setting up the playroom...')));
@@ -107,44 +138,25 @@ export function createPlay(app: App): Screen {
     el.classList.toggle('has-status', statusBox.childElementCount > 0);
   };
 
-  let hintTimer = 0;
-  const dismissHint = () => {
-    if (hint.hidden) return;
-    hint.classList.add('is-out');
-    clearTimeout(hintTimer);
-    setTimeout(() => { hint.hidden = true; hint.classList.remove('is-out'); }, 300);
-    prefs.set('hinted', '1');
-  };
-  const onStageTouch = (e: PointerEvent) => {
-    const t = e.target as HTMLElement | null;
-    if (t && t.closest('#stage')) dismissHint();
-  };
-
   app.creatures.onChange(() => { if (app.current === 'play') renderStatus(); });
   app.world.onChange(() => { if (app.current === 'play') renderStatus(); });
-  app.world.onMood((m) => setSleepLabel(m === 'sleepy'));
 
   return {
     el,
     enter(params) {
       app.world.resume();
-      app.world.follow(0.08);
+      app.world.follow(0.02);
       renderStatus();
-      setSleepLabel(app.world.mood === 'sleepy');
+      hud.start();
       bubble.start();
       const fresh = (params as { fresh?: boolean } | undefined)?.fresh;
-      if (fresh) setTimeout(() => bubble.say(`Hi! I'm ${app.creatures.active.name}!`, 3000), 500);
-      if (!prefs.get('hinted') && app.world.status !== 'failed') {
-        hint.hidden = false;
-        hintTimer = window.setTimeout(dismissHint, 8000);
-      }
-      document.addEventListener('pointerdown', onStageTouch, true);
+      const grudge = app.creatures.active.grudge;
+      if (fresh) setTimeout(() => bubble.say(grudge ? `What? "${grudge.slice(0, 30)}"? Prove it!` : `Hi! I'm ${app.creatures.active.name}!`, 3200), 500);
+      if (!prefs.get('helpSeen') && app.world.status !== 'failed') setTimeout(() => { if (app.current === 'play') hud.showHelp(true); }, 700);
     },
     leave() {
       bubble.stop();
-      clearTimeout(hintTimer);
-      if (!hint.hidden) { hint.hidden = true; }
-      document.removeEventListener('pointerdown', onStageTouch, true);
+      hud.stop();
     },
   };
 }

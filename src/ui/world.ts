@@ -4,7 +4,7 @@
  * the UI can render, never an uncaught exception or a white screen.
  * Heavy modules (three, Jolt, avatar) are imported lazily so the UI paints first.
  */
-import type { Avatar, Entity, Game, Mood, VoxelModel } from '../core/contracts';
+import type { Avatar, Entity, Game, HandEvent, HitResult, Mood, VoxelModel } from '../core/contracts';
 import type * as ThreeNS from 'three';
 
 export type WorldStatus = 'booting' | 'ready' | 'failed';
@@ -18,6 +18,8 @@ export interface World {
   readonly avatarError: unknown;
   readonly model: VoxelModel | null;
   readonly mood: Mood;
+  /** Creature damage 0..1 (0 when the avatar doesn't report damage). */
+  readonly damage: number;
   /** Boots the engine and room. Resolves when ready or failed; never rejects. */
   start(): Promise<void>;
   /** Swap in a creature. Resolves true when a live avatar is in the room. Never rejects. */
@@ -35,6 +37,16 @@ export interface World {
   resume(): void;
   onChange(cb: () => void): () => void;
   onMood(cb: (m: Mood) => void): () => void;
+  /** Every hit that lands on the current creature (forwarded across creature swaps). */
+  onHit(cb: (r: HitResult) => void): () => void;
+  /** Hand gestures from the engine (grab, throw, swing, punch, whiff). */
+  onHand(cb: (e: HandEvent) => void): () => void;
+  /** Restore the creature to fresh. Returns false if the avatar can't heal. */
+  heal(): boolean;
+  /** Project a world point to screen CSS px. */
+  screenPos(p: { x: number; y: number; z: number }, out: { x: number; y: number }): boolean;
+  /** Screen position of the creature's body center. */
+  bodyScreenPos(out: { x: number; y: number }): boolean;
 }
 
 const BOOT_TIMEOUT_MS = 30000;
@@ -60,6 +72,7 @@ export function createWorld(stage: HTMLElement): World {
   let queue: Promise<unknown> = Promise.resolve();
   let paused = false;
   let unsubMood: (() => void) | null = null;
+  let unsubHit: (() => void) | null = null;
   let tmp: ThreeNS.Vector3 | null = null;
   let focusV: ThreeNS.Vector3 | null = null;
   let followDrop: number | null = null;
@@ -103,6 +116,10 @@ export function createWorld(stage: HTMLElement): World {
   const changeCbs = new Set<() => void>();
   const moodCbs = new Set<(m: Mood) => void>();
   const emit = () => changeCbs.forEach((cb) => { try { cb(); } catch (e) { console.error(e); } });
+  const hitCbs = new Set<(r: HitResult) => void>();
+  const handCbs = new Set<(e: HandEvent) => void>();
+  const emitHit = (r: HitResult) => hitCbs.forEach((cb) => { try { cb(r); } catch (e) { console.error(e); } });
+  const emitHand = (e: HandEvent) => handCbs.forEach((cb) => { try { cb(e); } catch (er) { console.error(er); } });
   const emitMood = (m: Mood) => {
     mood = m;
     moodCbs.forEach((cb) => { try { cb(m); } catch (e) { console.error(e); } });
@@ -123,6 +140,10 @@ export function createWorld(stage: HTMLElement): World {
         console.warn('[ui] room failed:', err);
       }
       if (paused) game.pause();
+      // Hand events arrive once the hand/input module lands; guard for older engines.
+      if (typeof game.onHand === 'function') {
+        try { game.onHand(emitHand); } catch (e) { console.warn('[ui] onHand:', e); }
+      }
       status = 'ready';
     } catch (err) {
       console.warn('[ui] engine failed:', err);
@@ -136,6 +157,8 @@ export function createWorld(stage: HTMLElement): World {
     if (!avatar) return;
     unsubMood?.();
     unsubMood = null;
+    unsubHit?.();
+    unsubHit = null;
     const old = avatar;
     avatar = null;
     try { game?.remove(old); } catch (e) { console.warn('[ui] remove avatar:', e); }
@@ -154,11 +177,14 @@ export function createWorld(stage: HTMLElement): World {
       game.add(a);
       avatar = a;
       fx.init = false;
-      // Drop in from a little height: lands with a squish.
+      // Drop in from a little height: lands with a squish (low enough not to count as a 'smash' hit).
       const h = next.size.y * next.voxelSize;
-      try { a.placeAt(new THREE.Vector3(0, h * 0.5 + 0.5, 0.2)); } catch (e) { console.warn('[ui] placeAt:', e); }
+      try { a.placeAt(new THREE.Vector3(0, h * 0.5 + 0.18, 0.2)); } catch (e) { console.warn('[ui] placeAt:', e); }
       try { game.burst('sparkle', new THREE.Vector3(0, h * 0.6 + 0.4, 0.2)); } catch { /* cosmetic */ }
       try { unsubMood = a.onMoodChange(emitMood); } catch { unsubMood = null; }
+      if (typeof a.onHit === 'function') {
+        try { unsubHit = a.onHit(emitHit); } catch (e) { console.warn('[ui] onHit:', e); unsubHit = null; }
+      }
       emitMood(safeMood(a));
       emit();
       return true;
@@ -179,6 +205,12 @@ export function createWorld(stage: HTMLElement): World {
     get avatarError() { return avatarError; },
     get model() { return model; },
     get mood() { return mood; },
+    get damage() {
+      try {
+        const d = avatar?.damage;
+        return typeof d === 'number' && Number.isFinite(d) ? Math.max(0, Math.min(1, d)) : 0;
+      } catch { return 0; }
+    },
     start() { return (startPromise ??= boot()); },
     setCreature(next) {
       const p = queue.then(() => doSetCreature(next));
@@ -219,6 +251,27 @@ export function createWorld(stage: HTMLElement): World {
     },
     onChange(cb) { changeCbs.add(cb); return () => changeCbs.delete(cb); },
     onMood(cb) { moodCbs.add(cb); return () => moodCbs.delete(cb); },
+    onHit(cb) { hitCbs.add(cb); return () => hitCbs.delete(cb); },
+    onHand(cb) { handCbs.add(cb); return () => handCbs.delete(cb); },
+    heal() {
+      if (!avatar || typeof avatar.heal !== 'function') return false;
+      try { avatar.heal(); return true; } catch (e) { console.warn('[ui] heal failed:', e); return false; }
+    },
+    screenPos(p, out) {
+      if (!game || !tmp) return false;
+      try {
+        tmp.set(p.x, p.y, p.z).project(game.camera);
+        if (tmp.z > 1 || !Number.isFinite(tmp.x)) return false;
+        const r = game.canvas.getBoundingClientRect();
+        out.x = (tmp.x * 0.5 + 0.5) * r.width + r.left;
+        out.y = (-tmp.y * 0.5 + 0.5) * r.height + r.top;
+        return true;
+      } catch { return false; }
+    },
+    bodyScreenPos(out) {
+      if (!avatar) return false;
+      try { return this.screenPos(avatar.position, out); } catch { return false; }
+    },
   };
 }
 

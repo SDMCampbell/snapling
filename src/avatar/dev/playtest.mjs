@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 
 const mode = process.argv[2] ?? 'quick';
 const model = process.argv[3] ?? 'bean';
-const BASE = process.env.BASE ?? 'http://localhost:5182';
+const BASE = process.env.BASE ?? 'http://127.0.0.1:5182';
 const OUT = 'tests/out';
 mkdirSync(OUT, { recursive: true });
 

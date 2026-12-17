@@ -13,7 +13,26 @@ export const MOOD_LINES: Record<Mood, string[] | null> = {
   dizzy: ['Woah... wobbly', 'Room is spinny', '@#%&!'],
   scared: ['Put me dooown!', 'Eek!', 'Too high!'],
   sleepy: ['Zzz...', 'Five more minutes...'],
+  hurt: ['Ow!', 'Not the face!', 'Hey!!', 'Owie...', 'Rude!'],
+  angry: ['Is that all you got?!', 'My grandma hits harder!', 'Bring it!', 'You call that a punch?', "I'm not even dented!"],
+  ko: ['@#%&...', 'Mommy...?', 'I see stars...', 'Tell my toaster I loved it...'],
 };
+
+/** Taunts that reference the player's grudge ("what did it do to you?"). `$` = the grudge. */
+const GRUDGE_TAUNTS = [
+  'Is this about "$"?',
+  '"$"? I regret nothing!',
+  'Still mad about "$"? Ha!',
+  '"$" was worth it!',
+  "I'd \"$\" again!",
+];
+const GRUDGE_SORRY = ['Okay okay, sorry about "$"!', 'I promise: no more "$"...'];
+
+function grudgeLine(grudge: string, sorry: boolean): string {
+  const g = grudge.length > 34 ? grudge.slice(0, 32).trimEnd() + '...' : grudge;
+  const pool = sorry ? GRUDGE_SORRY : GRUDGE_TAUNTS;
+  return pool[(Math.random() * pool.length) | 0].replace('$', g);
+}
 
 export interface Bubble {
   readonly el: HTMLElement;
@@ -23,7 +42,7 @@ export interface Bubble {
   hide(): void;
 }
 
-export function createBubble(app: App, opts: { followMood: boolean; topFallback?: number; minTop?: number }): Bubble {
+export function createBubble(app: App, opts: { followMood: boolean; topFallback?: number; minTop?: number | (() => number) }): Bubble {
   const text = h('span', { class: 'bubble__text' });
   const el = h('div', { class: 'bubble', 'aria-live': 'polite', 'data-testid': 'mood-bubble' }, text);
   let raf = 0;
@@ -47,7 +66,8 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
     const w = el.offsetWidth, hh = el.offsetHeight;
     const margin = 12;
     x = Math.max(margin + w / 2, Math.min(window.innerWidth - margin - w / 2, x));
-    y = Math.max(hh + (opts.minTop ?? 84), Math.min(window.innerHeight - 160, y));
+    const minTop = typeof opts.minTop === 'function' ? opts.minTop() : opts.minTop ?? 84;
+    y = Math.max(hh + minTop, Math.min(window.innerHeight - 160, y));
     // Smooth a little so it floats instead of jittering with the jelly.
     sx = sx < 0 ? x : sx + (x - sx) * 0.25;
     sy = sy < 0 ? y : sy + (y - sy) * 0.25;
@@ -63,11 +83,19 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
     if (ms > 0) hideTimer = window.setTimeout(() => el.classList.remove('is-on'), ms);
   };
 
+  let lastSaid = 0;
   const onMood = (m: Mood) => {
     const lines = MOOD_LINES[m];
     if (!lines) return;
-    say(lines[(Math.random() * lines.length) | 0], m === 'sleepy' ? 0 : 3200);
+    const now = performance.now();
+    // During a flurry the mood flips hurt/angry constantly: don't strobe the bubble.
+    if ((m === 'hurt' || m === 'angry') && now - lastSaid < 1400) return;
+    lastSaid = now;
+    const grudge = app.creatures.active.grudge;
+    let line = lines[(Math.random() * lines.length) | 0];
+    if (grudge && (m === 'angry' || m === 'hurt') && Math.random() < 0.35) line = grudgeLine(grudge, m === 'hurt' && Math.random() < 0.4);
     el.dataset.mood = m;
+    say(line, m === 'sleepy' || m === 'ko' ? (m === 'ko' ? 4500 : 0) : 2600);
   };
 
   return {

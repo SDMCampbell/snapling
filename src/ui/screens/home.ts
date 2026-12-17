@@ -58,7 +58,7 @@ export function createHome(app: App): Screen {
 
   const el = h('section', { class: 'screen screen-home', 'aria-label': 'Home', 'data-screen': 'home' },
     h('header', { class: 'home-top' },
-      h('div', { class: 'home-brand' }, wordmark(), h('p', { class: 'tagline' }, 'Snap anything. It comes alive.')),
+      h('div', { class: 'home-brand' }, wordmark(), h('p', { class: 'tagline' }, 'Snap it. Smack it. Feel better.')),
       button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'home-gallery' }),
     ),
     engineChip,
@@ -109,7 +109,7 @@ export function createHome(app: App): Screen {
       bubble.start();
       if (!greeted) {
         greeted = true;
-        setTimeout(() => { if (app.current === 'home') bubble.say(`Hi, I'm ${app.creatures.active.name}! Poke me!`, 3600); }, 1400);
+        setTimeout(() => { if (app.current === 'home') bubble.say(`Hi, I'm ${app.creatures.active.name}! Go on, poke me!`, 3600); }, 1400);
       }
       if (!app.creatures.persistent && !memWarned) {
         memWarned = true;

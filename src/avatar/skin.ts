@@ -121,11 +121,34 @@ export function prepareSkinnedGeometry(src: THREE.BufferGeometry, lat: Lattice):
 
 const TEX_W = 256;
 
+/** Per-voxel bruise lookup + mood tints, mixed into the vertex color (MeshStandardMaterial only). */
+const BRUISE_PARS = /* glsl */ `
+uniform highp sampler3D uBruise;
+uniform ivec3 uVoxDims;
+uniform float uFlush;
+uniform float uFlash;
+varying vec3 vSnapVox;
+`;
+const BRUISE_APPLY = /* glsl */ `
+{
+  ivec3 bv = clamp(ivec3(floor(vSnapVox)), ivec3(0), uVoxDims - 1);
+  vec2 bz = texelFetch(uBruise, bv, 0).rg;
+  // fresh = angry red, old = deep purple (linear RGB)
+  vec3 bc = mix(vec3(0.075, 0.01, 0.13), vec3(0.3, 0.005, 0.035), bz.g);
+  diffuseColor.rgb = mix(diffuseColor.rgb, bc, bz.r * 0.9);
+  float rise = clamp((vSnapVox.y / float(uVoxDims.y) - (1.0 - uFlush)) * 5.0, 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.03, 0.01), rise * 0.62);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), uFlash);
+}
+`;
+
 const DEFORM_PARS = /* glsl */ `
 uniform highp sampler2D uLattice;
 uniform vec3 uLatDims;
 attribute float aCell;
 attribute vec3 aFrac;
+attribute vec3 aVoxel;
+varying vec3 vSnapVox;
 vec3 snapPos;
 vec3 snapNrm;
 vec3 snapFetch(float idx) {
@@ -156,13 +179,24 @@ void snapDeform(vec3 n) {
 }
 `;
 
+export interface SkinUniforms {
+  uLattice: { value: THREE.DataTexture };
+  uLatDims: { value: THREE.Vector3 };
+  uBruise: { value: THREE.Data3DTexture };
+  uVoxDims: { value: THREE.Vector3 };
+  uFlush: { value: number };
+  uFlash: { value: number };
+}
+
 export class LatticeSkin {
   readonly texture: THREE.DataTexture;
   readonly data: Float32Array;
-  readonly uniforms: { uLattice: { value: THREE.DataTexture }; uLatDims: { value: THREE.Vector3 } };
+  readonly bruiseTexture: THREE.Data3DTexture;
+  readonly uniforms: SkinUniforms;
   private readonly nGrid: number;
 
-  constructor(lat: Lattice) {
+  /** bruise: RG8 bytes per voxel (x fastest) and the voxel grid size. */
+  constructor(lat: Lattice, bruise: Uint8Array, voxDims: [number, number, number]) {
     const [nx, ny, nz] = lat.dims;
     this.nGrid = nx * ny * nz;
     const h = Math.max(1, Math.ceil(this.nGrid / TEX_W));
@@ -172,8 +206,23 @@ export class LatticeSkin {
     this.texture.magFilter = THREE.NearestFilter;
     this.texture.generateMipmaps = false;
     this.texture.needsUpdate = true;
-    this.uniforms = { uLattice: { value: this.texture }, uLatDims: { value: new THREE.Vector3(nx, ny, nz) } };
+    this.bruiseTexture = new THREE.Data3DTexture(bruise, voxDims[0], voxDims[1], voxDims[2]);
+    this.bruiseTexture.format = THREE.RGFormat;
+    this.bruiseTexture.type = THREE.UnsignedByteType;
+    this.bruiseTexture.minFilter = THREE.NearestFilter;
+    this.bruiseTexture.magFilter = THREE.NearestFilter;
+    this.bruiseTexture.generateMipmaps = false;
+    this.bruiseTexture.unpackAlignment = 1;
+    this.bruiseTexture.needsUpdate = true;
+    this.uniforms = {
+      uLattice: { value: this.texture }, uLatDims: { value: new THREE.Vector3(nx, ny, nz) },
+      uBruise: { value: this.bruiseTexture }, uVoxDims: { value: new THREE.Vector3(voxDims[0], voxDims[1], voxDims[2]) },
+      uFlush: { value: 0 }, uFlash: { value: 0 },
+    };
   }
+
+  /** Re-upload the bruise bytes. */
+  bruiseChanged(): void { this.bruiseTexture.needsUpdate = true; }
 
   /** Upload world positions of the grid (stride 3, per grid vertex). */
   update(gridPos: Float32Array): void {
@@ -190,17 +239,28 @@ export class LatticeSkin {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uLattice = uniforms.uLattice;
       shader.uniforms.uLatDims = uniforms.uLatDims;
+      shader.uniforms.uBruise = uniforms.uBruise;
+      shader.uniforms.uFlush = uniforms.uFlush;
+      shader.uniforms.uFlash = uniforms.uFlash;
+      // ivec3 uniform: three uploads Vector3 to ivec3 via uniform3i when the GLSL type is ivec3
+      shader.uniforms.uVoxDims = uniforms.uVoxDims;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\n' + DEFORM_PARS)
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\n\tsnapDeform(normal);')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\n\tsnapDeform(normal);\n\tvSnapVox = aVoxel - normal * 0.5;')
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = snapNrm;\n#ifdef USE_TANGENT\n\tvec3 objectTangent = vec3( tangent.xyz );\n#endif')
         .replace('#include <begin_vertex>', 'vec3 transformed = snapPos;');
+      if (shader.fragmentShader.includes('#include <color_fragment>')) {
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\n' + BRUISE_PARS)
+          .replace('#include <color_fragment>', '#include <color_fragment>\n' + BRUISE_APPLY);
+      }
     };
-    mat.customProgramCacheKey = () => 'snapling-lattice-skin-v1';
+    mat.customProgramCacheKey = () => 'snapling-lattice-skin-v2';
     return mat;
   }
 
   dispose(): void {
     this.texture.dispose();
+    this.bruiseTexture.dispose();
   }
 }

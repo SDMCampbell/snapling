@@ -44,11 +44,11 @@ await page.screenshot({ path: 'tests/out/engine-particles.png' });
 await page.waitForTimeout(1500);
 const after = await page.evaluate(() => window.__harness.boxPosition(0));
 
-// Orbit: drag on empty space (top area is wall).
+// Orbit: right-drag (left-drag on empty space is now a slap swipe).
 await page.mouse.move(195, 150);
-await page.mouse.down();
+await page.mouse.down({ button: 'right' });
 for (let i = 1; i <= 15; i++) { await page.mouse.move(195 - i * 10, 150 + i * 2); await page.waitForTimeout(16); }
-await page.mouse.up();
+await page.mouse.up({ button: 'right' });
 await page.waitForTimeout(1200);
 await page.screenshot({ path: 'tests/out/engine-orbit.png' });
 

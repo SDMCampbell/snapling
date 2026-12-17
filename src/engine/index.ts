@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { CreateGame, Entity, Game, TapEvent } from '../core/contracts';
+import type { CreateGame, Entity, Game, HandEvent, TapEvent } from '../core/contracts';
+import { Hand } from '../hand';
 import { OrbitRig } from './camera';
 import { InputController } from './input';
 import { Particles, type BurstKind } from './particles';
@@ -23,6 +24,8 @@ export interface EngineGame extends Game {
   readonly debug: boolean;
   /** Current renderer pixel ratio (adaptive, capped at 2). */
   readonly pixelRatio: number;
+  /** The player's hand (cursor / puncher). Created automatically. */
+  readonly hand: Hand;
 }
 
 const MAX_DPR = 2;
@@ -87,7 +90,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 40);
   const rig = new OrbitRig(camera);
 
-  const particles = new Particles();
+  const particles = new Particles(camera);
   scene.add(particles.points);
 
   // --- Entities & taps ------------------------------------------------------------
@@ -95,12 +98,43 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   const entitySnapshot: Entity[] = [];
   const failedEntities = new WeakSet<Entity>();
   const tapListeners: Array<(e: TapEvent) => void> = [];
+  const handListeners: Array<(e: HandEvent) => void> = [];
+
+  // --- Juice: hit-stop + shake -----------------------------------------------------
+  const MAX_HIT_STOP_MS = 120;
+  let hitStopUntil = 0;
+  const hitStop = (ms: number) => {
+    if (!(ms > 0)) return;
+    const until = performance.now() + Math.min(MAX_HIT_STOP_MS, ms);
+    if (until > hitStopUntil) hitStopUntil = until;
+  };
+  const shake = (intensity: number) => rig.addTrauma(intensity);
+  const burst = (kind: BurstKind, at: THREE.Vector3) => {
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return;
+    particles.burst(kind, at);
+  };
+
+  // --- The hand (the cursor; punches, slaps, grabs) --------------------------------
+  const hand = new Hand({
+    scene,
+    camera,
+    focus: rig.target,
+    burst,
+    shake,
+    hitStop,
+    emitHand(e) {
+      for (const cb of handListeners.slice()) {
+        try { cb(e); } catch (err) { console.error('[engine] hand listener failed', err); }
+      }
+    },
+  });
 
   const input = new InputController({
     canvas,
     camera,
     rig,
     entities,
+    hand,
     emitTap(e) {
       for (const cb of tapListeners.slice()) {
         try { cb(e); } catch (err) { console.error('[engine] tap listener failed', err); }
@@ -195,10 +229,12 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     const t0 = performance.now();
 
     input.update(dt, t0);
-    const steps = physics.advance(dt);
-    simTime += dt;
+    const frozen = t0 < hitStopUntil;
+    // Hit-stop: physics and entity animation freeze; particles, camera and hand keep going.
+    const steps = frozen ? 0 : physics.advance(dt);
+    if (!frozen) simTime += dt;
 
-    const n = entities.length;
+    const n = frozen ? 0 : entities.length;
     entitySnapshot.length = n;
     for (let i = 0; i < n; i++) entitySnapshot[i] = entities[i];
     for (let i = 0; i < n; i++) {
@@ -216,6 +252,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
 
     particles.update(dt, simTime);
     rig.update(dt);
+    hand.update(dt, frozen);
     renderer.render(scene, camera);
 
     adaptDpr(now, intervalMs);
@@ -259,6 +296,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     get time() { return simTime; },
     get isGrabbing() { return input.isGrabbing; },
     get pixelRatio() { return dpr; },
+    hand,
     debug,
     add(entity) {
       if (entities.includes(entity)) return;
@@ -274,9 +312,15 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
       if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) return;
       rig.focus(tmpFocus.copy(target));
     },
-    burst(kind: BurstKind, at) {
-      if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return;
-      particles.burst(kind, at);
+    burst,
+    shake,
+    hitStop,
+    onHand(cb) {
+      handListeners.push(cb);
+      return () => {
+        const i = handListeners.indexOf(cb);
+        if (i >= 0) handListeners.splice(i, 1);
+      };
     },
     onTap(cb) {
       tapListeners.push(cb);
@@ -308,6 +352,8 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
       }
       entities.length = 0;
       tapListeners.length = 0;
+      handListeners.length = 0;
+      hand.dispose();
       particles.dispose();
       stats?.dispose();
       physics.dispose();

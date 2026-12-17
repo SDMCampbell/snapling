@@ -15,7 +15,8 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '../core/contracts';
 import { centerOfMass, covariance, extractRotation, rotate, wrapAngle, yawOf } from './frame';
 import type { SoftBody } from './softbody';
-import { MOTION, SIM, type BodyTuning } from './tuning';
+import { HIT, MOTION, SIM, type BodyTuning } from './tuning';
+import { ROOM_COVE_RADIUS, ROOM_HALF } from '../engine/constants';
 
 export type HopPhase = 'none' | 'crouch' | 'air' | 'land';
 
@@ -23,6 +24,11 @@ export interface MotorEvents {
   /** `own` = landing from the creature's own hop (not a fling/fall). */
   onLand?(impactSpeed: number, at: THREE.Vector3, own: boolean): void;
   onReset?(): void;
+  /**
+   * The body slammed into something (floor / wall / ceiling) on its own: COM velocity changed by
+   * `speed` m/s through collisions. `point` = contact side, `dir` = direction the hit pushed it.
+   */
+  onImpact?(speed: number, point: THREE.Vector3, dir: THREE.Vector3): void;
 }
 
 const ROOM_LIMIT = 3.6;
@@ -94,6 +100,18 @@ export class Motor {
   readonly fingerVel = new THREE.Vector3();
   grabbed = false;
   private pokes: { p: THREE.Vector3; d: THREE.Vector3; s: number }[] = [];
+  private hits: { p: THREE.Vector3; d: THREE.Vector3; s: number }[] = [];
+  /** Knocked out: no muscles to stand up / hop (still a throwable jelly). */
+  limp = false;
+  // smash detection: COM velocity after our own writes, and a short leaky sum of collision dv
+  private readonly postComVel = new Float64Array(3);
+  private readonly impAcc = new THREE.Vector3();
+  private readonly impDir = new THREE.Vector3();
+  private readonly impPoint = new THREE.Vector3();
+  private impArmed = 0;
+  private impBest = 0;
+  private impCool: number = HIT.smashGrace;
+  impacts = 0;
   private pendingRelease: THREE.Vector3 | null = null;
 
   private readonly lastSafe = new THREE.Vector3(0, 0, 0);
@@ -139,7 +157,7 @@ export class Motor {
 
   // ------------------------------------------------------------------ commands
   hop(dirX: number, dirZ: number, up: number = MOTION.hopUp, fwd: number = MOTION.hopForward, spin = 0): boolean {
-    if (this.hopPhase !== 'none' || this.grabbed || this.tilt > 0.35 || this.popT > 0) return false;
+    if (this.hopPhase !== 'none' || this.grabbed || this.limp || this.tilt > 0.35 || this.popT > 0) return false;
     const l = Math.hypot(dirX, dirZ);
     this.hopDir.set(l > 1e-6 ? dirX / l : 0, 0, l > 1e-6 ? dirZ / l : 0);
     this.hopUp = up; this.hopFwd = l > 1e-6 ? fwd : 0; this.hopSpin = spin;
@@ -167,6 +185,12 @@ export class Motor {
   /** Queue a poke impulse at a world point along a direction. */
   poke(p: THREE.Vector3, dir: THREE.Vector3, strength = 1): void {
     if (this.pokes.length < 8) this.pokes.push({ p: p.clone(), d: dir.clone().normalize(), s: strength });
+  }
+
+  /** Queue a punch / slap impulse: whole-body shove + local dent + lift, applied next step. */
+  hit(p: THREE.Vector3, dir: THREE.Vector3, strength: number): void {
+    if (!Number.isFinite(p.x + p.y + p.z + dir.x + dir.y + dir.z + strength)) return;
+    if (this.hits.length < 8) this.hits.push({ p: p.clone(), d: dir.clone().normalize(), s: Math.max(0, Math.min(1, strength)) });
   }
 
   beginGrab(hit: THREE.Vector3): void {
@@ -224,7 +248,8 @@ export class Motor {
     this.heading = yaw;
     this.comVel.fill(0); this.prevComVel.fill(0);
     this.hopPhase = 'none'; this.squash = 1; this.squashV = 0;
-    this.grabbed = false; this.pendingRelease = null; this.pokes.length = 0;
+    this.grabbed = false; this.pendingRelease = null; this.pokes.length = 0; this.hits.length = 0;
+    this.postComVel.fill(0); this.impAcc.set(0, 0, 0); this.impArmed = 0; this.impCool = HIT.smashGrace;
     this.lastSafe.set(com.x, y, com.z);
     sb.read();
     centerOfMass(sb.pos, sb.mass, sb.n, this.com);
@@ -257,6 +282,20 @@ export class Motor {
     this.accel.x += ((this.comVel[0] - this.prevComVel[0]) / dt - this.accel.x) * 0.5;
     this.accel.y += ((this.comVel[1] - this.prevComVel[1]) / dt - this.accel.y) * 0.5;
     this.accel.z += ((this.comVel[2] - this.prevComVel[2]) / dt - this.accel.z) * 0.5;
+
+    // --- smash detection: velocity change caused by collisions only (gravity and our writes removed) ---
+    this.impAcc.multiplyScalar(0.6);
+    this.impAcc.x += this.comVel[0] - this.postComVel[0];
+    this.impAcc.y += this.comVel[1] - this.postComVel[1] + 9.81 * dt;
+    this.impAcc.z += this.comVel[2] - this.postComVel[2];
+    if (this.impCool > 0) this.impCool -= dt;
+    const impMag = this.impAcc.length();
+    if (this.impArmed > 0) {
+      if (impMag > this.impBest) { this.impBest = impMag; this.impDir.copy(this.impAcc).divideScalar(impMag); }
+      if (--this.impArmed === 0) this.fireImpact(pos, n);
+    } else if (impMag > HIT.smashMinSpeed && this.impCool <= 0) {
+      this.impArmed = 3; this.impBest = impMag; this.impDir.copy(this.impAcc).divideScalar(impMag);
+    }
 
     this.prevQ.set(this.q);
     covariance(pos, this.rest, mass, n, c, this.A);
@@ -342,6 +381,8 @@ export class Motor {
       this.qTmp.setFromUnitVectors(this.vTmp, UP).multiply(this.qCur);
       this.qTmp.premultiply(this.qTmp2.setFromAxisAngle(UP, dy));
       this.qGoal.rotateTowards(this.qTmp, MOTION.grabAttitudeLead);
+    } else if (this.limp) {
+      // knocked out: no attitude control at all
     } else if (settled || selfHop) {
       // Upright: rotate current up onto world up, then turn toward heading.
       this.vTmp.set(this.t3[0], this.t3[1], this.t3[2]);
@@ -390,7 +431,8 @@ export class Motor {
     if (this.recovering) k *= 1.25;
     if (this.untangleT > 0) k = Math.max(k, this.tuning.shapeStiffness * MOTION.untangleBoost);
     const damp = this.tuning.shapeDamping;
-    const ox = this.omega.x, oy = this.omega.y, oz = this.omega.z;
+    // Limp (KO): the rotation estimate of a floppy body is noisy, so damp relative to the COM only.
+    const ox = this.limp ? 0 : this.omega.x, oy = this.limp ? 0 : this.omega.y, oz = this.limp ? 0 : this.omega.z;
     const cvx = this.comVel[0], cvy = this.comVel[1], cvz = this.comVel[2];
     const g = this.t3, e = this.e3;
     let err = 0, norm = 0;
@@ -424,7 +466,9 @@ export class Motor {
       else this.untangleT = MOTION.untangleTime;
     }
     // Watchdog: if muscles somehow can't get it up (wedged, odd shapes), hop-pop upright.
-    if (this.grounded && !this.grabbed && this.tilt > 0.35 && this.popT <= 0) this.stuckT += dt; else this.stuckT = 0;
+    // (speed-based, not contact-based: wedged in a wall cove it may not count as "grounded")
+    const still = Math.hypot(cvx, cvy, cvz) < 0.5;
+    if (still && !this.grabbed && !this.limp && this.tilt > 0.35 && this.popT <= 0 && this.hopPhase === 'none') this.stuckT += dt; else this.stuckT = 0;
     if (this.stuckT > MOTION.stuckPopAfter) { this.stuckT = 0; this.startPop(); }
     if (this.untangleT > 0) this.untangleT -= dt;
     if (this.popT > 0) {
@@ -432,6 +476,9 @@ export class Motor {
       const f = MOTION.popRate;
       // lift the whole goal so no vertex ends up below the floor (never flatten into it)
       let lift = 0;
+      // and ease it off the walls (the curved coves) so the upright shape has room
+      const lim = ROOM_HALF - ROOM_COVE_RADIUS * 0.6 - this.restRadius;
+      const tx = Math.max(-lim, Math.min(lim, c[0])), tz = Math.max(-lim, Math.min(lim, c[2]));
       for (let i = 0; i < n; i++) {
         rotate(this.popQ, this.rest[i * 3], this.rest[i * 3 + 1], this.rest[i * 3 + 2], e);
         lift = Math.max(lift, SIM.vertexRadius + 0.002 - (c[1] + e[1]));
@@ -439,9 +486,9 @@ export class Motor {
       for (let i = 0; i < n; i++) {
         rotate(this.popQ, this.rest[i * 3], this.rest[i * 3 + 1], this.rest[i * 3 + 2], e);
         const ix = i * 3;
-        pos[ix] += (c[0] + e[0] - pos[ix]) * f;
+        pos[ix] += (tx + e[0] - pos[ix]) * f;
         pos[ix + 1] += (c[1] + e[1] + lift - pos[ix + 1]) * f;
-        pos[ix + 2] += (c[2] + e[2] - pos[ix + 2]) * f;
+        pos[ix + 2] += (tz + e[2] - pos[ix + 2]) * f;
         vel[ix] = cvx; vel[ix + 1] = cvy; vel[ix + 2] = cvz;
       }
       sb.writePositions();
@@ -456,7 +503,7 @@ export class Motor {
     }
 
     // --- rolling resistance: a jelly on the floor doesn't roll like a marble ---
-    if (this.grounded && !this.grabbed && this.spinT <= 0) {
+    if (this.grounded && !this.grabbed && this.spinT <= 0 && !this.limp) {
       const rr = Math.min(1, MOTION.rollDamping * dt);
       // damp rolling (horizontal axes) strongly and yaw spin gently
       const hx = ox * rr, hz = oz * rr, hy = oy * Math.min(1, MOTION.spinDamping * dt);
@@ -465,6 +512,21 @@ export class Motor {
         const rx = pos[ix] - c[0], ry = pos[ix + 1] - c[1], rz = pos[ix + 2] - c[2];
         // -(h x r) with h = (hx, hy, hz)
         vel[ix] -= hy * rz - hz * ry; vel[ix + 1] -= hz * rx - hx * rz; vel[ix + 2] -= hx * ry - hy * rx;
+      }
+    }
+
+    // --- spin governor: cartoon bodies tumble, they don't turn into tops (skip while limp: noisy omega) ---
+    if (!this.limp && !this.grabbed && this.spinT <= 0) {
+      const w = Math.hypot(ox, oy, oz);
+      const air = this.grounded ? 0 : MOTION.airSpinDamping * dt;
+      const f = Math.max(air, w > MOTION.maxSpin ? 1 - MOTION.maxSpin / w : 0);
+      if (f > 0) {
+        const hx = ox * f, hy = oy * f, hz = oz * f;
+        for (let i = 0; i < n; i++) {
+          const ix = i * 3;
+          const rx = pos[ix] - c[0], ry = pos[ix + 1] - c[1], rz = pos[ix + 2] - c[2];
+          vel[ix] -= hy * rz - hz * ry; vel[ix + 1] -= hz * rx - hx * rz; vel[ix + 2] -= hx * ry - hy * rx;
+        }
       }
     }
 
@@ -534,6 +596,27 @@ export class Motor {
     }
     this.pokes.length = 0;
 
+    // --- punches / slaps ---
+    if (this.hits.length > 0) {
+      const size = Math.max(this.restRadius, (this.restTop - this.restBottom) * 0.5);
+      const R = size * HIT.radius;
+      let maxS = 0;
+      for (const h of this.hits) {
+        maxS = Math.max(maxS, h.s);
+        const gl = h.s * HIT.global, lo = h.s * HIT.local, lift = h.s * HIT.lift;
+        for (let i = 0; i < n; i++) {
+          const ix = i * 3;
+          const d2 = ((pos[ix] - h.p.x) ** 2 + (pos[ix + 1] - h.p.y) ** 2 + (pos[ix + 2] - h.p.z) ** 2) / (R * R);
+          const sp = gl + lo * Math.exp(-d2);
+          vel[ix] += h.d.x * sp; vel[ix + 1] += h.d.y * sp + lift; vel[ix + 2] += h.d.z * sp;
+        }
+      }
+      this.hits.length = 0;
+      this.squashV += HIT.squashKick * maxS;
+      if (!this.grabbed) this.hopPhase = 'none';
+      this.stuckT = 0;
+    }
+
     // --- shiver (scared) ---
     if (this.shiver > 0) {
       for (let i = 0; i < n; i++) {
@@ -554,6 +637,24 @@ export class Motor {
       if (!Number.isFinite(l)) { vel[ix] = 0; vel[ix + 1] = 0; vel[ix + 2] = 0; }
     }
     sb.writeVelocities();
+    let px = 0, py = 0, pz = 0;
+    for (let i = 0; i < n; i++) { const w = mass[i]; px += vel[i * 3] * w; py += vel[i * 3 + 1] * w; pz += vel[i * 3 + 2] * w; }
+    this.postComVel[0] = px / m; this.postComVel[1] = py / m; this.postComVel[2] = pz / m;
+  }
+
+  private fireImpact(pos: Float32Array, n: number): void {
+    this.impCool = HIT.smashCooldown;
+    this.impacts++;
+    // contact side: the vertex furthest along -dir from the COM
+    const c = this.com, d = this.impDir;
+    let best = -Infinity, bi = 0;
+    for (let i = 0; i < n; i++) {
+      const s = -((pos[i * 3] - c[0]) * d.x + (pos[i * 3 + 1] - c[1]) * d.y + (pos[i * 3 + 2] - c[2]) * d.z);
+      if (s > best) { best = s; bi = i; }
+    }
+    this.impPoint.set(pos[bi * 3], pos[bi * 3 + 1], pos[bi * 3 + 2]);
+    this.squashV += HIT.squashKick * Math.min(1, this.impBest / HIT.smashFullSpeed);
+    this.events.onImpact?.(this.impBest, this.impPoint, this.impDir);
   }
 
   private readonly eul = new THREE.Euler();

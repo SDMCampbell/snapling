@@ -1,9 +1,12 @@
 /**
  * The avatar's brain: a small mood state machine with utility-style priorities.
  *
- *   scared  (grabbed and shaken; lingers after release)          highest
+ *   ko      (damage reached 1: limp, X eyes; until healed)       highest
+ *   hurt    (just got hit: squeezed eyes, flinch)
+ *   angry   (several hits in a short window: glares at the hand, puffs up, stomps, hops at it)
+ *   scared  (grabbed and shaken; lingers after release)
  *   dizzy   (hard landing after a fling, or a fast spin in the air)
- *   happy   (gentle pokes: bounces + sparkles)
+ *   happy   (gentle pokes: bounces + sparkles; not while sulking after a beating)
  *   sleepy  (30 s without input; tap/grab wakes it)
  *   curious (finger nearby: turn, approach, stare)
  *   idle    (wander, look around, little bounces)                lowest
@@ -15,7 +18,7 @@ import * as THREE from 'three';
 import type { Game, Mood } from '../core/contracts';
 import type { EyeMode } from './eyes';
 import type { Motor } from './motor';
-import { BRAIN, MOTION } from './tuning';
+import { BRAIN, DAMAGE, MOODS, MOTION } from './tuning';
 
 const ROOM_SAFE = 2.3;
 
@@ -42,6 +45,18 @@ export class Brain {
   private fxT = 0;
   private hopCooldown = 0;
   private sleepFaced = false;
+  private hurtUntil = -1;
+  private angryUntil = -1;
+  private sulkUntil = -1;
+  private hitTimes: number[] = [];
+  private stompT = 0;
+  /** Knocked out (set by the avatar when damage reaches 1, cleared by heal). */
+  ko = false;
+  /** Current damage 0..1 (set by the avatar). */
+  damage = 0;
+  /** Visual outputs: inflation (fraction) and red flush (0..1), smoothed. */
+  puff = 0;
+  flush = 0;
   private readonly listeners = new Set<(m: Mood) => void>();
   private readonly tmp = new THREE.Vector3();
 
@@ -77,7 +92,7 @@ export class Brain {
     const wasAsleep = this.sleeping;
     this.noteInput();
     if (wasAsleep) return;
-    if (this.t > this.dizzyUntil && this.t > this.scaredUntil) {
+    if (this.t > this.dizzyUntil && this.t > this.scaredUntil && !this.sulking()) {
       this.happyUntil = this.t + BRAIN.happyTime;
       this.game.burst('sparkle', at);
     }
@@ -104,6 +119,34 @@ export class Brain {
       this.game.burst('sparkle', this.head());
     }
   }
+  /** A hand hit (or a smash) landed. */
+  noteHit(strength: number): void {
+    const t = this.t;
+    this.lastInput = t;
+    if (this.sleeping) { this.sleeping = false; }
+    this.happyUntil = -1;
+    this.sulkUntil = t + MOODS.sulkTime;
+    this.hitTimes.push(t);
+    while (this.hitTimes.length > 0 && t - this.hitTimes[0] > MOODS.angryWindow) this.hitTimes.shift();
+    if (this.hitTimes.length >= MOODS.angryHits) this.angryUntil = t + MOODS.angryTime;
+    // while angry, hits just make it madder (no hurt interruption)
+    if (t >= this.angryUntil) this.hurtUntil = Math.max(this.hurtUntil, t + MOODS.hurtTime * (0.6 + strength));
+  }
+  setKO(on: boolean): void {
+    this.ko = on;
+    if (on) { this.sleeping = false; this.angryUntil = this.hurtUntil = this.happyUntil = this.dizzyUntil = this.scaredUntil = -1; }
+  }
+  /** Fresh start (heal). */
+  reset(): void {
+    this.setKO(false);
+    this.angryUntil = this.hurtUntil = this.happyUntil = this.dizzyUntil = this.scaredUntil = -1;
+    this.sulkUntil = -1;
+    this.hitTimes.length = 0;
+    this.damage = 0;
+    this.lastInput = this.t;
+  }
+  private sulking(): boolean { return this.t < this.sulkUntil || this.damage >= MOODS.sulkDamage; }
+
   wake(): void {
     if (!this.sleeping) return;
     this.sleeping = false;
@@ -135,7 +178,10 @@ export class Brain {
     if (m.grabbed && this.shake > BRAIN.scaredShake) this.scaredUntil = t + BRAIN.scaredLinger;
     if (this.sleeping && m.grabbed) this.wake();
     let next: Mood;
-    if (t < this.scaredUntil) next = 'scared';
+    if (this.ko) next = 'ko';
+    else if (t < this.hurtUntil) next = 'hurt';
+    else if (t < this.angryUntil) next = 'angry';
+    else if (t < this.scaredUntil) next = 'scared';
     else if (t < this.dizzyUntil && !m.grabbed) next = 'dizzy';
     else if (t < this.happyUntil) next = 'happy';
     else if (this.sleeping) next = 'sleepy';
@@ -154,8 +200,42 @@ export class Brain {
     this.hopCooldown -= dt;
     this.fxT -= dt;
     const busy = m.grabbed || m.hopPhase !== 'none' || !m.grounded || m.recovering || m.tilt > 0.3;
+    m.limp = this.ko;
+    let puff = 0, flush = 0;
+    this.stompT -= dt;
 
     switch (next) {
+      case 'ko':
+        this.eyeMode = 'ko';
+        this.hasLook = false;
+        m.tone = DAMAGE.koTone;
+        m.faceHeading = false;
+        m.breathAmp = 0;
+        break;
+      case 'hurt':
+        this.eyeMode = 'hurt';
+        m.shiver = 0.25;
+        m.tone = 0.85;
+        m.faceHeading = false;
+        break;
+      case 'angry': {
+        this.eyeMode = 'angry';
+        puff = MOODS.angryPuff; flush = MOODS.angryFlush * (0.75 + 0.25 * Math.sin(t * 9));
+        m.breathAmp = 0.05; m.breathPeriod = 0.7; // huffing
+        const target = pw ?? this.game.camera.position;
+        this.look.copy(target);
+        const dx = target.x - c[0], dz = target.z - c[2];
+        const d = Math.hypot(dx, dz);
+        if (d > 0.05) m.heading = Math.atan2(dx, dz);
+        if (!busy && this.stompT <= 0 && m.groundedTime > 0.2) {
+          // defiant: hop toward the hand if it's far, else stomp in place (never onto the hand)
+          const facing = Math.cos(Math.atan2(dx, dz) - m.yaw);
+          if (pw && d > BRAIN.approachDistance * 1.6 && facing > 0.8) m.hop(dx, dz, MOTION.hopUp * 0.9, Math.min(MOTION.hopForward, (d - BRAIN.approachDistance * 1.3) * 1.2));
+          else m.hop(0, 0, MOTION.hopUp * 0.55, 0);
+          this.stompT = 0.75 + Math.random() * 0.35;
+        }
+        break;
+      }
       case 'scared':
         this.eyeMode = 'scared';
         m.shiver = m.grabbed ? 0.6 : 1;
@@ -235,7 +315,9 @@ export class Brain {
       }
     }
     // While waving or dangling from the finger: face the player.
-    if (t < this.waveUntil || m.grabbed) this.faceCamera();
+    if ((t < this.waveUntil || m.grabbed) && next !== 'ko' && next !== 'angry') this.faceCamera();
+    this.puff += (puff - this.puff) * Math.min(1, dt * 6);
+    this.flush += (flush - this.flush) * Math.min(1, dt * 6);
     if (next !== 'idle') { this.wanderTarget = null; this.lookAround = null; }
     if (next !== 'sleepy') this.sleepFaced = false;
   }

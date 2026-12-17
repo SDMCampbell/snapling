@@ -118,6 +118,57 @@ export function promptDialog(opts: { title: string; value: string; confirm: stri
   });
 }
 
+export const GRUDGE_EXAMPLES = [
+  'Broke down mid-spin cycle',
+  'Stubbed my toe. Twice.',
+  'Refuses to connect to wifi',
+  'Ate my last sock',
+  'Beeps at 3 a.m. for no reason',
+  'Burnt my toast. Again.',
+];
+
+/** A labelled "What did it do to you?" input (optional venting flavour). */
+export function grudgeField(value: string): HTMLInputElement {
+  return h('input', {
+    class: 'field field--grudge',
+    type: 'text',
+    value,
+    maxlength: 80,
+    placeholder: GRUDGE_EXAMPLES[(Math.random() * GRUDGE_EXAMPLES.length) | 0],
+    autocomplete: 'off',
+    autocapitalize: 'sentences',
+    enterkeyhint: 'done',
+    spellcheck: 'true',
+    'aria-label': 'What did it do to you? (optional)',
+    'data-testid': 'grudge-input',
+  });
+}
+
+/** Name + grudge editor. Resolves the new values, or null when cancelled. */
+export function creatureDialog(opts: { name: string; grudge: string }): Promise<{ name: string; grudge: string } | null> {
+  return new Promise((resolve) => {
+    let m: ModalHandle;
+    const nameInput = h('input', {
+      class: 'field', type: 'text', value: opts.name, maxlength: 24, placeholder: 'e.g. Sir Wobbles',
+      autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'next', spellcheck: 'false',
+      'aria-label': 'Name', 'data-testid': 'rename-input',
+    });
+    const grudge = grudgeField(opts.grudge);
+    const done = (v: { name: string; grudge: string } | null) => { m.close(); resolve(v); };
+    const form = h('form', { class: 'dialog', onSubmit: (e: Event) => { e.preventDefault(); done({ name: nameInput.value, grudge: grudge.value }); } },
+      h('h2', { class: 'dialog__title' }, 'Your critter'),
+      h('label', { class: 'dialog__label' }, h('span', null, 'Name'), nameInput),
+      h('label', { class: 'dialog__label' }, h('span', null, 'What did it do to you?', h('em', null, ' (optional)')), grudge),
+      h('div', { class: 'dialog__actions' },
+        button({ label: 'Cancel', variant: 'ghost', onClick: () => done(null) }),
+        h('button', { type: 'submit', class: 'btn btn--primary', 'data-testid': 'rename-save' }, h('span', { class: 'btn__label' }, 'Save')),
+      ),
+    );
+    m = openModal(form, { onDismiss: () => resolve(null), label: 'Your critter' });
+    setTimeout(() => { if (!form.contains(document.activeElement)) { nameInput.focus(); nameInput.select(); } }, 80);
+  });
+}
+
 /** Bottom sheet with arbitrary content. Returns a close function. */
 export function sheet(title: string, body: HTMLElement, onClose?: () => void): () => void {
   let m: ModalHandle;

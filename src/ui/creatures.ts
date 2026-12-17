@@ -17,6 +17,8 @@ export interface CreatureEntry {
   portrait: string;
   createdAt: number;
   demo: boolean;
+  /** "What did it do to you?" (optional venting flavour). */
+  grudge: string;
 }
 
 export interface Creatures {
@@ -28,6 +30,8 @@ export interface Creatures {
   model(id: string): Promise<VoxelModel>;
   add(model: VoxelModel): Promise<CreatureEntry>;
   rename(id: string, name: string): Promise<void>;
+  /** Set or clear the grudge text. */
+  setGrudge(id: string, grudge: string): Promise<void>;
   remove(id: string): Promise<void>;
   setActive(id: string): void;
   onChange(cb: () => void): () => void;
@@ -43,6 +47,10 @@ export function cleanName(name: string): string {
   return name.replace(/\s+/g, ' ').trim().slice(0, 24);
 }
 
+export function cleanGrudge(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
 export async function createCreatures(): Promise<Creatures> {
   const store: CreatureStore = await openCreatureStore();
   let saved: CreatureEntry[] = [];
@@ -55,11 +63,13 @@ export async function createCreatures(): Promise<Creatures> {
     const m = createDemoModel();
     const n = prefs.get('beanName');
     if (n) m.meta.name = n;
+    const g = prefs.get('beanGrudge');
+    if (g) m.meta.grudge = g;
     return m;
   };
   const bean = (): CreatureEntry => {
     if (!beanPortrait) beanPortrait = portraitDataUrl(createDemoModel(), 192);
-    return { id: BEAN_ID, name: prefs.get('beanName') || 'Bean', portrait: beanPortrait, createdAt: 0, demo: true };
+    return { id: BEAN_ID, name: prefs.get('beanName') || 'Bean', portrait: beanPortrait, createdAt: 0, demo: true, grudge: prefs.get('beanGrudge') ?? '' };
   };
   const all = () => [bean(), ...saved];
 
@@ -77,6 +87,7 @@ export async function createCreatures(): Promise<Creatures> {
           portrait: r.portrait || r.meta.thumbnail || '',
           createdAt: r.createdAt,
           demo: false,
+          grudge: r.meta.grudge ?? '',
         }));
       } catch (err) {
         console.warn('[ui] gallery load failed:', err);
@@ -94,10 +105,11 @@ export async function createCreatures(): Promise<Creatures> {
     async add(model) {
       if (GENERIC.test(model.meta.name ?? '')) model.meta.name = NAMES[(Math.random() * NAMES.length) | 0];
       model.meta.name = cleanName(model.meta.name);
+      if (model.meta.grudge) model.meta.grudge = cleanGrudge(model.meta.grudge);
       const id = uid();
       const portrait = portraitDataUrl(model, 192);
       const rec = modelToRecord(model, id, portrait);
-      const entry: CreatureEntry = { id, name: model.meta.name, portrait: portrait || model.meta.thumbnail || '', createdAt: rec.createdAt, demo: false };
+      const entry: CreatureEntry = { id, name: model.meta.name, portrait: portrait || model.meta.thumbnail || '', createdAt: rec.createdAt, demo: false, grudge: model.meta.grudge ?? '' };
       try {
         await store.put(rec);
       } catch (err) {
@@ -120,6 +132,21 @@ export async function createCreatures(): Promise<Creatures> {
           await store.put(r);
         }
         saved = saved.map((e) => (e.id === id ? { ...e, name: n } : e));
+      }
+      emit();
+    },
+    async setGrudge(id, grudge) {
+      const g = cleanGrudge(grudge);
+      if (id === BEAN_ID) {
+        if (g) prefs.set('beanGrudge', g); else prefs.remove('beanGrudge');
+      } else {
+        const r = await store.get(id);
+        if (r) {
+          r.meta = { ...r.meta, grudge: g || undefined };
+          r.updatedAt = Date.now();
+          await store.put(r);
+        }
+        saved = saved.map((e) => (e.id === id ? { ...e, grudge: g } : e));
       }
       emit();
     },

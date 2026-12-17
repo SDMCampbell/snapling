@@ -37,12 +37,19 @@ export class OrbitRig {
   private pitchVel = 0;
   private dragging = false;
 
+  // --- trauma-based camera shake ---
+  private trauma = 0;
+  private shakeTime = 0;
+  private readonly shakeScale: number;
+
   private readonly offset = new THREE.Vector3();
   private readonly lookAt = new THREE.Vector3();
   private readonly margin = 0.25;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.shakeScale = reduced ? 0.25 : 1;
     this.desiredYaw = this.yaw;
     this.desiredPitch = this.pitch;
     this.desiredDistance = this.distance;
@@ -87,6 +94,12 @@ export class OrbitRig {
     const maxV = 9;
     this.yawVel = THREE.MathUtils.clamp(this.yawVel, -maxV, maxV);
     this.pitchVel = THREE.MathUtils.clamp(this.pitchVel, -maxV, maxV);
+  }
+
+  /** Add camera shake (0..1). Stacks, capped at 1, decays over ~0.6 s. */
+  addTrauma(intensity: number) {
+    if (!(intensity > 0)) return;
+    this.trauma = Math.min(1, this.trauma + Math.min(1, intensity));
   }
 
   zoomBy(factor: number) {
@@ -149,5 +162,22 @@ export class OrbitRig {
     if (cam.position.y < 0.12) cam.position.y = 0.12;
     this.lookAt.copy(t);
     cam.lookAt(this.lookAt);
+
+    // Shake: rotation + a little translation driven by trauma^2 and smooth pseudo-noise.
+    if (this.trauma > 0) {
+      this.shakeTime += dt;
+      const s = this.trauma * this.trauma * this.shakeScale;
+      const T = this.shakeTime * 38;
+      const n1 = Math.sin(T * 1.0) * 0.6 + Math.sin(T * 2.31 + 1.3) * 0.4;
+      const n2 = Math.sin(T * 1.17 + 2.1) * 0.6 + Math.sin(T * 2.73 + 0.4) * 0.4;
+      const n3 = Math.sin(T * 0.93 + 4.2) * 0.6 + Math.sin(T * 2.05 + 3.1) * 0.4;
+      const maxAng = 0.045; // ~2.6 degrees
+      cam.rotateX(n1 * maxAng * s);
+      cam.rotateY(n2 * maxAng * s);
+      cam.rotateZ(n3 * maxAng * 0.8 * s);
+      cam.translateX(n2 * 0.05 * s);
+      cam.translateY(n1 * 0.05 * s);
+      this.trauma = Math.max(0, this.trauma - dt * 1.7);
+    }
   }
 }

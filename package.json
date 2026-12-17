@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
-    "smoke": "node tests/smoke.mjs"
+    "smoke": "node tests/smoke.mjs",
+    "test:beat": "node tests/beat-e2e.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

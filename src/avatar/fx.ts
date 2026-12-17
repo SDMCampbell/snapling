@@ -1,4 +1,4 @@
-/** Small avatar-owned effects: floating "Z"s while sleeping. */
+/** Small avatar-owned effects: floating "Z"s while sleeping, stars orbiting the head when KO. */
 import * as THREE from 'three';
 
 let zTexture: THREE.Texture | null = null;
@@ -68,6 +68,73 @@ export class SleepZs {
 
   dispose(): void {
     for (const s of this.sprites) (s.material as THREE.Material).dispose();
+    this.mat.dispose();
+  }
+}
+
+let starTexture: THREE.Texture | null = null;
+function getStarTexture(): THREE.Texture {
+  if (starTexture) return starTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? 28 : 12;
+    g.lineTo(32 + Math.cos(a) * r, 33 + Math.sin(a) * r);
+  }
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 6;
+  g.strokeStyle = '#ffffff';
+  g.stroke();
+  g.fillStyle = '#ffc93c';
+  g.fill();
+  starTexture = new THREE.CanvasTexture(c);
+  starTexture.colorSpace = THREE.SRGBColorSpace;
+  return starTexture;
+}
+
+/** Cartoon "seeing stars": a ring of stars circling above the head (KO). */
+export class OrbitStars {
+  readonly group = new THREE.Group();
+  private readonly sprites: THREE.Sprite[] = [];
+  private readonly mat: THREE.SpriteMaterial;
+  private fade = 0;
+  private t = 0;
+  active = false;
+  private readonly radius: number;
+  private readonly size: number;
+
+  constructor(radius: number, size: number, count = 5) {
+    this.radius = radius;
+    this.size = size;
+    this.mat = new THREE.SpriteMaterial({ map: getStarTexture(), transparent: true, depthWrite: false });
+    for (let i = 0; i < count; i++) {
+      const s = new THREE.Sprite(this.mat);
+      this.sprites.push(s);
+      this.group.add(s);
+    }
+    this.group.visible = false;
+  }
+
+  update(dt: number, head: THREE.Vector3): void {
+    this.fade += ((this.active ? 1 : 0) - this.fade) * Math.min(1, dt * 4);
+    this.group.visible = this.fade > 0.02;
+    if (!this.group.visible) return;
+    this.t += dt;
+    this.mat.opacity = this.fade;
+    const n = this.sprites.length;
+    for (let i = 0; i < n; i++) {
+      const a = this.t * 2.6 + (i / n) * Math.PI * 2;
+      const s = this.sprites[i];
+      s.position.set(head.x + Math.cos(a) * this.radius, head.y + Math.sin(a * 2 + i) * this.radius * 0.12, head.z + Math.sin(a) * this.radius);
+      s.scale.setScalar(this.size * (0.8 + 0.25 * Math.sin(this.t * 7 + i)) * this.fade);
+    }
+  }
+
+  dispose(): void {
     this.mat.dispose();
   }
 }
