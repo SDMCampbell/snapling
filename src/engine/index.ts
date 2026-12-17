@@ -1,3 +1,319 @@
-import type { CreateGame } from '../core/contracts';
-// STUB: replaced by the engine module.
-export const createGame: CreateGame = async () => { throw new Error('engine not implemented'); };
+import * as THREE from 'three';
+import type { CreateGame, Entity, Game, TapEvent } from '../core/contracts';
+import { OrbitRig } from './camera';
+import { InputController } from './input';
+import { Particles, type BurstKind } from './particles';
+import { createPhysics, type EnginePhysics } from './physics';
+import { DebugStats } from './stats';
+
+export * from './constants';
+export { loadJolt } from './physics';
+
+/**
+ * The Game, plus a few engine extras other modules may use (optional; everything in
+ * the `Game` contract works without them).
+ */
+export interface EngineGame extends Game {
+  readonly physics: EnginePhysics;
+  /** Simulation time in seconds (does not advance while paused/hidden). */
+  readonly time: number;
+  /** True while the player is dragging something. */
+  readonly isGrabbing: boolean;
+  /** True when the `?debug` query flag is set. */
+  readonly debug: boolean;
+  /** Current renderer pixel ratio (adaptive, capped at 2). */
+  readonly pixelRatio: number;
+}
+
+const MAX_DPR = 2;
+/** Skip rAF callbacks closer than this (caps 120 Hz displays at 60 fps rendering). */
+const MIN_FRAME_MS = 9.5;
+const MAX_FRAME_DT = 0.1;
+
+export const createGame: CreateGame = async (container) => {
+  const physics = await createPhysics();
+  return buildGame(container, physics);
+};
+
+function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
+  const debug = new URLSearchParams(location.search).has('debug');
+  const ac = new AbortController();
+  const signal = ac.signal;
+
+  // --- DOM ----------------------------------------------------------------------
+  if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
+  const canvas = document.createElement('canvas');
+  canvas.className = 'snapling-canvas';
+  Object.assign(canvas.style, {
+    display: 'block',
+    position: 'absolute',
+    inset: '0',
+    width: '100%',
+    height: '100%',
+    touchAction: 'none',
+    userSelect: 'none',
+    webkitUserSelect: 'none',
+    outline: 'none',
+  } as Partial<CSSStyleDeclaration>);
+  canvas.style.setProperty('-webkit-tap-highlight-color', 'transparent');
+  container.appendChild(canvas);
+
+  // --- Renderer -------------------------------------------------------------------
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.74;
+  renderer.shadowMap.enabled = true;
+  // r187: PCFShadowMap is the soft (Vogel-disk, hardware-filtered) PCF; PCFSoftShadowMap was removed.
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.setClearColor(0xf3e2d6, 1);
+
+  const deviceDpr = Math.max(1, window.devicePixelRatio || 1);
+  const maxDpr = Math.min(MAX_DPR, deviceDpr);
+  const minDpr = Math.min(maxDpr, 1);
+  let dpr = maxDpr;
+  let dprCeiling = maxDpr;
+  renderer.setPixelRatio(dpr);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf3e2d6);
+
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 40);
+  const rig = new OrbitRig(camera);
+
+  const particles = new Particles();
+  scene.add(particles.points);
+
+  // --- Entities & taps ------------------------------------------------------------
+  const entities: Entity[] = [];
+  const entitySnapshot: Entity[] = [];
+  const failedEntities = new WeakSet<Entity>();
+  const tapListeners: Array<(e: TapEvent) => void> = [];
+
+  const input = new InputController({
+    canvas,
+    camera,
+    rig,
+    entities,
+    emitTap(e) {
+      for (const cb of tapListeners.slice()) {
+        try { cb(e); } catch (err) { console.error('[engine] tap listener failed', err); }
+      }
+    },
+  });
+
+  // --- Loop state (declared before sizing, which may render once) -----------------
+  let running = false;
+  let userPaused = false;
+  let lastFrame = 0;
+  let simTime = 0;
+  let disposed = false;
+
+  // --- Sizing -------------------------------------------------------------------------
+  let width = 0;
+  let height = 0;
+  const renderOnce = () => {
+    if (disposed || width === 0) return;
+    rig.update(1);
+    renderer.render(scene, camera);
+  };
+  const resize = () => {
+    if (disposed) return;
+    const w = Math.max(1, Math.round(container.clientWidth));
+    const h = Math.max(1, Math.round(container.clientHeight));
+    if (w === width && h === height && renderer.getPixelRatio() === dpr) return;
+    width = w;
+    height = h;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h, false);
+    rig.setAspect(w / h);
+    particles.setViewport(h * dpr, camera.fov);
+    if (!running) renderOnce();
+  };
+  const ro = new ResizeObserver(() => resize());
+  ro.observe(container);
+  window.addEventListener('resize', resize, { signal });
+  window.addEventListener('orientationchange', () => {
+    // Some mobile browsers report the old size during the event itself.
+    resize();
+    setTimeout(resize, 300);
+  }, { signal });
+
+  // --- Debug overlay -------------------------------------------------------------------
+  const stats = debug ? new DebugStats(container) : null;
+
+  // --- Adaptive resolution ------------------------------------------------------------
+  let perfWindowStart = 0;
+  let perfFrames = 0;
+  let perfIntervalSum = 0;
+  let goodWindows = 0;
+  let warmupUntil = 0;
+  const setDpr = (v: number) => {
+    if (Math.abs(v - dpr) < 1e-3) return;
+    dpr = v;
+    width = 0; // force resize
+    resize();
+  };
+  const adaptDpr = (now: number, intervalMs: number) => {
+    if (now < warmupUntil) return;
+    if (perfWindowStart === 0) perfWindowStart = now;
+    perfFrames++;
+    perfIntervalSum += intervalMs;
+    if (now - perfWindowStart < 2000) return;
+    const avg = perfIntervalSum / perfFrames;
+    perfWindowStart = now;
+    perfFrames = 0;
+    perfIntervalSum = 0;
+    if (avg > 24 && dpr > minDpr) {
+      dprCeiling = dpr; // don't climb back to a level that struggled
+      goodWindows = 0;
+      setDpr(Math.max(minDpr, dpr - 0.25));
+    } else if (avg < 18) {
+      goodWindows++;
+      if (goodWindows >= 4 && dpr < dprCeiling - 1e-3) {
+        goodWindows = 0;
+        setDpr(Math.min(dpr + 0.25, dprCeiling));
+      }
+    } else {
+      goodWindows = 0;
+    }
+  };
+
+  // --- Loop -------------------------------------------------------------------------------
+  const frame = (now: number) => {
+    if (!running) return;
+    if (lastFrame !== 0 && now - lastFrame < MIN_FRAME_MS) return;
+    const intervalMs = lastFrame === 0 ? 1000 / 60 : now - lastFrame;
+    lastFrame = now;
+    const dt = Math.min(intervalMs / 1000, MAX_FRAME_DT);
+    const t0 = performance.now();
+
+    input.update(dt, t0);
+    const steps = physics.advance(dt);
+    simTime += dt;
+
+    const n = entities.length;
+    entitySnapshot.length = n;
+    for (let i = 0; i < n; i++) entitySnapshot[i] = entities[i];
+    for (let i = 0; i < n; i++) {
+      const e = entitySnapshot[i];
+      try {
+        e.update(dt, simTime);
+      } catch (err) {
+        if (!failedEntities.has(e)) {
+          failedEntities.add(e);
+          console.error('[engine] entity update failed', err);
+        }
+      }
+    }
+    entitySnapshot.length = 0;
+
+    particles.update(dt, simTime);
+    rig.update(dt);
+    renderer.render(scene, camera);
+
+    adaptDpr(now, intervalMs);
+    if (stats) {
+      stats.frame(performance.now() - t0, physics.lastStepMs, steps, renderer, physics.system.GetNumBodies(), dpr);
+    }
+  };
+
+  const updateRunning = () => {
+    const shouldRun = !disposed && !userPaused && document.visibilityState !== 'hidden';
+    if (shouldRun === running) return;
+    running = shouldRun;
+    if (running) {
+      lastFrame = 0;
+      warmupUntil = performance.now() + 2500;
+      perfWindowStart = 0;
+      perfFrames = 0;
+      perfIntervalSum = 0;
+      renderer.setAnimationLoop(frame);
+    } else {
+      renderer.setAnimationLoop(null);
+      input.cancelAll();
+    }
+  };
+
+  document.addEventListener('visibilitychange', updateRunning, { signal });
+  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault(), { signal });
+
+  resize();
+  updateRunning();
+
+  const tmpFocus = new THREE.Vector3();
+
+  const game: EngineGame = {
+    scene,
+    camera,
+    renderer,
+    physics,
+    canvas,
+    get pointerWorld() { return input.pointerWorld; },
+    get time() { return simTime; },
+    get isGrabbing() { return input.isGrabbing; },
+    get pixelRatio() { return dpr; },
+    debug,
+    add(entity) {
+      if (entities.includes(entity)) return;
+      entities.push(entity);
+      if (entity.object3d && !entity.object3d.parent) scene.add(entity.object3d);
+    },
+    remove(entity) {
+      const i = entities.indexOf(entity);
+      if (i >= 0) entities.splice(i, 1);
+      if (entity.object3d && entity.object3d.parent === scene) scene.remove(entity.object3d);
+    },
+    focus(target) {
+      if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) return;
+      rig.focus(tmpFocus.copy(target));
+    },
+    burst(kind: BurstKind, at) {
+      if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return;
+      particles.burst(kind, at);
+    },
+    onTap(cb) {
+      tapListeners.push(cb);
+      return () => {
+        const i = tapListeners.indexOf(cb);
+        if (i >= 0) tapListeners.splice(i, 1);
+      };
+    },
+    pause() {
+      userPaused = true;
+      updateRunning();
+    },
+    resume() {
+      userPaused = false;
+      updateRunning();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      updateRunning();
+      renderer.setAnimationLoop(null);
+      ac.abort();
+      ro.disconnect();
+      input.dispose();
+      // Entities first: they may own Jolt bodies that must go before the physics system.
+      for (const e of entities.slice().reverse()) {
+        try { e.dispose(); } catch (err) { console.error('[engine] entity dispose failed', err); }
+        if (e.object3d?.parent) e.object3d.parent.remove(e.object3d);
+      }
+      entities.length = 0;
+      tapListeners.length = 0;
+      particles.dispose();
+      stats?.dispose();
+      physics.dispose();
+      renderer.dispose();
+      canvas.remove();
+    },
+  };
+  return game;
+}

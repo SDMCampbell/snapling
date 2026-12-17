@@ -1,0 +1,50 @@
+/**
+ * Inline SVG icon set, drawn for Snapling: chunky 24px grid, 2.6px round strokes.
+ * Use with `icon('camera')` -> an <span class="ico"> holding the SVG.
+ */
+import { h } from './dom';
+
+const P: Record<string, string> = {
+  camera:
+    '<path d="M3.5 9A2.5 2.5 0 0 1 6 6.5h1.6L9.2 4h5.6l1.6 2.5H18A2.5 2.5 0 0 1 20.5 9v8.5A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5z"/><circle cx="12" cy="13" r="3.6"/>',
+  image:
+    '<rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.9"/><path d="M20.3 15.6 15.4 11 7 19.3"/>',
+  play: '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="currentColor"/>',
+  back: '<path d="M14.5 5 7.5 12l7 7"/>',
+  home: '<path d="M4 11 12 4l8 7"/><path d="M6.5 9.5V19a1 1 0 0 0 1 1h3v-5h3v5h3a1 1 0 0 0 1-1V9.5"/>',
+  grid:
+    '<rect x="4" y="4" width="7" height="7" rx="2.2"/><rect x="13" y="4" width="7" height="7" rx="2.2"/><rect x="4" y="13" width="7" height="7" rx="2.2"/><rect x="13" y="13" width="7" height="7" rx="2.2"/>',
+  flip:
+    '<path d="M4.5 11A7.5 7.5 0 0 1 17.6 6.4L19.5 8.3"/><path d="M19.5 4v4.3h-4.3"/><path d="M19.5 13A7.5 7.5 0 0 1 6.4 17.6L4.5 15.7"/><path d="M4.5 20v-4.3h4.3"/>',
+  close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  jump: '<path d="M12 16V5"/><path d="M7 9.8 12 5l5 4.8"/><path d="M5 20h14"/>',
+  wave:
+    '<path d="M8.2 12.5V6.6a1.6 1.6 0 0 1 3.2 0v4.9"/><path d="M11.4 11V5.2a1.6 1.6 0 0 1 3.2 0V11"/><path d="M14.6 11V7a1.6 1.6 0 0 1 3.2 0v6.6A6.4 6.4 0 0 1 11.4 20h-.3a6.3 6.3 0 0 1-5-2.5l-2.4-3.2a1.6 1.6 0 0 1 2.5-2l2 2.1"/><path d="M19.6 3.6c.9.6 1.5 1.5 1.7 2.6"/>',
+  spin: '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 3.5v4.8h-4.8"/>',
+  sleep: '<path d="M19.8 14.6A8 8 0 1 1 9.4 4.2a6.4 6.4 0 0 0 10.4 10.4z"/>',
+  sun:
+    '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2.1M12 19.1v2.1M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M2.8 12h2.1M19.1 12h2.1M4.9 19.1l1.5-1.5M17.6 6.4l1.5-1.5"/>',
+  pencil: '<path d="M4.5 19.5l1-4.4L15.6 5a2.1 2.1 0 0 1 3 0l.4.4a2.1 2.1 0 0 1 0 3L8.9 18.5z"/><path d="M13.6 7l3.4 3.4"/>',
+  trash:
+    '<path d="M4.5 7h15"/><path d="M9.5 7V4.6h5V7"/><path d="M6.6 7l.9 12a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5l.9-12"/><path d="M10.2 11v5.5M13.8 11v5.5"/>',
+  more: '<circle cx="5.5" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.9" fill="currentColor" stroke="none"/>',
+  check: '<path d="M5 12.6 9.6 17 19 7.4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  alert: '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.8v5"/><circle cx="12" cy="16.3" r=".5" fill="currentColor"/>',
+  sparkle:
+    '<path d="M12 3.5c.6 3.9 2.6 5.9 6.5 6.5-3.9.6-5.9 2.6-6.5 6.5-.6-3.9-2.6-5.9-6.5-6.5 3.9-.6 5.9-2.6 6.5-6.5z" fill="currentColor"/><path d="M18.5 15.5c.2 1.6 1 2.4 2.5 2.5-1.5.2-2.3 1-2.5 2.5-.2-1.5-1-2.3-2.5-2.5 1.5-.1 2.3-.9 2.5-2.5z" fill="currentColor"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 3.5v4.8h-4.8"/>',
+  finger:
+    '<path d="M9.5 13.5V5.2a1.7 1.7 0 0 1 3.4 0v6.3l4.4.9a2.4 2.4 0 0 1 1.9 2.7l-.6 4a3.4 3.4 0 0 1-3.3 2.9h-3.6a3.4 3.4 0 0 1-2.8-1.5l-3-4.4a1.6 1.6 0 0 1 2.6-1.8z"/>',
+  bolt: '<path d="M13 3 5.5 13.2h5.6L10 21l8.5-10.6h-5.7z" fill="currentColor"/>',
+};
+
+export type IconName = keyof typeof P;
+
+export function iconSvg(name: IconName, size = 24): string {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${P[name]}</svg>`;
+}
+
+export function icon(name: IconName, size = 24, extraClass = ''): HTMLSpanElement {
+  return h('span', { class: ('ico ' + extraClass).trim(), html: iconSvg(name, size) });
+}

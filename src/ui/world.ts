@@ -1,0 +1,227 @@
+/**
+ * The 3D world, owned by the UI: one Game + Room for the app's lifetime, and the current Avatar.
+ * Every call into engine/room/avatar is guarded: failures become `status`/`avatarError`
+ * the UI can render, never an uncaught exception or a white screen.
+ * Heavy modules (three, Jolt, avatar) are imported lazily so the UI paints first.
+ */
+import type { Avatar, Entity, Game, Mood, VoxelModel } from '../core/contracts';
+import type * as ThreeNS from 'three';
+
+export type WorldStatus = 'booting' | 'ready' | 'failed';
+export type AvatarAction = 'jump' | 'wave' | 'spin' | 'sleep' | 'wake';
+
+export interface World {
+  readonly status: WorldStatus;
+  readonly error: unknown;
+  readonly game: Game | null;
+  readonly avatar: Avatar | null;
+  readonly avatarError: unknown;
+  readonly model: VoxelModel | null;
+  readonly mood: Mood;
+  /** Boots the engine and room. Resolves when ready or failed; never rejects. */
+  start(): Promise<void>;
+  /** Swap in a creature. Resolves true when a live avatar is in the room. Never rejects. */
+  setCreature(model: VoxelModel): Promise<boolean>;
+  act(action: AvatarAction): boolean;
+  /**
+   * Keep the camera on the creature (soft follow with a dead zone; height fixed so hops don't bob the view).
+   * `drop` lowers the look target so the creature sits higher on screen (room for UI below). null stops following.
+   * `screenX` (NDC, -1..1) is where the creature should sit horizontally, e.g. -0.45 when a side panel covers the right.
+   */
+  follow(drop: number | null, screenX?: number): void;
+  /** Screen position (CSS px, relative to the stage) of a point just above the creature's head. */
+  headScreenPos(out: { x: number; y: number }): boolean;
+  pause(): void;
+  resume(): void;
+  onChange(cb: () => void): () => void;
+  onMood(cb: (m: Mood) => void): () => void;
+}
+
+const BOOT_TIMEOUT_MS = 30000;
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${what} took too long`)), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+export function createWorld(stage: HTMLElement): World {
+  let status: WorldStatus = 'booting';
+  let error: unknown = null;
+  let game: Game | null = null;
+  let room: Entity | null = null;
+  let avatar: Avatar | null = null;
+  let avatarError: unknown = null;
+  let model: VoxelModel | null = null;
+  let mood: Mood = 'idle';
+  let THREE: typeof ThreeNS | null = null;
+  let startPromise: Promise<void> | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
+  let paused = false;
+  let unsubMood: (() => void) | null = null;
+  let tmp: ThreeNS.Vector3 | null = null;
+  let focusV: ThreeNS.Vector3 | null = null;
+  let followDrop: number | null = null;
+  let followScreenX = 0;
+  let shiftNow = 0;
+  let followRaf = 0;
+  const fx = { x: 0, z: 0, init: false };
+  const DEAD_ZONE = 0.3;
+
+  const followTick = () => {
+    followRaf = requestAnimationFrame(followTick);
+    if (!game || !focusV || followDrop === null || paused) return;
+    let x = 0, z = 0, half = 0.3;
+    if (avatar && model) {
+      try {
+        const p = avatar.position;
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
+        x = p.x; z = p.z;
+        half = (model.size.y * model.voxelSize) / 2;
+      } catch { return; }
+    }
+    if (!fx.init) { fx.x = x; fx.z = z; fx.init = true; }
+    const dx = x - fx.x, dz = z - fx.z;
+    const d = Math.hypot(dx, dz);
+    if (d > DEAD_ZONE) { const k = (d - DEAD_ZONE) / d; fx.x += dx * k; fx.z += dz * k; }
+    // Lateral shift along the camera's right vector so the creature lands at `followScreenX`.
+    let tx = fx.x, tz = fx.z;
+    const cam = game.camera;
+    const e = cam.matrixWorld.elements;
+    const rx = e[0], rz = e[2];
+    const rl = Math.hypot(rx, rz) || 1;
+    const dist = Math.hypot(cam.position.x - fx.x, cam.position.z - fx.z) || 2.5;
+    const halfW = dist * Math.tan((cam.fov * Math.PI) / 360) * cam.aspect;
+    const want = -followScreenX * halfW;
+    shiftNow += (want - shiftNow) * 0.08;
+    tx += (rx / rl) * shiftNow;
+    tz += (rz / rl) * shiftNow;
+    try { game.focus(focusV.set(tx, half - followDrop, tz)); } catch { /* engine hiccup */ }
+  };
+
+  const changeCbs = new Set<() => void>();
+  const moodCbs = new Set<(m: Mood) => void>();
+  const emit = () => changeCbs.forEach((cb) => { try { cb(); } catch (e) { console.error(e); } });
+  const emitMood = (m: Mood) => {
+    mood = m;
+    moodCbs.forEach((cb) => { try { cb(m); } catch (e) { console.error(e); } });
+  };
+
+  async function boot(): Promise<void> {
+    try {
+      const [three, engine, roomMod] = await Promise.all([import('three'), import('../engine'), import('../room')]);
+      THREE = three;
+      tmp = new three.Vector3();
+      focusV = new three.Vector3();
+      game = await withTimeout(engine.createGame(stage), BOOT_TIMEOUT_MS, 'Starting the 3D engine');
+      try {
+        room = roomMod.createRoom(game);
+        game.add(room);
+      } catch (err) {
+        // A missing room is survivable: the creature can still be shown.
+        console.warn('[ui] room failed:', err);
+      }
+      if (paused) game.pause();
+      status = 'ready';
+    } catch (err) {
+      console.warn('[ui] engine failed:', err);
+      error = err;
+      status = 'failed';
+    }
+    emit();
+  }
+
+  function removeAvatar() {
+    if (!avatar) return;
+    unsubMood?.();
+    unsubMood = null;
+    const old = avatar;
+    avatar = null;
+    try { game?.remove(old); } catch (e) { console.warn('[ui] remove avatar:', e); }
+    try { old.dispose(); } catch (e) { console.warn('[ui] dispose avatar:', e); }
+  }
+
+  async function doSetCreature(next: VoxelModel): Promise<boolean> {
+    model = next;
+    avatarError = null;
+    await (startPromise ??= boot());
+    if (!game || !THREE) { emit(); return false; }
+    removeAvatar();
+    try {
+      const { createAvatar } = await import('../avatar');
+      const a = createAvatar(game, next);
+      game.add(a);
+      avatar = a;
+      fx.init = false;
+      // Drop in from a little height: lands with a squish.
+      const h = next.size.y * next.voxelSize;
+      try { a.placeAt(new THREE.Vector3(0, h * 0.5 + 0.5, 0.2)); } catch (e) { console.warn('[ui] placeAt:', e); }
+      try { game.burst('sparkle', new THREE.Vector3(0, h * 0.6 + 0.4, 0.2)); } catch { /* cosmetic */ }
+      try { unsubMood = a.onMoodChange(emitMood); } catch { unsubMood = null; }
+      emitMood(safeMood(a));
+      emit();
+      return true;
+    } catch (err) {
+      console.warn('[ui] avatar failed:', err);
+      removeAvatar();
+      avatarError = err;
+      emit();
+      return false;
+    }
+  }
+
+  return {
+    get status() { return status; },
+    get error() { return error; },
+    get game() { return game; },
+    get avatar() { return avatar; },
+    get avatarError() { return avatarError; },
+    get model() { return model; },
+    get mood() { return mood; },
+    start() { return (startPromise ??= boot()); },
+    setCreature(next) {
+      const p = queue.then(() => doSetCreature(next));
+      queue = p.catch(() => {});
+      return p.catch((e) => { console.error(e); return false; });
+    },
+    act(action) {
+      if (!avatar) return false;
+      try { avatar.act(action); return true; } catch (e) { console.warn('[ui] act failed:', e); return false; }
+    },
+    follow(drop, screenX = 0) {
+      followDrop = drop;
+      followScreenX = screenX;
+      cancelAnimationFrame(followRaf);
+      if (drop !== null) followRaf = requestAnimationFrame(followTick);
+    },
+    headScreenPos(out) {
+      if (!game || !avatar || !tmp || !model) return false;
+      try {
+        const h = model.size.y * model.voxelSize;
+        tmp.copy(avatar.position);
+        tmp.y += h * 0.55 + 0.08;
+        tmp.project(game.camera);
+        if (tmp.z > 1 || !Number.isFinite(tmp.x)) return false;
+        const r = game.canvas.getBoundingClientRect();
+        out.x = (tmp.x * 0.5 + 0.5) * r.width + r.left;
+        out.y = (-tmp.y * 0.5 + 0.5) * r.height + r.top;
+        return true;
+      } catch { return false; }
+    },
+    pause() {
+      paused = true;
+      try { game?.pause(); } catch { /* ignore */ }
+    },
+    resume() {
+      paused = false;
+      try { game?.resume(); } catch { /* ignore */ }
+    },
+    onChange(cb) { changeCbs.add(cb); return () => changeCbs.delete(cb); },
+    onMood(cb) { moodCbs.add(cb); return () => moodCbs.delete(cb); },
+  };
+}
+
+function safeMood(a: Avatar): Mood {
+  try { return a.mood ?? 'idle'; } catch { return 'idle'; }
+}

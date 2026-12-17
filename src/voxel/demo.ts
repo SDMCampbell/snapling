@@ -22,11 +22,22 @@ export function createDemoModel(res = 24): VoxelModel {
     else if (t < 0.08) c = 4; // feet shade
     data[x + y * sx + z * sx * sy] = c;
   }
+  // Eyes: upper front, on the surface (z = front face lattice coordinate), like photo models.
+  const ey = Math.round(sy * 0.68);
+  const eye = (x: number) => {
+    let zf = Math.floor(sz / 2);
+    for (let z = sz - 1; z >= 0; z--) if (data[x + ey * sx + z * sx * sy]) { zf = z; break; }
+    return { x: x + 0.5, y: ey + 0.5, z: zf + 1 };
+  };
+  const dx = Math.max(1, Math.round(sx * 0.17));
   return {
     size: { x: sx, y: sy, z: sz },
     voxelSize: 0.6 / sy,
     data,
     palette,
-    meta: { name: 'Bean', source: 'demo', createdAt: Date.now(), archetype: 'blob' },
+    meta: {
+      name: 'Bean', source: 'demo', createdAt: Date.now(), archetype: 'blob',
+      eyeHint: { left: eye(Math.round(cx) + dx), right: eye(Math.round(cx) - dx) },
+    },
   };
 }

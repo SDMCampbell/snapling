@@ -1,8 +1,28 @@
 import './ui/styles.css';
 import { mountApp } from './ui';
+import { registerServiceWorker } from './ui/pwa';
 
-mountApp(document.getElementById('app')!).catch((err) => {
+const root = document.getElementById('app')!;
+
+mountApp(root).catch((err) => {
+  // Last-resort friendly card (the UI catches module failures itself; this is for a broken shell).
   console.error(err);
-  const el = document.getElementById('app');
-  if (el) el.textContent = 'Something went wrong starting Snapling: ' + (err?.message ?? err);
+  document.getElementById('splash')?.remove();
+  root.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'boot-error';
+  const title = document.createElement('h1');
+  title.textContent = 'Snapling tripped over its own feet';
+  const body = document.createElement('p');
+  body.textContent = 'Something went wrong while starting up. Reloading usually helps.';
+  const detail = document.createElement('code');
+  detail.textContent = String(err?.message ?? err);
+  const btn = document.createElement('button');
+  btn.className = 'btn btn--primary btn--md';
+  btn.textContent = 'Reload';
+  btn.onclick = () => location.reload();
+  card.append(title, body, detail, btn);
+  root.appendChild(card);
 });
+
+registerServiceWorker();

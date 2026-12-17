@@ -1,0 +1,210 @@
+import * as THREE from 'three';
+import initJolt from 'jolt-physics';
+import type JoltNS from 'jolt-physics';
+import {
+  LAYER_MOVING,
+  LAYER_NON_MOVING,
+  type JoltApi,
+  type PhysicsWorld,
+  type RayHit,
+} from '../core/contracts';
+import { FIXED_DT, MAX_SUBSTEPS } from './constants';
+
+const NUM_OBJECT_LAYERS = 2;
+const NUM_BROAD_PHASE_LAYERS = 2;
+
+let joltPromise: Promise<JoltApi> | null = null;
+
+/** Loads the Jolt WASM module once per page (shared between game instances). */
+export function loadJolt(): Promise<JoltApi> {
+  if (!joltPromise) {
+    joltPromise = initJolt().catch((err: unknown) => {
+      joltPromise = null; // allow a retry
+      throw err;
+    });
+  }
+  return joltPromise;
+}
+
+export interface EnginePhysics extends PhysicsWorld {
+  /** Runs as many fixed steps as `dt` allows (accumulator). Returns the number of steps taken. */
+  advance(dt: number): number;
+  /** Milliseconds spent in the last advance() call (for the debug overlay). */
+  readonly lastStepMs: number;
+  dispose(): void;
+}
+
+export async function createPhysics(): Promise<EnginePhysics> {
+  const Jolt = await loadJolt();
+
+  // --- Layers (same layout as the JoltPhysics.js examples) -----------------
+  const settings = new Jolt.JoltSettings();
+  settings.mMaxBodies = 4096;
+  settings.mMaxBodyPairs = 16384;
+  settings.mMaxContactConstraints = 8192;
+
+  const objectFilter = new Jolt.ObjectLayerPairFilterTable(NUM_OBJECT_LAYERS);
+  objectFilter.EnableCollision(LAYER_NON_MOVING, LAYER_MOVING);
+  objectFilter.EnableCollision(LAYER_MOVING, LAYER_MOVING);
+
+  const bpNonMoving = new Jolt.BroadPhaseLayer(0);
+  const bpMoving = new Jolt.BroadPhaseLayer(1);
+  const bpInterface = new Jolt.BroadPhaseLayerInterfaceTable(NUM_OBJECT_LAYERS, NUM_BROAD_PHASE_LAYERS);
+  bpInterface.MapObjectToBroadPhaseLayer(LAYER_NON_MOVING, bpNonMoving);
+  bpInterface.MapObjectToBroadPhaseLayer(LAYER_MOVING, bpMoving);
+  Jolt.destroy(bpNonMoving); // mapped by value
+  Jolt.destroy(bpMoving);
+
+  settings.mObjectLayerPairFilter = objectFilter;
+  settings.mBroadPhaseLayerInterface = bpInterface;
+  settings.mObjectVsBroadPhaseLayerFilter = new Jolt.ObjectVsBroadPhaseLayerFilterTable(
+    settings.mBroadPhaseLayerInterface, NUM_BROAD_PHASE_LAYERS,
+    settings.mObjectLayerPairFilter, NUM_OBJECT_LAYERS,
+  );
+
+  // JoltInterface takes ownership of the filters / layer interface.
+  const jolt = new Jolt.JoltInterface(settings);
+  Jolt.destroy(settings);
+
+  const system = jolt.GetPhysicsSystem();
+  const bodyInterface = system.GetBodyInterface();
+
+  // --- Physics settings -----------------------------------------------------
+  // Soft bodies are always simulated by PhysicsSystem; they use their own iteration
+  // counts (SoftBodyCreationSettings.mNumIterations). These settings tune rigid contacts
+  // and also the soft-body-vs-rigid contact solve.
+  const ps = system.GetPhysicsSettings();
+  ps.mNumVelocitySteps = 10;
+  ps.mNumPositionSteps = 2;
+  ps.mAllowSleeping = true;
+  ps.mTimeBeforeSleep = 0.75;
+  ps.mSpeculativeContactDistance = 0.02;
+  ps.mPenetrationSlop = 0.01;
+  system.SetPhysicsSettings(ps);
+
+  const gravity = new Jolt.Vec3(0, -9.81, 0);
+  system.SetGravity(gravity);
+  Jolt.destroy(gravity);
+
+  // --- Step hooks -------------------------------------------------------------
+  const pre: Array<(dt: number) => void> = [];
+  const post: Array<(dt: number) => void> = [];
+  const subscribe = (list: Array<(dt: number) => void>, cb: (dt: number) => void) => {
+    list.push(cb);
+    return () => {
+      const i = list.indexOf(cb);
+      if (i >= 0) list.splice(i, 1);
+    };
+  };
+  // Snapshot buffer so callbacks may unsubscribe while iterating (no per-step allocation).
+  const snapshot: Array<(dt: number) => void> = [];
+  const runAll = (list: Array<(dt: number) => void>, dt: number) => {
+    const n = list.length;
+    if (n === 0) return;
+    snapshot.length = n;
+    for (let i = 0; i < n; i++) snapshot[i] = list[i];
+    for (let i = 0; i < n; i++) {
+      try {
+        snapshot[i](dt);
+      } catch (err) {
+        console.error('[engine] physics step hook failed', err);
+      }
+    }
+    snapshot.length = 0;
+  };
+
+  let accumulator = 0;
+  let lastStepMs = 0;
+
+  const advance = (dt: number): number => {
+    const t0 = performance.now();
+    accumulator += dt;
+    let steps = 0;
+    while (accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
+      runAll(pre, FIXED_DT);
+      jolt.Step(FIXED_DT, 1);
+      runAll(post, FIXED_DT);
+      accumulator -= FIXED_DT;
+      steps++;
+    }
+    // Spiral-of-death guard: if we're still behind after MAX_SUBSTEPS, drop the backlog.
+    if (accumulator >= FIXED_DT) accumulator = accumulator % FIXED_DT;
+    lastStepMs = performance.now() - t0;
+    return steps;
+  };
+
+  // --- Ray casts (narrow phase), scratch objects allocated once ---------------
+  const ray = new Jolt.RRayCast();
+  const rayOrigin = new Jolt.RVec3(0, 0, 0);
+  const rayDir = new Jolt.Vec3(0, 0, 0);
+  const raySettings = new Jolt.RayCastSettings();
+  const collector = new Jolt.CastRayClosestHitCollisionCollector();
+  const bpFilter = new Jolt.DefaultBroadPhaseLayerFilter(jolt.GetObjectVsBroadPhaseLayerFilter(), LAYER_MOVING);
+  const objFilter = new Jolt.DefaultObjectLayerFilter(jolt.GetObjectLayerPairFilter(), LAYER_MOVING);
+  const bodyFilter = new Jolt.BodyFilter();
+  const shapeFilter = new Jolt.ShapeFilter();
+  // Stable BodyID objects per body (so hits can be stored safely): keyed by index+sequence.
+  const bodyIdCache = new Map<number, JoltNS.BodyID>();
+
+  const raycast = (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null => {
+    const len = dir.length();
+    if (!(len > 1e-8) || !(maxDist > 0)) return null;
+    const s = maxDist / len;
+    rayOrigin.Set(origin.x, origin.y, origin.z);
+    rayDir.Set(dir.x * s, dir.y * s, dir.z * s);
+    ray.mOrigin = rayOrigin;
+    ray.mDirection = rayDir;
+    collector.Reset();
+    system.GetNarrowPhaseQuery().CastRay(ray, raySettings, collector, bpFilter, objFilter, bodyFilter, shapeFilter);
+    if (!collector.HadHit()) return null;
+    const hit = collector.mHit;
+    const fraction = hit.mFraction;
+    const key = hit.mBodyID.GetIndexAndSequenceNumber();
+    let bodyId = bodyIdCache.get(key);
+    if (!bodyId) {
+      bodyId = new Jolt.BodyID(key);
+      bodyIdCache.set(key, bodyId);
+    }
+    const distance = fraction * maxDist;
+    return {
+      bodyId,
+      distance,
+      point: new THREE.Vector3(
+        origin.x + (dir.x / len) * distance,
+        origin.y + (dir.y / len) * distance,
+        origin.z + (dir.z / len) * distance,
+      ),
+    };
+  };
+
+  const dispose = () => {
+    pre.length = 0;
+    post.length = 0;
+    for (const id of bodyIdCache.values()) Jolt.destroy(id);
+    bodyIdCache.clear();
+    Jolt.destroy(ray);
+    Jolt.destroy(rayOrigin);
+    Jolt.destroy(rayDir);
+    Jolt.destroy(raySettings);
+    Jolt.destroy(collector);
+    Jolt.destroy(bpFilter);
+    Jolt.destroy(objFilter);
+    Jolt.destroy(bodyFilter);
+    Jolt.destroy(shapeFilter);
+    Jolt.destroy(jolt);
+  };
+
+  return {
+    Jolt,
+    jolt,
+    system,
+    bodyInterface,
+    fixedDt: FIXED_DT,
+    onPreStep: (cb) => subscribe(pre, cb),
+    onPostStep: (cb) => subscribe(post, cb),
+    raycast,
+    advance,
+    get lastStepMs() { return lastStepMs; },
+    dispose,
+  };
+}

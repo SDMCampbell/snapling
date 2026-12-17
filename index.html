@@ -2,12 +2,52 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual" />
+    <title>Snapling</title>
+    <meta name="description" content="Snap a photo of anything and it comes alive as a squishy voxel critter you can poke, grab and fling." />
+    <meta name="theme-color" content="#fff4e6" />
+    <meta name="color-scheme" content="light" />
+    <meta name="format-detection" content="telephone=no" />
+
+    <!-- PWA / home screen -->
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>snapling</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Snapling" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- One display font (Fredoka); the UI falls back to rounded system fonts while it loads or offline. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400..700&display=swap" />
+
+    <style>
+      /* Splash shown until the app shell mounts (no white flash). */
+      html, body { margin: 0; height: 100%; background: #fff4e6; overflow: hidden; }
+      #splash {
+        position: fixed; inset: 0; z-index: 100;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        background: #fff4e6;
+        font: 700 30px ui-rounded, 'Fredoka', system-ui, sans-serif; color: #2a2140;
+        transition: opacity .4s ease;
+      }
+      #splash.is-gone { opacity: 0; pointer-events: none; }
+      #splash img { width: 112px; height: 112px; animation: splash-hop 1s cubic-bezier(.22,1,.36,1) infinite; transform-origin: 50% 100%; }
+      @keyframes splash-hop {
+        0%, 100% { transform: translateY(0) scale(1.08, .92); }
+        40% { transform: translateY(-22px) scale(.95, 1.06); }
+        70% { transform: translateY(0) scale(1.04, .96); }
+      }
+      @media (prefers-reduced-motion: reduce) { #splash img { animation: none; } }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true"><img src="/favicon.svg" alt="" />Snapling</div>
     <div id="app"></div>
+    <noscript><p style="font: 18px system-ui; text-align: center; padding: 40px">Snapling needs JavaScript to come alive.</p></noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
