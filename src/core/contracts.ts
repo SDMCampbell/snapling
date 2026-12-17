@@ -39,6 +39,8 @@ export interface VoxelModelMeta {
   archetype: Archetype;
   /** Small JPEG/PNG data URL of the cut-out subject, for gallery cards. */
   thumbnail?: string;
+  /** Optional "what did it do to you?" text the player typed (venting flavour). */
+  grudge?: string;
   /** Where the eyes should sit, in voxel coordinates (float). Optional hint. */
   eyeHint?: { left: Vec3; right: Vec3 };
 }
@@ -139,6 +141,8 @@ export interface Entity {
    * accepts the grab (closest hit wins), else null.
    */
   pick?(ray: THREE.Ray): GrabCandidate | null;
+  /** The hand hit this entity (punch / slap). Return what happened, or null if ignored. */
+  receiveHit?(hit: HitInfo): HitResult | null;
   dispose(): void;
 }
 
@@ -152,6 +156,49 @@ export interface GrabHandle {
   move(target: THREE.Vector3): void;
   /** Finger lifted. velocity = finger's world-space velocity (m/s) for flings. */
   release(velocity: THREE.Vector3): void;
+}
+
+// ---------------------------------------------------------------------------
+// Hits, damage, hand (the "beat it up" loop)
+// ---------------------------------------------------------------------------
+
+export type BurstKind = 'dust' | 'sparkle' | 'stars' | 'impact' | 'debris';
+
+/**
+ * 'punch' = click/tap jab, 'slap' = swiping hand passes through it,
+ * 'smash' = the creature itself slammed into floor/wall/ceiling (after a throw).
+ */
+export type HitKind = 'punch' | 'slap' | 'smash';
+
+export interface HitInfo {
+  kind: HitKind;
+  /** World-space contact point (on/near the surface). */
+  point: THREE.Vector3;
+  /** Unit vector: the direction the force pushes. */
+  direction: THREE.Vector3;
+  /** Speed of the hand (or of the impact) in m/s. */
+  speed: number;
+  /** Normalised 0..1 (0.1 = light tap, 1 = hardest). Drives damage, juice and sound. */
+  strength: number;
+}
+
+export interface HitResult extends HitInfo {
+  /** Damage this hit added (0..1 scale). */
+  damageDealt: number;
+  /** Damage after the hit, 0..1. */
+  totalDamage: number;
+  /** True on the hit that knocked it out (damage reached 1). */
+  ko: boolean;
+  /** Voxels knocked off by this hit. */
+  voxelsLost: number;
+}
+
+export type HandEventType = 'grab' | 'release' | 'throw' | 'swing' | 'punch' | 'whiff';
+export interface HandEvent {
+  type: HandEventType;
+  /** Hand speed m/s at the moment of the event. */
+  speed: number;
+  point: THREE.Vector3;
 }
 
 /** A quick tap (no drag). Entities may react (poke, boop). */
@@ -171,7 +218,13 @@ export interface Game {
   /** Point the orbit camera at a world position (smoothly). */
   focus(target: THREE.Vector3): void;
   /** Spawn a small particle burst (dust, sparkles, stars) at a point. */
-  burst(kind: 'dust' | 'sparkle' | 'stars', at: THREE.Vector3): void;
+  burst(kind: BurstKind, at: THREE.Vector3): void;
+  /** Camera shake. intensity 0..1 (1 = biggest hit). Stacks and decays. */
+  shake(intensity: number): void;
+  /** Freeze physics + animation for a few ms on big impacts (hit-stop). */
+  hitStop(ms: number): void;
+  /** Hand gestures (for sound/HUD). */
+  onHand(cb: (e: HandEvent) => void): () => void;
   /** Subscribe to taps that did not start a grab. */
   onTap(cb: (e: TapEvent) => void): () => void;
   /** Where the player's finger currently is in world space (for "look at me"), or null. */
@@ -188,7 +241,11 @@ export type CreateGame = (container: HTMLElement) => Promise<Game>;
 // Avatar (avatar/)
 // ---------------------------------------------------------------------------
 
-export type Mood = 'idle' | 'curious' | 'happy' | 'dizzy' | 'scared' | 'sleepy';
+export type Mood =
+  | 'idle' | 'curious' | 'happy' | 'dizzy' | 'scared' | 'sleepy'
+  | 'hurt'   // just got hit
+  | 'angry'  // hit repeatedly: glares, puffs up, taunts
+  | 'ko';    // damage reached 1: X eyes, limp, stars; still throwable
 
 export interface Avatar extends Entity {
   readonly model: VoxelModel;
@@ -200,6 +257,12 @@ export interface Avatar extends Entity {
   /** Trigger a named reaction from UI buttons. */
   act(action: 'jump' | 'wave' | 'spin' | 'sleep' | 'wake'): void;
   onMoodChange(cb: (m: Mood) => void): () => void;
+  /** 0 = fresh, 1 = beaten to a pulp (KO). */
+  readonly damage: number;
+  /** Fires for every hit that lands: hand hits AND 'smash' impacts from being thrown into the room. */
+  onHit(cb: (r: HitResult) => void): () => void;
+  /** Restore to a fresh, undamaged creature (rest shape, colors, voxels, mood). */
+  heal(): void;
 }
 
 /** Implemented in src/avatar/index.ts */
