@@ -49,8 +49,8 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
 - Real-photo test set: drop photos into `tests/fixtures/real/` and run `node src/capture/dev/eval.mjs`.
 
 ## Deploy (Cloudflare Workers, static assets)
-`wrangler.jsonc` serves `dist/` as a static site (Worker name `snapling`). In Cloudflare → Workers → snapling → Settings → Build:
-- Build command: `npm run build`
+`wrangler.jsonc` serves `dist/` as a static site (Worker name `snapling`). In Cloudflare → Workers → snapling → Settings → Build (production branch: `main`):
+- Build command: `npm run build` (optional: `wrangler deploy` also runs it via `build.command` in wrangler.jsonc)
 - Deploy command: `npx wrangler deploy`
 - Root directory: `/`
 

@@ -3,6 +3,8 @@
   // Must match the Worker's name in the Cloudflare dashboard.
   "name": "snapling",
   "compatibility_date": "2026-12-01",
+  // `wrangler deploy` builds first, so the deploy works even if the dashboard's build command is empty.
+  "build": { "command": "npm run build" },
   // Static site: `npm run build` produces dist/, Cloudflare serves it. No Worker script needed.
   "assets": {
     "directory": "./dist",
