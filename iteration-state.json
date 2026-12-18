@@ -10,12 +10,12 @@
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 4,
-  "strongest_version": 4,
+  "last_completed_version": 5,
+  "strongest_version": 5,
   "in_progress_round": null,
-  "next_round_brief": "Purpose: cathartic, funny stress relief: turn the object that wronged you into a creature and beat it up. Audience: casual phone players (and desktop mouse players) wanting a few satisfying minutes. Strongest: v4 = v3 (K.O. rounds, first-play coach, pixel room decor with WANTED poster) + impact frames (radial lines at strength > 0.55, which plain taps reach after ~4 combo hits; red for wall smashes) and decor rattle on hits and wall smashes (spring, settles exactly upright). Learned: punch strength grows with the combo, so juice keyed to strength escalates naturally; a 0.28 s effect needs slowed-down captures to verify. Protect: hit feel, status effects, KO->round loop, coach, decor. Next: toolbox usability. On a phone, switching tools means opening a sheet that covers the whole room (9 cards), and the only shortcut is the single last-tool chip; try a compact always-visible tool strip (or a quick radial/scroll row) so a phone player can swap tools with one tap without losing sight of the creature. Directions so far: core-interaction (v1), onboarding (v2), visual-style (v3), polish (v4). Still to try: toolbox usability/layout.",
+  "next_round_brief": "Purpose: cathartic, funny stress relief: turn the object that wronged you into a creature and beat it up. Audience: casual phone players (and desktop mouse players) wanting a few satisfying minutes. Strongest: v5 = v4 (K.O. rounds, first-play coach, pixel room decor, impact lines + rattling decor) + phone tool belt over the floor band (portrait <=520 px; 42 px chips, 36 px on short screens; spray->taser in 2 taps, room never covered; coach last step says tap a tool below). Learned: the floor band is usable dead space on phones; every kept change this cycle removed something covering the room or added one clear next action. Protect: hit feel, status effects, KO->round loop, coach, decor, belt. Next (last round of cycle 1): the K.O. moment itself. Round results exist, but the creature and room do not react to a K.O. beyond X eyes; try a combine that makes the K.O. a payoff, e.g. the WANTED poster gets a CAUGHT stamp (or the round result counts on the wall as tally marks) so progress is visible in the room. Or a sound/feel pass on the K.O. Directions so far: core-interaction (v1), onboarding (v2), visual-style (v3), polish (v4), layout (v5).",
   "last_cycle_review": null,
   "unverified": [],
   "next_run_starting_brief": null,
-  "updated": "2026-12-18T18:42:45-05:00"
+  "updated": "2026-12-18T18:52:10-05:00"
 }

@@ -25,6 +25,8 @@ export interface Toolbox {
   readonly el: HTMLElement;
   /** "Taser equipped" tag that pops up at the bottom of the room. */
   readonly tag: HTMLElement;
+  /** Phone portrait: a one-tap tool belt over the room's floor band (hidden elsewhere by CSS). */
+  readonly belt: HTMLElement;
   readonly isOpen: boolean;
   open(): void;
   close(): void;
@@ -119,6 +121,26 @@ export function createToolbox(app: App): Toolbox {
   const scrim = h('div', { class: 'toolbox__scrim', 'data-testid': 'toolbox-scrim', onClick: () => api.close() });
   const el = h('div', { class: 'toolbox', hidden: true }, scrim, panel);
 
+  // ---- Tool belt (phone portrait): every tool one tap away, without covering the room -----
+  const beltRow = h('div', { class: 'tool-belt__row' });
+  const belt = h('nav', { class: 'tool-belt', 'aria-label': 'Quick tools', 'data-testid': 'tool-belt' }, beltRow);
+  const renderBelt = () => {
+    clear(beltRow);
+    for (const t of app.world.tools) {
+      const on = t.id === current;
+      beltRow.appendChild(h('button', {
+        type: 'button', class: `tool-belt__btn${on ? ' is-on' : ''}`, 'aria-pressed': String(on), 'aria-label': t.name,
+        title: t.name, 'data-testid': 'belt-tool', 'data-tool': t.id, style: `--tint:${TOOL_TINT[t.id] ?? 'var(--paper)'}`,
+        onClick: () => { if (t.id !== current) { buzz([8, 30, 14]); app.world.setTool(t.id); } },
+      }, toolIcon(t.id, 30)));
+    }
+    const sel = beltRow.querySelector<HTMLElement>('.is-on');
+    if (sel && belt.isConnected && belt.offsetParent) {
+      const r = beltRow.getBoundingClientRect(), b = sel.getBoundingClientRect();
+      if (b.left < r.left + 8 || b.right > r.right - 8) beltRow.scrollBy({ left: b.left - r.left - (r.width - b.width) / 2, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    }
+  };
+
   const renderGrid = () => {
     clear(grid);
     const mouse = isMouseDevice();
@@ -185,6 +207,7 @@ export function createToolbox(app: App): Toolbox {
     last = current;
     current = id;
     renderDock();
+    renderBelt();
     if (isOpen) renderGrid();
     sfx.equip(id);
     btn.classList.remove('is-equip');
@@ -203,6 +226,7 @@ export function createToolbox(app: App): Toolbox {
     dock,
     el,
     tag,
+    belt,
     get isOpen() { return isOpen; },
     open() {
       if (isOpen) return;
@@ -250,6 +274,7 @@ export function createToolbox(app: App): Toolbox {
       attached = true;
       current = app.world.tool;
       renderDock();
+      renderBelt();
       window.addEventListener('keydown', onKey);
       unsubTool = app.world.onTool(onTool);
     },

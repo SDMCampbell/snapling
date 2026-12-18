@@ -32,7 +32,8 @@ export interface Coach {
   stop(): void;
 }
 
-export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolboxOpen: () => boolean }): Coach {
+export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolboxOpen: () => boolean; belt?: HTMLElement }): Coach {
+  const beltShown = () => !!opts.belt && opts.belt.offsetParent !== null;
   const text = h('span', { class: 'coach__text' });
   const glyph = h('span', { class: 'coach__glyph', 'aria-hidden': 'true' });
   const dots = h('span', { class: 'coach__dots', 'aria-hidden': 'true' }, STEPS.map(() => h('i')));
@@ -57,13 +58,14 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     clearTimeout(stepTimer);
     stepTimer = window.setTimeout(() => advance(s.id), s.timeout);
     clear(glyph); glyph.appendChild(icon(s.icon, 22));
-    text.textContent = (isMouseDevice() ? s.mouse : s.touch).replace('{name}', name());
+    text.textContent = (s.id === 'tools' && beltShown() ? 'More ways to vent: tap a tool below!' : (isMouseDevice() ? s.mouse : s.touch)).replace('{name}', name());
     [...dots.children].forEach((d, j) => d.classList.toggle('is-on', j <= i));
     clear(ringGlyph);
     ringGlyph.appendChild(icon(s.id === 'punch' ? (isMouseDevice() ? 'fist' : 'finger') : s.icon, 26));
     ring.dataset.step = s.id;
     ring.hidden = !s.ring;
-    opts.toolboxButton.classList.toggle('is-coach', s.id === 'tools');
+    opts.toolboxButton.classList.toggle('is-coach', s.id === 'tools' && !beltShown());
+    opts.belt?.classList.toggle('is-coach', s.id === 'tools');
     pill.classList.remove('is-in'); void pill.offsetWidth; pill.classList.add('is-in');
   };
 
@@ -99,6 +101,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     prefs.set('helpSeen', '1');
     clearTimeout(stepTimer);
     opts.toolboxButton.classList.remove('is-coach');
+    opts.belt?.classList.remove('is-coach');
     ring.hidden = true;
     step = -1;
     if (skipped) { api.stop(); return; }
@@ -118,7 +121,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       punches = 0;
       skip.hidden = false;
       el.hidden = false;
-      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand)];
+      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onTool(() => advance('tools'))];
       raf = requestAnimationFrame(tick);
       show(0);
       return true;
@@ -128,6 +131,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       clearTimeout(stepTimer);
       unsubs.splice(0).forEach((u) => u());
       opts.toolboxButton.classList.remove('is-coach');
+      opts.belt?.classList.remove('is-coach');
       step = -1;
       el.hidden = true;
     },

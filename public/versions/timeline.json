@@ -1,5 +1,5 @@
 {
-  "current_best": 4,
+  "current_best": 5,
   "versions": [
     {
       "version": 0,
@@ -59,6 +59,18 @@
       "featured": true,
       "note": "Hits already had hit-stop, shake and comic popups, but a tap and a haymaker looked alike and the room never noticed. Now strong hits flash radial impact lines (red ones for wall smashes), and the wall decor jumps and wobbles on a spring, settling back perfectly straight.",
       "path": "versions/v4/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 5,
+      "cycle": 1,
+      "title": "Phone tool belt: every tool one tap away",
+      "direction": "layout",
+      "hypothesis": "A phone player switches to any tool with one tap while still seeing the creature, so combos like spray-then-taser flow without the toolbox sheet covering the room.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "On a phone the toolbox was a sheet that covered the whole room, so soak-then-zap took four taps with the creature hidden twice. A slim belt of all nine tools now sits over the floor band, below the creature’s feet: one tap swaps, the room stays in view. The Tools button still opens the full toolbox with descriptions; desktop keeps keys 1–9.",
+      "path": "versions/v5/index.html",
       "date": "2026-12-18"
     }
   ]

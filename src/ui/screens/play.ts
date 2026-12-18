@@ -45,6 +45,7 @@ export function createPlay(app: App): Screen {
   const coach = createCoach(app, {
     toolboxButton: toolbox.dock.querySelector<HTMLElement>('[data-testid=toolbox-btn]') ?? toolbox.dock,
     toolboxOpen: () => toolbox.isOpen,
+    belt: toolbox.belt,
   });
 
   const muteBtn = h('button', {
@@ -119,6 +120,7 @@ export function createPlay(app: App): Screen {
     statusBox,
     bottom,
     toolbox.tag,
+    toolbox.belt,
     toolbox.el,
     hud.ko,
   );

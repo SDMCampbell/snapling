@@ -2004,3 +2004,47 @@ a.btn { text-decoration: none; }
 }
 @keyframes impact-lines { 0% { transform: scale(0.45); opacity: 1; } 70% { opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
 @keyframes impact-flash { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
+
+/* --------------------------------------------------------------------------
+   Tool belt (phone portrait): every tool one tap away, over the room's floor band
+   -------------------------------------------------------------------------- */
+.tool-belt { display: none; }
+@media (max-width: 520px) and (orientation: portrait) {
+  .tool-belt {
+    display: block;
+    position: absolute; z-index: 2;
+    left: calc(var(--stage-left, 0px) + 10px);
+    right: calc(var(--stage-right, 0px) + 10px);
+    bottom: calc(var(--stage-bottom, 0px) + 6px);
+    pointer-events: none;
+  }
+  .tool-belt__row {
+    display: flex; gap: 6px;
+    width: max-content; max-width: 100%; margin: 0 auto;
+    padding: 4px 6px;
+    overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    touch-action: pan-x;
+    border-radius: 999px;
+    background: rgba(255, 253, 248, 0.82);
+    box-shadow: 0 0 0 2px var(--ink), 0 3px 0 2px var(--ink);
+    pointer-events: auto;
+  }
+  .tool-belt__row::-webkit-scrollbar { display: none; }
+  .tool-belt__btn {
+    flex: none; width: 42px; height: 42px; padding: 0; border-radius: 50%;
+    display: grid; place-items: center;
+    border: 2px solid transparent; background: transparent; cursor: pointer;
+    transition: transform 0.15s var(--spring), background-color 0.15s;
+  }
+  .tool-belt__btn:active { transform: scale(0.88); }
+  .tool-belt__btn.is-on { background: var(--tint); border-color: var(--ink); transform: scale(1.06); }
+  .tool-belt__btn:focus-visible { outline: 3px solid var(--grape-d); outline-offset: 1px; }
+  .tool-belt.is-coach .tool-belt__row { animation: coach-btn 1.1s ease-in-out infinite; }
+  .screen-play.is-ko .tool-belt, .screen-play.toolbox-open .tool-belt, .screen-play.has-status .tool-belt { visibility: hidden; }
+}
+@media (max-width: 520px) and (orientation: portrait) and (max-height: 700px) {
+  .tool-belt { bottom: calc(var(--stage-bottom, 0px) + 4px); }
+  .tool-belt__row { padding: 2px 5px; gap: 4px; }
+  .tool-belt__btn { width: 36px; height: 36px; }
+  .tool-belt__btn .tool-ico { transform: scale(0.86); }
+}
