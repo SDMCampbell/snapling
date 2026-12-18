@@ -1,32 +1,29 @@
 import * as THREE from 'three';
 import type { Entity, GrabCandidate, GrabHandle, TapEvent } from '../core/contracts';
-import { FLOOR_Y, ROOM_HALF, ROOM_HEIGHT } from './constants';
-import type { OrbitRig } from './camera';
-import { HAND, pickDistance, type Hand, type PointerKind } from '../hand';
+import { getRoomBounds, insideRoom } from './bounds';
+import type { StageCamera } from './camera';
+import { HAND, pickAtPoint, pickDistance, type Hand, type PointerKind } from '../hand';
 
 const VEL_SAMPLES = 8;
 const VEL_WINDOW_MS = 90;
 const MAX_FLING_SPEED = 14;
 const HOVER_PICK_MS = 45;
+const RAY_Z = 9;
+
+/** The event's own timestamp (same clock as performance.now) when it looks sane, else `now`. */
+const eventTime = (e: Event, now: number) =>
+  e.timeStamp > 0 && Math.abs(e.timeStamp - now) < 1000 ? e.timeStamp : now;
 
 /**
- * Gesture map
- *  mouse left / one finger, starting ON a grabbable entity:
- *    quick click/tap          -> punch (hand jabs; entity.receiveHit)
- *    hold 260 ms or drag      -> grab; release with velocity = throw
- *  mouse left / one finger, starting OFF entities:
- *    quick click/tap          -> whiff jab (+ onTap)
- *    drag                     -> swipe: slap whatever the hand passes over
- *  mouse right/middle drag    -> orbit camera; wheel -> zoom
- *  two fingers                -> orbit (centroid drag) + pinch zoom
+ * Gesture map (2D; mouse left button or one finger — other buttons / extra fingers are ignored)
+ *   starting ON a grabbable entity:
+ *     quick click/tap          -> punch (hand jabs; entity.receiveHit)
+ *     hold 260 ms or drag      -> grab; release with velocity = throw
+ *   starting OFF entities:
+ *     quick click/tap          -> whiff jab (+ onTap)
+ *     drag                     -> swipe: slap whatever the hand passes through
  */
-type Mode = 'idle' | 'pending' | 'grab' | 'swipe' | 'orbit' | 'two' | 'ignore';
-
-interface PointerInfo {
-  id: number;
-  x: number;
-  y: number;
-}
+type Mode = 'idle' | 'pending' | 'grab' | 'swipe';
 
 interface SlapState {
   inside: boolean;
@@ -36,33 +33,30 @@ interface SlapState {
 
 export interface InputHost {
   readonly canvas: HTMLCanvasElement;
-  readonly camera: THREE.PerspectiveCamera;
-  readonly rig: OrbitRig;
+  readonly stage: StageCamera;
   readonly entities: readonly Entity[];
   readonly hand: Hand;
+  /** Canvas size in CSS px. */
+  viewport(): { width: number; height: number };
   emitTap(e: TapEvent): void;
 }
 
 export class InputController {
-  /** Finger ray hit on the floor (y = 0), or null when no finger / mouse is over the room. */
+  /** The finger / mouse in world space (z = 0) while it is over the room, else null. */
   pointerWorld: THREE.Vector3 | null = null;
 
   private readonly host: InputHost;
-  private readonly pointers: PointerInfo[] = [];
   private mode: Mode = 'idle';
   private kind: PointerKind = 'mouse';
+  private activeId = -1;
 
-  // primary pointer state
+  // primary pointer state (canvas-relative CSS px)
   private downX = 0;
   private downY = 0;
   private downTime = 0;
-  private lastX = 0;
-  private lastY = 0;
   private lastMoveTime = 0;
   private screenX = 0;
   private screenY = 0;
-  private orbitPointerId = -1;
-  private lastOrbitTime = 0;
 
   // entity under the press
   private candidate: GrabCandidate | null = null;
@@ -70,33 +64,28 @@ export class InputController {
 
   // grab state
   private handle: GrabHandle | null = null;
-  private readonly grabPlane = new THREE.Plane();
   private readonly grabTarget = new THREE.Vector3();
+  /** Unclamped finger position: throw velocity comes from the finger, not the clamped target. */
+  private readonly rawTarget = new THREE.Vector3();
   private readonly sampleT = new Float64Array(VEL_SAMPLES);
-  private readonly sampleP = new Float32Array(VEL_SAMPLES * 3);
+  private readonly sampleP = new Float32Array(VEL_SAMPLES * 2);
   private sampleCount = 0;
   private sampleHead = 0;
 
   // swipe / slap
   private readonly slapStates = new Map<Entity, SlapState>();
-
-  // two-finger
-  private twoLastDist = 0;
-  private twoLastCx = 0;
-  private twoLastCy = 0;
+  /** Time (ms) of the last finger sample that was swept: the segment speed comes from it. */
+  private lastSweepTime = 0;
+  private readonly segDir = new THREE.Vector3();
 
   // hover
   private hoverMouse = false;
   private lastHoverPick = 0;
 
   // scratch
-  private readonly ndc = new THREE.Vector2();
-  private readonly ray = new THREE.Ray();
-  private readonly raycaster = new THREE.Raycaster();
-  private readonly floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -FLOOR_Y);
-  private readonly floorHit = new THREE.Vector3();
-  private readonly tmp = new THREE.Vector3();
-  private readonly camDir = new THREE.Vector3();
+  private readonly ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
+  private readonly world = new THREE.Vector3();
+  private readonly pw = new THREE.Vector3();
   private readonly releaseVel = new THREE.Vector3();
   private readonly hitPoint = new THREE.Vector3();
   private rect: DOMRect | null = null;
@@ -117,9 +106,8 @@ export class InputController {
     c.addEventListener('lostpointercapture', this.onLostCapture, opts);
     c.addEventListener('pointerenter', this.onEnter, opts);
     c.addEventListener('pointerleave', this.onLeave, opts);
-    c.addEventListener('wheel', this.onWheel, { signal: this.abort.signal, passive: false });
     c.addEventListener('contextmenu', (e) => e.preventDefault(), opts);
-    c.addEventListener('gesturestart', (e) => e.preventDefault(), opts); // iOS Safari
+    c.addEventListener('gesturestart', (e) => e.preventDefault(), opts); // iOS Safari pinch
   }
 
   get isGrabbing() { return this.mode === 'grab'; }
@@ -131,16 +119,14 @@ export class InputController {
       else this.enterSwipe();
     }
     if (this.mode === 'grab' && this.handle) {
-      // Re-project each frame: the camera may move even if the finger doesn't.
-      if (this.projectToGrabPlane(this.screenX, this.screenY)) {
-        this.handle.move(this.grabTarget);
-        this.host.hand.grabTo(this.grabTarget);
-        this.pushSample(now);
-      }
+      // re-send every frame so the creature keeps being pulled even if the finger rests
+      this.toGrabTarget(this.screenX, this.screenY);
+      this.handle.move(this.grabTarget);
+      this.host.hand.grabTo(this.grabTarget);
+      this.pushSample(now);
     }
     // Mouse resting over a creature that moves: refresh hover now and then.
     if (this.hoverMouse && this.mode === 'idle' && now - this.lastHoverPick > 150) this.updateHover(now);
-    if (this.pointers.length > 0 || this.hoverMouse) this.updatePointerWorld(this.screenX, this.screenY);
   }
 
   // ---------------------------------------------------------------------------
@@ -153,34 +139,37 @@ export class InputController {
     return this.rect;
   }
 
-  private toNdc(x: number, y: number, out: THREE.Vector2) {
+  /** Client -> canvas-relative CSS px (stored in screenX/Y). */
+  private local(e: PointerEvent | { clientX: number; clientY: number }) {
     const r = this.getRect();
-    return out.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    this.screenX = e.clientX - r.left;
+    this.screenY = e.clientY - r.top;
   }
 
-  private setRayFromScreen(x: number, y: number) {
-    this.toNdc(x, y, this.ndc);
-    this.raycaster.setFromCamera(this.ndc, this.host.camera);
-    this.ray.copy(this.raycaster.ray);
+  private toWorld(x: number, y: number, out: THREE.Vector3) {
+    const { width, height } = this.host.viewport();
+    return this.host.stage.screenToWorld(x, y, width, height, out);
   }
 
-  /** Tell the hand where to draw (touch: lifted above the finger so it stays visible). */
-  private feedHand(x: number, y: number) {
-    const oy = this.kind === 'touch' && this.mode !== 'grab' ? HAND.touchOffsetPx : 0;
-    this.toNdc(x, y - oy, this.ndc);
-    this.host.hand.setPointer(this.ndc.x, this.ndc.y, this.kind);
+  /** A ray straight into the screen through a canvas point (orthographic). */
+  private setRay(x: number, y: number) {
+    this.toWorld(x, y, this.world);
+    this.ray.origin.set(this.world.x, this.world.y, RAY_Z);
+    this.ray.direction.set(0, 0, -1);
+    return this.ray;
   }
 
-  private updatePointerWorld(x: number, y: number) {
-    this.setRayFromScreen(x, y);
-    const hit = this.ray.intersectPlane(this.floorPlane, this.floorHit);
-    this.pointerWorld = hit && Math.abs(hit.x) <= ROOM_HALF && Math.abs(hit.z) <= ROOM_HALF ? this.floorHit : null;
+  /** Tell the hand where the pointer is (exactly; no offset). */
+  private feedHand() {
+    this.toWorld(this.screenX, this.screenY, this.world);
+    this.host.hand.setPointer(this.world.x, this.world.y, this.kind);
+    if (insideRoom(this.world.x, this.world.y)) this.pointerWorld = this.pw.copy(this.world);
+    else this.pointerWorld = null;
   }
 
-  /** Closest entity under the screen point that accepts a grab. */
+  /** Closest entity under the canvas point that accepts a grab. */
   private pickAt(x: number, y: number): boolean {
-    this.setRayFromScreen(x, y);
-    const ray = this.ray.clone(); // entities may keep it
+    const ray = this.setRay(x, y).clone(); // entities may keep it
     let best: GrabCandidate | null = null;
     let bestEntity: Entity | null = null;
     const list = this.host.entities;
@@ -205,7 +194,7 @@ export class InputController {
 
   private updateHover(now: number) {
     this.lastHoverPick = now;
-    this.setRayFromScreen(this.screenX, this.screenY);
+    this.setRay(this.screenX, this.screenY);
     let over = false;
     const list = this.host.entities;
     for (let i = 0; i < list.length && !over; i++) {
@@ -219,10 +208,6 @@ export class InputController {
     const cand = this.candidate;
     this.candidate = null;
     if (!cand) return;
-    this.setRayFromScreen(this.downX, this.downY);
-    const grabPoint = this.ray.at(cand.distance, this.tmp);
-    this.host.camera.getWorldDirection(this.camDir);
-    this.grabPlane.setFromNormalAndCoplanarPoint(this.camDir, grabPoint);
     let handle: GrabHandle | null = null;
     try {
       handle = cand.begin();
@@ -236,35 +221,32 @@ export class InputController {
     this.handle = handle;
     this.mode = 'grab';
     this.sampleCount = 0;
+    const grabPoint = this.toWorld(this.downX, this.downY, new THREE.Vector3());
     this.host.hand.setPressed(false);
     this.host.hand.beginGrab(grabPoint);
-    if (this.projectToGrabPlane(this.screenX, this.screenY)) {
-      handle.move(this.grabTarget);
-      this.host.hand.grabTo(this.grabTarget);
-      this.pushSample(now);
-    }
-    this.feedHand(this.screenX, this.screenY);
+    this.toGrabTarget(this.screenX, this.screenY);
+    handle.move(this.grabTarget);
+    this.host.hand.grabTo(this.grabTarget);
+    this.pushSample(now);
   }
 
-  private projectToGrabPlane(x: number, y: number): boolean {
-    this.setRayFromScreen(x, y);
-    const hit = this.ray.intersectPlane(this.grabPlane, this.tmp);
-    if (!hit) return false;
-    const m = 0.15;
+  private toGrabTarget(x: number, y: number) {
+    this.toWorld(x, y, this.grabTarget);
+    this.rawTarget.copy(this.grabTarget);
+    const b = getRoomBounds();
+    const m = HAND.grabMargin;
     this.grabTarget.set(
-      THREE.MathUtils.clamp(hit.x, -ROOM_HALF + m, ROOM_HALF - m),
-      THREE.MathUtils.clamp(hit.y, FLOOR_Y + 0.05, ROOM_HEIGHT - m),
-      THREE.MathUtils.clamp(hit.z, -ROOM_HALF + m, ROOM_HALF - m),
+      THREE.MathUtils.clamp(this.grabTarget.x, b.left + m, b.right - m),
+      THREE.MathUtils.clamp(this.grabTarget.y, b.floor + 0.05, b.ceiling - m),
+      0,
     );
-    return true;
   }
 
   private pushSample(now: number) {
     const h = this.sampleHead;
     this.sampleT[h] = now;
-    this.sampleP[h * 3] = this.grabTarget.x;
-    this.sampleP[h * 3 + 1] = this.grabTarget.y;
-    this.sampleP[h * 3 + 2] = this.grabTarget.z;
+    this.sampleP[h * 2] = this.rawTarget.x;
+    this.sampleP[h * 2 + 1] = this.rawTarget.y;
     this.sampleHead = (h + 1) % VEL_SAMPLES;
     this.sampleCount = Math.min(VEL_SAMPLES, this.sampleCount + 1);
   }
@@ -285,9 +267,9 @@ export class InputController {
     if (dtMs < 8) return v;
     const s = 1000 / dtMs;
     v.set(
-      (this.sampleP[newest * 3] - this.sampleP[oldest * 3]) * s,
-      (this.sampleP[newest * 3 + 1] - this.sampleP[oldest * 3 + 1]) * s,
-      (this.sampleP[newest * 3 + 2] - this.sampleP[oldest * 3 + 2]) * s,
+      (this.sampleP[newest * 2] - this.sampleP[oldest * 2]) * s,
+      (this.sampleP[newest * 2 + 1] - this.sampleP[oldest * 2 + 1]) * s,
+      0,
     );
     if (now - this.lastMoveTime > 100) v.multiplyScalar(0.25);
     const len = v.length();
@@ -318,13 +300,25 @@ export class InputController {
     this.host.hand.setSwipe(true);
   }
 
-  /** Screen-space sweep from (x0,y0) to (x1,y1): slap entities the hand passes over. */
+  /**
+   * Sweep the finger's whole segment from canvas point (x0,y0) to (x1,y1): slap every entity
+   * it passes through. The slap speed comes from this segment (finger distance / event time),
+   * so it works even when several moves arrive within one frame or on the very first move.
+   */
   private sweep(x0: number, y0: number, x1: number, y1: number, now: number) {
     const list = this.host.entities;
+    const dtS = Math.max(HAND.sweepMinDt, (now - this.lastSweepTime) / 1000);
+    this.lastSweepTime = now;
     if (list.length === 0) return;
     const len = Math.hypot(x1 - x0, y1 - y0);
-    const n = Math.max(1, Math.min(48, Math.ceil(len / HAND.sweepStepPx)));
+    const n = Math.max(1, Math.min(64, Math.ceil(len / HAND.sweepStepPx)));
     const tSec = now / 1000;
+    const a = this.toWorld(x0, y0, new THREE.Vector3());
+    const b = this.toWorld(x1, y1, new THREE.Vector3());
+    const segLen = a.distanceTo(b);
+    const segSpeed = Math.min(HAND.slapMaxSpeed * 1.5, segLen / dtS);
+    this.segDir.subVectors(b, a);
+    if (segLen > 1e-6) this.segDir.divideScalar(segLen);
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (!e.pick) continue;
@@ -337,14 +331,13 @@ export class InputController {
       let lastHit = false;
       for (let k = 1; k <= n; k++) {
         const f = k / n;
-        this.setRayFromScreen(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f);
-        const d = pickDistance(e, this.ray);
-        lastHit = d !== null;
-        if (d === null) continue;
+        const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+        lastHit = pickAtPoint(e, x, y);
+        if (!lastHit) continue;
         hitAny = true;
         if (!st.inside && tSec - st.lastSlap > HAND.slapMinInterval) {
-          this.ray.at(d, this.hitPoint);
-          if (this.host.hand.slap(e, this.hitPoint, this.ray.direction)) {
+          this.hitPoint.set(x, y, 0);
+          if (this.host.hand.slap(e, this.hitPoint, segSpeed, this.segDir)) {
             st.inside = true;
             st.lastSlap = tSec;
           }
@@ -356,23 +349,12 @@ export class InputController {
   }
 
   // ---------------------------------------------------------------------------
-  private findPointer(id: number) {
-    for (let i = 0; i < this.pointers.length; i++) if (this.pointers[i].id === id) return i;
-    return -1;
-  }
-
-  private twoMetrics() {
-    const a = this.pointers[0], b = this.pointers[1];
-    return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
-  }
-
   private readonly onEnter = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
     this.kind = 'mouse';
     this.hoverMouse = true;
-    this.screenX = e.clientX;
-    this.screenY = e.clientY;
-    this.feedHand(e.clientX, e.clientY);
+    this.local(e);
+    this.feedHand();
     this.host.hand.setInside(true);
   };
 
@@ -381,174 +363,82 @@ export class InputController {
     const now = performance.now();
     this.rect = null; // refresh layout on interaction
     const isMouse = e.pointerType === 'mouse';
-
-    // Right / middle mouse: orbit the camera.
-    if (isMouse && (e.button === 2 || e.button === 1)) {
-      if (this.mode !== 'idle') return;
-      try { this.host.canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-      this.mode = 'orbit';
-      this.orbitPointerId = e.pointerId;
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-      this.lastOrbitTime = now;
-      this.host.rig.beginDrag();
-      return;
-    }
     if (isMouse && e.button !== 0) return;
-    if (this.findPointer(e.pointerId) >= 0) return;
+    if (this.activeId !== -1) return; // one pointer at a time
     try { this.host.canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
 
-    if (this.pointers.length >= 2 || this.mode === 'orbit') return;
-    this.pointers.push({ id: e.pointerId, x: e.clientX, y: e.clientY });
-
-    if (this.pointers.length === 1) {
-      if (this.mode === 'ignore') this.mode = 'idle';
-      this.kind = isMouse || e.pointerType === 'pen' ? 'mouse' : 'touch';
-      this.mode = 'pending';
-      this.downX = this.lastX = this.screenX = e.clientX;
-      this.downY = this.lastY = this.screenY = e.clientY;
-      this.downTime = this.lastMoveTime = now;
-      const onEntity = this.pickAt(e.clientX, e.clientY);
-      this.feedHand(e.clientX, e.clientY);
-      this.host.hand.setInside(true);
-      this.host.hand.setPressed(onEntity);
-      this.host.hand.setHover(onEntity);
-      this.updatePointerWorld(e.clientX, e.clientY);
-      return;
-    }
-
-    // Second finger: two-finger camera (unless we're holding something).
-    if (this.mode === 'grab') return;
-    if (this.mode === 'swipe') this.host.hand.setSwipe(false);
-    this.host.hand.setPressed(false);
-    this.candidate = null;
-    this.candidateEntity = null;
-    this.mode = 'two';
-    const m = this.twoMetrics();
-    this.twoLastCx = m.cx;
-    this.twoLastCy = m.cy;
-    this.twoLastDist = m.d;
-    this.lastOrbitTime = now;
-    this.host.rig.beginDrag();
-    this.host.hand.touchLifted();
+    this.activeId = e.pointerId;
+    this.kind = isMouse || e.pointerType === 'pen' ? 'mouse' : 'touch';
+    this.mode = 'pending';
+    this.local(e);
+    this.downX = this.screenX;
+    this.downY = this.screenY;
+    this.downTime = this.lastMoveTime = now;
+    this.lastSweepTime = eventTime(e, now);
+    const onEntity = this.pickAt(this.screenX, this.screenY);
+    this.feedHand();
+    this.host.hand.setInside(true);
+    this.host.hand.setPressed(onEntity);
+    this.host.hand.setHover(onEntity);
   };
 
   private readonly onMove = (e: PointerEvent) => {
     const now = performance.now();
-
-    if (this.mode === 'orbit' && e.pointerId === this.orbitPointerId) {
-      const dtS = Math.max(1e-3, (now - this.lastOrbitTime) / 1000);
-      this.host.rig.orbitBy(e.clientX - this.lastX, e.clientY - this.lastY, this.host.canvas.clientHeight, dtS);
-      this.lastOrbitTime = now;
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-      this.lastMoveTime = now;
-      // keep the hand under the mouse while orbiting
-      this.screenX = e.clientX;
-      this.screenY = e.clientY;
-      this.feedHand(e.clientX, e.clientY);
-      return;
-    }
-
-    const idx = this.findPointer(e.pointerId);
-    if (idx < 0) {
+    if (e.pointerId !== this.activeId) {
       // Mouse hover: the hand follows; creatures can look at it.
-      if (e.pointerType === 'mouse' && this.pointers.length === 0) {
+      if (e.pointerType === 'mouse' && this.activeId === -1) {
         this.kind = 'mouse';
         this.hoverMouse = true;
-        this.screenX = e.clientX;
-        this.screenY = e.clientY;
-        this.feedHand(e.clientX, e.clientY);
+        this.local(e);
+        this.feedHand();
         this.host.hand.setInside(true);
         if (now - this.lastHoverPick > HOVER_PICK_MS) this.updateHover(now);
-        this.updatePointerWorld(e.clientX, e.clientY);
       }
       return;
     }
-    const p = this.pointers[idx];
-    p.x = e.clientX;
-    p.y = e.clientY;
-
-    if (this.mode === 'two') {
-      if (this.pointers.length < 2) return;
-      const m = this.twoMetrics();
-      const dtS = Math.max(1e-3, (now - this.lastOrbitTime) / 1000);
-      this.host.rig.orbitBy(m.cx - this.twoLastCx, m.cy - this.twoLastCy, this.host.canvas.clientHeight, dtS);
-      this.host.rig.zoomBy(this.twoLastDist / m.d);
-      this.twoLastCx = m.cx;
-      this.twoLastCy = m.cy;
-      this.twoLastDist = m.d;
-      this.lastOrbitTime = now;
-      return;
-    }
-    if (idx !== 0 || this.mode === 'ignore') return;
 
     const px = this.screenX, py = this.screenY;
-    this.screenX = e.clientX;
-    this.screenY = e.clientY;
+    const evt = eventTime(e, now);
+    this.local(e);
     this.lastMoveTime = now;
-    this.feedHand(e.clientX, e.clientY);
+    this.feedHand();
 
     if (this.mode === 'pending') {
-      const moved = Math.hypot(e.clientX - this.downX, e.clientY - this.downY);
+      const moved = Math.hypot(this.screenX - this.downX, this.screenY - this.downY);
       if (moved > HAND.tapMaxPx) {
         if (this.candidate) {
           this.beginGrab(now);
         } else {
           this.enterSwipe();
-          this.sweep(this.downX, this.downY, e.clientX, e.clientY, now);
+          this.sweep(this.downX, this.downY, this.screenX, this.screenY, evt);
         }
       }
     } else if (this.mode === 'swipe') {
-      this.sweep(px, py, e.clientX, e.clientY, now);
+      this.sweep(px, py, this.screenX, this.screenY, evt);
     } else if (this.mode === 'grab' && this.handle) {
-      if (this.projectToGrabPlane(e.clientX, e.clientY)) {
-        this.handle.move(this.grabTarget);
-        this.host.hand.grabTo(this.grabTarget);
-        this.pushSample(now);
-      }
+      this.toGrabTarget(this.screenX, this.screenY);
+      this.handle.move(this.grabTarget);
+      this.host.hand.grabTo(this.grabTarget);
+      this.pushSample(now);
     }
-    this.lastX = e.clientX;
-    this.lastY = e.clientY;
-    this.updatePointerWorld(e.clientX, e.clientY);
   };
 
   private finishPointer(e: PointerEvent, cancelled: boolean) {
+    if (e.pointerId !== this.activeId) return;
     const now = performance.now();
-    if (this.mode === 'orbit' && e.pointerId === this.orbitPointerId) {
-      this.host.rig.endDrag(now - this.lastMoveTime);
-      this.mode = 'idle';
-      this.orbitPointerId = -1;
-      return;
-    }
-    const idx = this.findPointer(e.pointerId);
-    if (idx < 0) return;
-    this.pointers.splice(idx, 1);
-
-    if (this.mode === 'two') {
-      this.host.rig.endDrag(now - this.lastOrbitTime);
-      // Wait for every finger to lift before starting a new gesture.
-      this.mode = this.pointers.length > 0 ? 'ignore' : 'idle';
-      return;
-    }
-    if (this.mode === 'ignore') {
-      if (this.pointers.length === 0) this.mode = 'idle';
-      return;
-    }
-    if (idx !== 0 && this.pointers.length > 0) return; // a secondary finger lifted
-
+    this.activeId = -1;
+    this.local(e);
     const hand = this.host.hand;
     if (this.mode === 'pending') {
-      const moved = Math.hypot(e.clientX - this.downX, e.clientY - this.downY);
+      const moved = Math.hypot(this.screenX - this.downX, this.screenY - this.downY);
       if (!cancelled && moved <= HAND.tapMaxPx && now - this.downTime <= HAND.tapMaxMs) {
-        this.setRayFromScreen(e.clientX, e.clientY);
-        const ray = this.ray.clone();
+        const point = this.toWorld(this.screenX, this.screenY, new THREE.Vector3());
         const target = this.candidateEntity;
-        hand.punch(ray, target);
+        hand.punch(point, target);
         // Entities that can't take a hit still get the classic tap (poke).
         if (!target || !target.receiveHit) {
-          const rect = this.getRect();
-          this.host.emitTap({ ray: ray.clone(), screen: { x: e.clientX - rect.left, y: e.clientY - rect.top } });
+          const ray = this.setRay(this.screenX, this.screenY).clone();
+          this.host.emitTap({ ray, screen: { x: this.screenX, y: this.screenY } });
         }
       }
     } else if (this.mode === 'grab') {
@@ -560,7 +450,6 @@ export class InputController {
     this.candidate = null;
     this.candidateEntity = null;
     this.mode = 'idle';
-    this.pointers.length = 0;
     this.slapStates.clear();
     if (e.pointerType !== 'mouse') {
       hand.touchLifted();
@@ -572,10 +461,10 @@ export class InputController {
   private readonly onUp = (e: PointerEvent) => this.finishPointer(e, false);
   private readonly onCancel = (e: PointerEvent) => this.finishPointer(e, true);
   private readonly onLostCapture = (e: PointerEvent) => {
-    if (this.findPointer(e.pointerId) >= 0 || e.pointerId === this.orbitPointerId) this.finishPointer(e, false);
+    if (e.pointerId === this.activeId) this.finishPointer(e, false);
   };
   private readonly onLeave = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse' && this.pointers.length === 0 && this.mode !== 'orbit') {
+    if (e.pointerType === 'mouse' && this.activeId === -1) {
       this.hoverMouse = false;
       this.pointerWorld = null;
       this.host.hand.setInside(false);
@@ -583,22 +472,14 @@ export class InputController {
     }
   };
 
-  private readonly onWheel = (e: WheelEvent) => {
-    e.preventDefault();
-    const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    this.host.rig.zoomBy(Math.exp(THREE.MathUtils.clamp(delta, -200, 200) * 0.0015));
-  };
-
   /** Force-release anything held (e.g. on pause / visibility change). */
   cancelAll() {
     const now = performance.now();
     if (this.mode === 'grab') this.endGrab(now, true);
-    if (this.mode === 'orbit' || this.mode === 'two') this.host.rig.endDrag(1000);
-    for (const p of this.pointers) {
-      try { this.host.canvas.releasePointerCapture(p.id); } catch { /* ignore */ }
+    if (this.activeId !== -1) {
+      try { this.host.canvas.releasePointerCapture(this.activeId); } catch { /* ignore */ }
     }
-    this.pointers.length = 0;
-    this.orbitPointerId = -1;
+    this.activeId = -1;
     this.candidate = null;
     this.candidateEntity = null;
     this.mode = 'idle';

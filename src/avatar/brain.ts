@@ -1,5 +1,5 @@
 /**
- * The avatar's brain: a small mood state machine with utility-style priorities.
+ * The avatar's brain (2D): a small mood state machine with utility-style priorities.
  *
  *   ko      (damage reached 1: limp, X eyes; until healed)       highest
  *   hurt    (just got hit: squeezed eyes, flinch)
@@ -8,26 +8,25 @@
  *   dizzy   (hard landing after a fling, or a fast spin in the air)
  *   happy   (gentle pokes: bounces + sparkles; not while sulking after a beating)
  *   sleepy  (30 s without input; tap/grab wakes it)
- *   curious (finger nearby: turn, approach, stare)
- *   idle    (wander, look around, little bounces)                lowest
+ *   curious (finger nearby: lean toward it, approach, stare)
+ *   idle    (wander left/right, look around, little bounces)     lowest
  *
- * The brain never touches physics directly: it sets Motor commands (heading, hops, waddle target,
+ * The brain never touches physics directly: it sets Motor commands (lean, hops, waddle target,
  * tone, wobble, shiver) and the eye mode, and asks the game for particle bursts.
  */
 import * as THREE from 'three';
 import type { Game, Mood } from '../core/contracts';
 import type { EyeMode } from './eyes';
 import type { Motor } from './motor';
+import type { RoomBounds } from './room';
 import { BRAIN, DAMAGE, MOODS, MOTION } from './tuning';
-
-const ROOM_SAFE = 2.3;
 
 export class Brain {
   mood: Mood = 'idle';
   eyeMode: EyeMode = 'normal';
-  /** Where the eyes should look (null = straight ahead). */
+  /** Where the eyes should look (world point), if hasLook. */
   readonly look = new THREE.Vector3();
-  hasLook = true;
+  hasLook = false;
   sleeping = false;
 
   private t = 0;
@@ -40,11 +39,10 @@ export class Brain {
   private waveUntil = -1;
   private shake = 0;
   private decideT = 1.5;
-  private wanderTarget: THREE.Vector3 | null = null;
+  private wanderX: number | null = null;
   private lookAround: THREE.Vector3 | null = null;
   private fxT = 0;
   private hopCooldown = 0;
-  private sleepFaced = false;
   private hurtUntil = -1;
   private angryUntil = -1;
   private sulkUntil = -1;
@@ -58,16 +56,17 @@ export class Brain {
   puff = 0;
   flush = 0;
   private readonly listeners = new Set<(m: Mood) => void>();
-  private readonly tmp = new THREE.Vector3();
 
   private readonly game: Game;
   private readonly motor: Motor;
   private readonly head: () => THREE.Vector3;
+  private readonly bounds: () => RoomBounds;
 
-  constructor(game: Game, motor: Motor, head: () => THREE.Vector3) {
+  constructor(game: Game, motor: Motor, head: () => THREE.Vector3, bounds: () => RoomBounds) {
     this.game = game;
     this.motor = motor;
     this.head = head;
+    this.bounds = bounds;
   }
 
   onMoodChange(cb: (m: Mood) => void): () => void {
@@ -83,6 +82,10 @@ export class Brain {
     }
   }
 
+  private burst(kind: Parameters<Game['burst']>[0], at: THREE.Vector3): void {
+    try { this.game.burst(kind, at); } catch (err) { console.error('[avatar] burst failed', err); }
+  }
+
   // ------------------------------------------------------------- stimuli
   noteInput(): void {
     this.lastInput = this.t;
@@ -92,38 +95,37 @@ export class Brain {
     const wasAsleep = this.sleeping;
     this.noteInput();
     if (wasAsleep) return;
-    if (this.t > this.dizzyUntil && this.t > this.scaredUntil && !this.sulking()) {
+    if (this.t > this.dizzyUntil && this.t > this.scaredUntil && !this.sulking() && !this.ko) {
       this.happyUntil = this.t + BRAIN.happyTime;
-      this.game.burst('sparkle', at);
+      this.burst('sparkle', at);
     }
   }
   noteGrab(): void { this.noteInput(); this.shake = 0; }
   noteDrag(fingerAccel: number): void {
     this.lastInput = this.t;
-    // leaky integrator of how violently the finger moves
     this.shake = this.shake * 0.9 + fingerAccel * 0.1;
   }
   noteRelease(speed: number): void {
     this.lastInput = this.t;
     if (this.mood === 'scared') this.scaredUntil = this.t + BRAIN.scaredLinger;
-    if (speed > BRAIN.dizzySpeed) this.dizzyUntil = Math.max(this.dizzyUntil, this.t + 0.5); // primed; confirmed on landing
+    if (speed > BRAIN.dizzySpeed) this.dizzyUntil = Math.max(this.dizzyUntil, this.t + 0.5);
   }
   noteLand(speed: number, at: THREE.Vector3, own: boolean): void {
-    if (speed > 0.9 || own) this.game.burst('dust', at);
+    if (speed > 0.9 || own) this.burst('dust', at);
     const spin = this.motor.lastFlightSpin;
-    if (!own && (speed > BRAIN.dizzySpeed || spin > BRAIN.dizzySpin)) {
+    if (!own && !this.ko && (speed > BRAIN.dizzySpeed || spin > BRAIN.dizzySpin)) {
       this.dizzyUntil = this.t + BRAIN.dizzyTime;
       this.happyUntil = -1;
-      this.game.burst('stars', this.head());
+      this.burst('stars', this.head());
     } else if (this.mood === 'happy') {
-      this.game.burst('sparkle', this.head());
+      this.burst('sparkle', this.head());
     }
   }
   /** A hand hit (or a smash) landed. */
   noteHit(strength: number): void {
     const t = this.t;
     this.lastInput = t;
-    if (this.sleeping) { this.sleeping = false; }
+    this.sleeping = false;
     this.happyUntil = -1;
     this.sulkUntil = t + MOODS.sulkTime;
     this.hitTimes.push(t);
@@ -151,14 +153,13 @@ export class Brain {
     if (!this.sleeping) return;
     this.sleeping = false;
     this.lastInput = this.t;
-    // startled little hop
-    this.motor.hop(0, 0, MOTION.hopUp * 0.9, 0);
+    this.motor.hop(0, MOTION.hopUp * 0.9, 0); // startled little hop
   }
   forceSleep(): void {
     this.sleeping = true;
     this.happyUntil = this.dizzyUntil = this.scaredUntil = -1;
   }
-  waved(): void { this.waveUntil = this.t + 1.6; this.lastInput = this.t; this.faceCamera(); }
+  waved(): void { this.waveUntil = this.t + 1.6; this.lastInput = this.t; }
 
   // ------------------------------------------------------------- per frame
   update(dt: number): void {
@@ -171,8 +172,7 @@ export class Brain {
     if (pw && !this.sleeping) {
       if (pw.distanceToSquared(this.lastPointer) > 0.0025) { this.lastPointerMove = t; this.lastInput = t; this.lastPointer.copy(pw); }
     }
-    const pointerNear = !!pw && t - this.lastPointerMove < 4 &&
-      Math.hypot(pw.x - c[0], pw.z - c[2]) < BRAIN.curiousRadius;
+    const pointerNear = !!pw && t - this.lastPointerMove < 4 && Math.hypot(pw.x - c[0], pw.y - c[1]) < BRAIN.curiousRadius;
 
     // --- mood resolution ---
     if (m.grabbed && this.shake > BRAIN.scaredShake) this.scaredUntil = t + BRAIN.scaredLinger;
@@ -191,12 +191,11 @@ export class Brain {
     this.setMood(next);
 
     // --- defaults ---
-    m.tone = 1; m.shiver = 0; m.wobble = 0; m.squashBias = 0;
+    m.tone = 1; m.shiver = 0; m.wobble = 0; m.squashBias = 0; m.lean = 0;
     m.breathAmp = MOTION.breathAmp; m.breathPeriod = MOTION.breathPeriod;
-    m.walking = false; m.faceHeading = true;
+    m.walking = false;
     this.eyeMode = t < this.waveUntil ? 'happy' : 'normal';
-    this.hasLook = true;
-    this.look.copy(this.game.camera.position);
+    this.hasLook = false;
     this.hopCooldown -= dt;
     this.fxT -= dt;
     const busy = m.grabbed || m.hopPhase !== 'none' || !m.grounded || m.recovering || m.tilt > 0.3;
@@ -207,31 +206,26 @@ export class Brain {
     switch (next) {
       case 'ko':
         this.eyeMode = 'ko';
-        this.hasLook = false;
         m.tone = DAMAGE.koTone;
-        m.faceHeading = false;
         m.breathAmp = 0;
         break;
       case 'hurt':
         this.eyeMode = 'hurt';
         m.shiver = 0.25;
         m.tone = 0.85;
-        m.faceHeading = false;
         break;
       case 'angry': {
         this.eyeMode = 'angry';
         puff = MOODS.angryPuff; flush = MOODS.angryFlush * (0.75 + 0.25 * Math.sin(t * 9));
         m.breathAmp = 0.05; m.breathPeriod = 0.7; // huffing
-        const target = pw ?? this.game.camera.position;
-        this.look.copy(target);
-        const dx = target.x - c[0], dz = target.z - c[2];
-        const d = Math.hypot(dx, dz);
-        if (d > 0.05) m.heading = Math.atan2(dx, dz);
+        if (pw) { this.look.copy(pw); this.hasLook = true; }
+        const dx = pw ? pw.x - c[0] : 0;
+        m.lean = -Math.sign(dx) * MOTION.lean * 1.2; // leans in, chest out
         if (!busy && this.stompT <= 0 && m.groundedTime > 0.2) {
           // defiant: hop toward the hand if it's far, else stomp in place (never onto the hand)
-          const facing = Math.cos(Math.atan2(dx, dz) - m.yaw);
-          if (pw && d > BRAIN.approachDistance * 1.6 && facing > 0.8) m.hop(dx, dz, MOTION.hopUp * 0.9, Math.min(MOTION.hopForward, (d - BRAIN.approachDistance * 1.3) * 1.2));
-          else m.hop(0, 0, MOTION.hopUp * 0.55, 0);
+          const d = Math.abs(dx);
+          if (pw && d > BRAIN.approachDistance * 1.6) m.hop(dx, MOTION.hopUp * 0.9, Math.min(MOTION.hopForward, (d - BRAIN.approachDistance * 1.3) * 1.2));
+          else m.hop(0, MOTION.hopUp * 0.55, 0);
           this.stompT = 0.75 + Math.random() * 0.35;
         }
         break;
@@ -239,120 +233,88 @@ export class Brain {
       case 'scared':
         this.eyeMode = 'scared';
         m.shiver = m.grabbed ? 0.6 : 1;
-        if (!m.grabbed && !busy && this.hopCooldown <= 0 && pw) {
-          // hop away from the finger
-          this.hopAway(pw);
-        }
+        if (pw) { this.look.copy(pw); this.hasLook = true; }
+        if (!m.grabbed && !busy && this.hopCooldown <= 0 && pw) this.hopAway(pw);
         break;
       case 'dizzy':
         this.eyeMode = 'dizzy';
         m.wobble = 0.1 * Math.min(1, (this.dizzyUntil - t) / 1.5);
-        m.faceHeading = false;
-        if (this.fxT <= 0) { this.fxT = 0.9; this.game.burst('stars', this.head()); }
+        if (this.fxT <= 0) { this.fxT = 0.9; this.burst('stars', this.head()); }
         break;
       case 'happy':
         this.eyeMode = 'happy';
-        this.faceCamera();
         if (!busy && this.hopCooldown <= 0 && m.groundedTime > 0.25) {
-          m.hop(0, 0, MOTION.hopUp * 0.75, 0);
+          m.hop(0, MOTION.hopUp * 0.75, 0);
           this.hopCooldown = 0.55;
         }
         break;
       case 'sleepy':
-        if (!this.sleepFaced) { this.sleepFaced = true; this.faceCamera(); }
         this.eyeMode = 'sleep';
-        this.hasLook = false;
         m.tone = 0.7; m.squashBias = -0.07; m.breathAmp = 0.045; m.breathPeriod = 4.6;
-        m.faceHeading = m.tilt > 0.05 || Math.abs(m.yaw - m.heading) > 0.2; // finish turning, then rest
         break;
       case 'curious': {
         if (pw) {
-          this.look.copy(pw);
-          const dx = pw.x - c[0], dz = pw.z - c[2];
-          const d = Math.hypot(dx, dz);
-          // Finger right on top of us (e.g. while poking): look at the player, not the floor behind.
-          if (d < BRAIN.approachDistance * 0.8) { this.faceCamera(); this.look.copy(this.game.camera.position); }
-          else if (d > 0.05) m.heading = Math.atan2(dx, dz);
-          if (!m.grabbed && d > BRAIN.approachDistance) this.moveToward(pw, d - BRAIN.approachDistance * 0.8);
-        } else if (m.grabbed) {
-          this.look.copy(this.game.camera.position);
+          this.look.copy(pw); this.hasLook = true;
+          const dx = pw.x - c[0];
+          const d = Math.abs(dx);
+          if (d > 0.05) m.lean = -Math.sign(dx) * MOTION.lean;
+          if (!m.grabbed && d > BRAIN.approachDistance) this.moveToward(pw.x, d - BRAIN.approachDistance * 0.8);
         }
         break;
       }
       default: {
         // idle: wander / look around / tiny bounce
         this.decideT -= dt;
-        if (this.wanderTarget) {
-          this.look.copy(this.wanderTarget).setY(0.3);
-          const dx = this.wanderTarget.x - c[0], dz = this.wanderTarget.z - c[2];
-          const d = Math.hypot(dx, dz);
-          if (d < 0.22 || this.decideT < -8) { this.wanderTarget = null; this.decideT = 1.5 + Math.random() * 3; }
-          else { m.heading = Math.atan2(dx, dz); this.moveToward(this.wanderTarget, d); }
+        if (this.wanderX !== null) {
+          const dx = this.wanderX - c[0];
+          this.look.set(this.wanderX, c[1] + 0.1, 0); this.hasLook = true;
+          if (Math.abs(dx) < 0.15 || this.decideT < -8) { this.wanderX = null; this.decideT = 1.5 + Math.random() * 3; }
+          else { m.lean = -Math.sign(dx) * MOTION.lean * 0.6; this.moveToward(this.wanderX, Math.abs(dx)); }
         } else if (this.lookAround) {
-          this.look.copy(this.lookAround);
+          this.look.copy(this.lookAround); this.hasLook = true;
           if (this.decideT <= 0) { this.lookAround = null; this.decideT = 1 + Math.random() * 2; }
         } else if (this.decideT <= 0 && !busy) {
           const r = Math.random();
+          const B = this.bounds();
           if (r < 0.5) {
-            const a = Math.random() * Math.PI * 2, rad = 0.5 + Math.random() * BRAIN.wanderRadius;
-            this.wanderTarget = new THREE.Vector3(
-              THREE.MathUtils.clamp(c[0] + Math.sin(a) * rad, -ROOM_SAFE, ROOM_SAFE), 0,
-              THREE.MathUtils.clamp(c[2] + Math.cos(a) * rad, -ROOM_SAFE, ROOM_SAFE));
+            const lim = m.restRadius + 0.2;
+            const x = c[0] + (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * BRAIN.wanderRadius);
+            this.wanderX = THREE.MathUtils.clamp(x, B.left + lim, B.right - lim);
             this.decideT = 0;
           } else if (r < 0.8) {
-            const a = m.yaw + (Math.random() - 0.5) * 2.4;
-            this.lookAround = new THREE.Vector3(c[0] + Math.sin(a) * 2, 0.2 + Math.random() * 1.2, c[2] + Math.cos(a) * 2);
-            m.heading = a;
+            this.lookAround = new THREE.Vector3(c[0] + (Math.random() - 0.5) * 3, c[1] + (Math.random() - 0.3) * 2, 0);
             this.decideT = 1.5 + Math.random() * 2;
           } else {
-            m.hop(0, 0, MOTION.hopUp * 0.6, 0);
-            this.faceCamera();
+            m.hop(0, MOTION.hopUp * 0.6, 0);
             this.decideT = 2 + Math.random() * 3;
           }
-        } else if (!this.lookAround && this.decideT > 0) {
-          this.faceCamera(0.6);
         }
       }
     }
-    // While waving or dangling from the finger: face the player.
-    if ((t < this.waveUntil || m.grabbed) && next !== 'ko' && next !== 'angry') this.faceCamera();
     this.puff += (puff - this.puff) * Math.min(1, dt * 6);
     this.flush += (flush - this.flush) * Math.min(1, dt * 6);
-    if (next !== 'idle') { this.wanderTarget = null; this.lookAround = null; }
-    if (next !== 'sleepy') this.sleepFaced = false;
+    if (next !== 'idle') { this.wanderX = null; this.lookAround = null; }
   }
 
-  faceCamera(weight = 1): void {
-    const cam = this.game.camera.position, c = this.motor.com;
-    const target = Math.atan2(cam.x - c[0], cam.z - c[2]);
-    const d = Math.atan2(Math.sin(target - this.motor.heading), Math.cos(target - this.motor.heading));
-    if (Math.abs(d) > 0.35) this.motor.heading += d * weight;
-  }
-
-  private moveToward(target: THREE.Vector3, dist: number): void {
+  private moveToward(x: number, dist: number): void {
     const m = this.motor;
     if (m.tuning.gait === 'waddle') {
       m.walking = true;
-      m.moveTarget = this.tmp.copy(target);
+      m.moveTargetX = x;
       return;
     }
     if (m.grabbed || m.hopPhase !== 'none' || !m.grounded || m.recovering || m.groundedTime < 0.3 || this.hopCooldown > 0) return;
-    const c = m.com;
-    const dx = target.x - c[0], dz = target.z - c[2];
-    const facing = Math.cos(Math.atan2(dx, dz) - m.yaw);
-    if (facing < 0.75) return; // turn first
     const fwd = Math.min(MOTION.hopForward, 0.35 + dist * 1.2);
-    m.hop(dx, dz, MOTION.hopUp * (0.8 + Math.min(0.25, dist * 0.2)), fwd);
+    m.hop(x - m.com[0], MOTION.hopUp * (0.8 + Math.min(0.25, dist * 0.2)), fwd);
     this.hopCooldown = 0.15;
   }
 
   private hopAway(from: THREE.Vector3): void {
-    const m = this.motor, c = m.com;
-    let dx = c[0] - from.x, dz = c[2] - from.z;
-    if (Math.abs(c[0] + dx) > ROOM_SAFE) dx = -dx;
-    if (Math.abs(c[2] + dz) > ROOM_SAFE) dz = -dz;
-    m.heading = Math.atan2(-dx, -dz); // keep looking at the threat
-    m.hop(dx, dz, MOTION.hopUp, MOTION.hopForward * 0.8);
+    const m = this.motor, c = m.com, B = this.bounds();
+    let dx = c[0] - from.x || 1;
+    const lim = m.restRadius + 0.4;
+    if (c[0] + Math.sign(dx) * 0.6 > B.right - lim || c[0] + Math.sign(dx) * 0.6 < B.left + lim) dx = -dx;
+    m.hop(dx, MOTION.hopUp, MOTION.hopForward * 0.8);
     this.hopCooldown = 1.2;
   }
 }

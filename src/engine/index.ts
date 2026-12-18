@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import type { CreateGame, Entity, Game, HandEvent, TapEvent } from '../core/contracts';
 import { Hand } from '../hand';
-import { OrbitRig } from './camera';
+import {
+  fitStage, getRoomBounds, getStageView, onRoomBoundsChange, type RoomBounds, type ViewInsets,
+} from './bounds';
+import { StageCamera } from './camera';
 import { InputController } from './input';
 import { Particles, type BurstKind } from './particles';
 import { createPhysics, type EnginePhysics } from './physics';
 import { DebugStats } from './stats';
 
 export * from './constants';
+export * from './bounds';
 export { loadJolt } from './physics';
 
 /**
@@ -26,6 +30,17 @@ export interface EngineGame extends Game {
   readonly pixelRatio: number;
   /** The player's hand (cursor / puncher). Created automatically. */
   readonly hand: Hand;
+  /** The 2D stage camera (fit + shake). */
+  readonly stage: StageCamera;
+  /** Current inner room bounds (same object as getRoomBounds()). */
+  readonly roomBounds: RoomBounds;
+  /** Subscribe to room bounds changes (resize / rotation). */
+  onRoomBounds(cb: (b: RoomBounds) => void): () => void;
+  /**
+   * Screen insets (CSS px) covered by HUD: the room is fitted inside the rest of the canvas
+   * (the backdrop still fills the whole canvas). Re-fits immediately.
+   */
+  setViewInsets(insets: Partial<ViewInsets>): void;
 }
 
 const MAX_DPR = 2;
@@ -70,12 +85,12 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     powerPreference: 'high-performance',
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.74;
+  // 2D: flat art, colours as authored (no filmic curve).
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
   // r187: PCFShadowMap is the soft (Vogel-disk, hardware-filtered) PCF; PCFSoftShadowMap was removed.
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.setClearColor(0xf3e2d6, 1);
+  renderer.setClearColor(0xe9a99a, 1);
 
   const deviceDpr = Math.max(1, window.devicePixelRatio || 1);
   const maxDpr = Math.min(MAX_DPR, deviceDpr);
@@ -85,12 +100,12 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   renderer.setPixelRatio(dpr);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf3e2d6);
+  scene.background = new THREE.Color(0xe9a99a);
 
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 40);
-  const rig = new OrbitRig(camera);
+  const stage = new StageCamera();
+  const camera = stage.camera;
 
-  const particles = new Particles(camera);
+  const particles = new Particles();
   scene.add(particles.points);
 
   // --- Entities & taps ------------------------------------------------------------
@@ -108,17 +123,23 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     const until = performance.now() + Math.min(MAX_HIT_STOP_MS, ms);
     if (until > hitStopUntil) hitStopUntil = until;
   };
-  const shake = (intensity: number) => rig.addTrauma(intensity);
+  const shake = (intensity: number) => stage.addTrauma(intensity);
   const burst = (kind: BurstKind, at: THREE.Vector3) => {
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return;
     particles.burst(kind, at);
   };
 
   // --- The hand (the cursor; punches, slaps, grabs) --------------------------------
+  // --- Sizing state (declared early: hand + input read it) --------------------------
+  let width = 0;
+  let height = 0;
+  const insets: ViewInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+  const viewport = () => ({ width: Math.max(1, width), height: Math.max(1, height) });
+
   const hand = new Hand({
-    scene,
-    camera,
-    focus: rig.target,
+    container,
+    stage,
+    viewport,
     burst,
     shake,
     hitStop,
@@ -131,8 +152,8 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
 
   const input = new InputController({
     canvas,
-    camera,
-    rig,
+    stage,
+    viewport,
     entities,
     hand,
     emitTap(e) {
@@ -149,34 +170,44 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   let simTime = 0;
   let disposed = false;
 
-  // --- Sizing -------------------------------------------------------------------------
-  let width = 0;
-  let height = 0;
+  // --- Sizing: fit the 2D stage to the canvas ---------------------------------------------
   const renderOnce = () => {
     if (disposed || width === 0) return;
-    rig.update(1);
+    stage.update(0);
     renderer.render(scene, camera);
   };
-  const resize = () => {
+  const refit = () => {
+    fitStage(width, height, insets); // notifies room / avatar listeners when the bounds change
+    stage.setView(getStageView());
+    particles.setPixelsPerMeter(getRoomBounds().pxPerMeter * dpr);
+  };
+  // Bodies left outside after the room shrank (rotation, window resize) are put back inside.
+  const unsubBounds = onRoomBoundsChange((b) => {
+    try {
+      physics.keepInside(b.left, b.right, b.floor, b.ceiling);
+    } catch (err) {
+      console.error('[engine] keepInside failed', err);
+    }
+  });
+  const resize = (force = false) => {
     if (disposed) return;
     const w = Math.max(1, Math.round(container.clientWidth));
     const h = Math.max(1, Math.round(container.clientHeight));
-    if (w === width && h === height && renderer.getPixelRatio() === dpr) return;
+    if (!force && w === width && h === height && renderer.getPixelRatio() === dpr) return;
     width = w;
     height = h;
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
-    rig.setAspect(w / h);
-    particles.setViewport(h * dpr, camera.fov);
+    refit();
     if (!running) renderOnce();
   };
   const ro = new ResizeObserver(() => resize());
   ro.observe(container);
-  window.addEventListener('resize', resize, { signal });
+  window.addEventListener('resize', () => resize(), { signal });
   window.addEventListener('orientationchange', () => {
     // Some mobile browsers report the old size during the event itself.
     resize();
-    setTimeout(resize, 300);
+    setTimeout(() => resize(), 300);
   }, { signal });
 
   // --- Debug overlay -------------------------------------------------------------------
@@ -251,7 +282,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     entitySnapshot.length = 0;
 
     particles.update(dt, simTime);
-    rig.update(dt);
+    stage.update(dt);
     hand.update(dt, frozen);
     renderer.render(scene, camera);
 
@@ -284,8 +315,6 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   resize();
   updateRunning();
 
-  const tmpFocus = new THREE.Vector3();
-
   const game: EngineGame = {
     scene,
     camera,
@@ -297,7 +326,18 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     get isGrabbing() { return input.isGrabbing; },
     get pixelRatio() { return dpr; },
     hand,
+    stage,
     debug,
+    get roomBounds() { return getRoomBounds(); },
+    onRoomBounds: (cb) => onRoomBoundsChange(cb),
+    setViewInsets(next) {
+      const clampPx = (v: number | undefined, cur: number) => (v === undefined || !Number.isFinite(v) ? cur : Math.max(0, v));
+      insets.top = clampPx(next.top, insets.top);
+      insets.right = clampPx(next.right, insets.right);
+      insets.bottom = clampPx(next.bottom, insets.bottom);
+      insets.left = clampPx(next.left, insets.left);
+      resize(true);
+    },
     add(entity) {
       if (entities.includes(entity)) return;
       entities.push(entity);
@@ -308,9 +348,8 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
       if (i >= 0) entities.splice(i, 1);
       if (entity.object3d && entity.object3d.parent === scene) scene.remove(entity.object3d);
     },
-    focus(target) {
-      if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) return;
-      rig.focus(tmpFocus.copy(target));
+    focus() {
+      // 2D: the whole room is always on screen; the camera does not follow.
     },
     burst,
     shake,
@@ -344,6 +383,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
       renderer.setAnimationLoop(null);
       ac.abort();
       ro.disconnect();
+      unsubBounds();
       input.dispose();
       // Entities first: they may own Jolt bodies that must go before the physics system.
       for (const e of entities.slice().reverse()) {

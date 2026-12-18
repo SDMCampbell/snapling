@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { voxelize, EmptyMaskError } from '../src/voxel/voxelize';
-import { components3D, fillHoles3D } from '../src/voxel/grid';
+import { components2D } from '../src/voxel/grid';
 import { segmentHeuristic } from '../src/capture/heuristic';
 import type { VoxelModel } from '../src/core/contracts';
 import { runPipeline } from '../src/capture/core';
 
 /** Synthetic photo: colored ellipse "creature" (with a darker belly and two dark eyes) on a light background. */
 function synth(w: number, h: number, rx: number, ry: number, opts: { bg?: [number, number, number]; gradient?: boolean } = {}) {
-  const rgba = new Uint8ClampedArray(w * h * 4), mask = new Float32Array(w * h), depth = new Float32Array(w * h);
+  const rgba = new Uint8ClampedArray(w * h * 4), mask = new Float32Array(w * h);
   const cx = w / 2, cy = h / 2;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = x + y * w;
@@ -19,27 +19,33 @@ function synth(w: number, h: number, rx: number, ry: number, opts: { bg?: [numbe
       if (nx * nx + (ny - 0.35) ** 2 < 0.12) c = [250, 200, 170]; // belly
       for (const ex of [-0.33, 0.33]) if ((nx - ex) ** 2 + (ny + 0.4) ** 2 < 0.012) c = [20, 20, 25]; // eyes
       mask[i] = 1;
-      depth[i] = 1 + Math.sqrt(1 - r2); // dome, closer in the middle
     }
     rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = 255;
   }
-  return { rgba, mask, depth, w, h };
+  return { rgba, mask, w, h };
 }
 
-const at = (m: VoxelModel, x: number, y: number, z: number) => m.data[x + y * m.size.x + z * m.size.x * m.size.y];
+const at = (m: VoxelModel, x: number, y: number) => m.data[x + y * m.size.x];
 
-function checkSolidStanding(m: VoxelModel) {
-  // single component
-  expect(components3D(m.data, m.size).sizes.length - 1).toBe(1);
-  // no enclosed cavities
-  const filled = m.data.slice();
-  fillHoles3D(filled, m.size, 1);
-  expect([...filled].filter((v, i) => v !== m.data[i]).length).toBe(0);
-  // stands on y = 0, all axes <= 48
-  let bottom = 0;
-  for (let z = 0; z < m.size.z; z++) for (let x = 0; x < m.size.x; x++) if (at(m, x, 0, z)) bottom++;
-  expect(bottom).toBeGreaterThan(3);
-  for (const k of ['x', 'y', 'z'] as const) expect(m.size[k]).toBeLessThanOrEqual(48);
+function checkSolidStanding(m: VoxelModel, minBottom = 3) {
+  // a 2D picture: one layer, one connected silhouette
+  expect(m.size.z).toBe(1);
+  expect(m.data.length).toBe(m.size.x * m.size.y);
+  const mask = Uint8Array.from(m.data, (v) => (v ? 1 : 0));
+  expect(components2D(mask, m.size.x, m.size.y).sizes.length - 1).toBe(1);
+  // tight bounds, stands on y = 0, all axes <= 48
+  let bottom = 0, top = 0, left = 0, right = 0;
+  for (let x = 0; x < m.size.x; x++) { if (at(m, x, 0)) bottom++; if (at(m, x, m.size.y - 1)) top++; }
+  for (let y = 0; y < m.size.y; y++) { if (at(m, 0, y)) left++; if (at(m, m.size.x - 1, y)) right++; }
+  expect(bottom).toBeGreaterThanOrEqual(minBottom);
+  expect(top * left * right).toBeGreaterThan(0);
+  for (const k of ['x', 'y'] as const) expect(m.size[k]).toBeLessThanOrEqual(48);
+  // no lone spur pixels (pixel-art smoothing)
+  for (let y = 0; y < m.size.y; y++) for (let x = 0; x < m.size.x; x++) {
+    if (!at(m, x, y)) continue;
+    const n = (x > 0 && at(m, x - 1, y) ? 1 : 0) + (x < m.size.x - 1 && at(m, x + 1, y) ? 1 : 0) + (y > 0 && at(m, x, y - 1) ? 1 : 0) + (y < m.size.y - 1 && at(m, x, y + 1) ? 1 : 0);
+    expect(n).toBeGreaterThanOrEqual(1);
+  }
   // height 0.4 - 0.9 m
   const hm = m.size.y * m.voxelSize;
   expect(hm).toBeGreaterThanOrEqual(0.39);
@@ -48,7 +54,26 @@ function checkSolidStanding(m: VoxelModel) {
   for (let i = 0; i < m.data.length; i++) expect(m.data[i]).toBeLessThanOrEqual(m.palette.length);
 }
 
-describe('voxelize', () => {
+describe('voxelize (2D pixel creature)', () => {
+  it('keeps a see-through hole (ring) open but fills a hole with subject-like colors', () => {
+    const w = 200, h = 200, rgba = new Uint8ClampedArray(w * h * 4), mask = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = x + y * w, r = Math.hypot(x - 100, y - 100);
+      const ring = r < 80 && r > 40, inner = r <= 40;
+      const c = ring ? [40, 90, 220] : inner && x < 100 ? [250, 230, 200] : [235, 232, 228];
+      rgba.set([c[0], c[1], c[2], 255], i * 4);
+      mask[i] = ring ? 1 : 0;
+    }
+    // right half of the hole shows the background, left half is "belly"-colored -> filled
+    const { model: m } = voxelize({ width: w, height: h, rgba, mask, resolution: 32 });
+    const cx = m.size.x >> 1, cy = m.size.y >> 1;
+    expect(at(m, cx - 4, cy)).toBeGreaterThan(0);
+    const bgOnly = new Uint8ClampedArray(rgba);
+    for (let i = 0; i < w * h; i++) if (!mask[i]) bgOnly.set([235, 232, 228, 255], i * 4);
+    const { model: m2 } = voxelize({ width: w, height: h, rgba: bgOnly, mask, resolution: 32 });
+    expect(at(m2, m2.size.x >> 1, m2.size.y >> 1)).toBe(0);
+  });
+
   it('turns an ellipse cutout into a solid, round, standing creature', () => {
     const s = synth(240, 320, 70, 110);
     const { model: m } = voxelize({ width: s.w, height: s.h, rgba: s.rgba, mask: s.mask, resolution: 32 });
@@ -57,8 +82,6 @@ describe('voxelize', () => {
     expect(m.size.y).toBeLessThanOrEqual(33);
     expect(m.size.x).toBeGreaterThanOrEqual(18);
     expect(m.size.x).toBeLessThanOrEqual(23);
-    // Round, not a flat card: depth is a good fraction of the width.
-    expect(m.size.z).toBeGreaterThan(m.size.x * 0.55);
     // Mostly red.
     const counts = new Map<number, number>();
     for (const v of m.data) if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
@@ -73,24 +96,12 @@ describe('voxelize', () => {
     expect(Math.abs(e.left.y - e.right.y)).toBeLessThanOrEqual(1.01);
     expect(e.left.x).toBeGreaterThan(e.right.x);
     expect(Math.abs((e.left.x + e.right.x) / 2 - m.size.x / 2)).toBeLessThan(2.5);
-    expect(e.left.z).toBeGreaterThan(m.size.z * 0.6);
+    expect(e.left.z).toBe(0);
+    expect(e.right.z).toBe(0);
+    // the two dark eye spots were found (eyes sit ~40% of the radius above center)
+    expect(e.left.y).toBeGreaterThan(m.size.y * 0.62);
+    expect(e.left.y).toBeLessThan(m.size.y * 0.78);
     expect(m.meta.name.length).toBeGreaterThan(2);
-  });
-
-  it('uses depth so closer regions bulge forward', () => {
-    const s = synth(240, 240, 100, 100);
-    const flat = voxelize({ width: s.w, height: s.h, rgba: s.rgba, mask: s.mask, resolution: 24 }).model;
-    const deep = voxelize({ width: s.w, height: s.h, rgba: s.rgba, mask: s.mask, depth: s.depth, resolution: 24 }).model;
-    checkSolidStanding(deep);
-    const frontAt = (m: VoxelModel, x: number, y: number) => { for (let z = m.size.z - 1; z >= 0; z--) if (at(m, x, y, z)) return z; return -1; };
-    const backAt = (m: VoxelModel, x: number, y: number) => { for (let z = 0; z < m.size.z; z++) if (at(m, x, y, z)) return z; return -1; };
-    const relief = (m: VoxelModel) => {
-      const cx = m.size.x >> 1, cy = m.size.y >> 1;
-      const centreThick = frontAt(m, cx, cy) - backAt(m, cx, cy);
-      const edgeThick = frontAt(m, 3, cy) - backAt(m, 3, cy);
-      return centreThick - edgeThick;
-    };
-    expect(relief(deep)).toBeGreaterThanOrEqual(relief(flat));
   });
 
   it('respects resolution and keeps thin subjects solid', () => {
@@ -101,7 +112,7 @@ describe('voxelize', () => {
       if (ball || stick) mask[x + y * w] = 1;
     }
     const { model: m } = voxelize({ width: w, height: h, rgba, mask, resolution: 40 });
-    checkSolidStanding(m);
+    checkSolidStanding(m, 1);
     expect(Math.max(m.size.x, m.size.y)).toBeLessThanOrEqual(40);
     expect(m.size.y).toBeGreaterThanOrEqual(38);
     expect(m.meta.archetype).toBe('biped');

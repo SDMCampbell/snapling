@@ -1,15 +1,19 @@
 /**
  * Shared engine/room constants. Other modules may import these (read-only).
- * Room: floor is y = 0, centered on the origin.
+ *
+ * 2D: the room is fitted to the screen, so its size is NOT constant any more.
+ * Use getRoomBounds() / onRoomBoundsChange() from './bounds' (re-exported by the engine).
+ * The ROOM_* values below are kept only so 3D-era code still compiles; they describe a
+ * typical room, not the current one.
  */
 
-/** Inner half-width of the room on X and Z (meters). The room is 6 x 6. */
-export const ROOM_HALF = 3;
-/** Inner height of the room (meters). */
-export const ROOM_HEIGHT = 4;
-/** Radius of the rounded cove where floor, walls and ceiling meet (visual + chamfer colliders). */
-export const ROOM_COVE_RADIUS = 0.6;
-/** Floor height. */
+/** @deprecated 2D: use getRoomBounds().left/right. Typical half-width of the room (m). */
+export const ROOM_HALF = 1.6;
+/** @deprecated 2D: use getRoomBounds().ceiling. Typical inner height (m). */
+export const ROOM_HEIGHT = 3.4;
+/** @deprecated 2D: there are no cove colliders; the visual corner radius is 0.34 m (top corners only). */
+export const ROOM_COVE_RADIUS = 0.34;
+/** Floor height (always 0). */
 export const FLOOR_Y = 0;
 
 /** Fixed physics step. */

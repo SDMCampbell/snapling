@@ -1,208 +1,228 @@
-/**
- * Living-avatar dev harness (not part of the app).
- * Open /src/avatar/dev/index.html?model=bean|tall|wide|all  (add &debug for engine stats,
- * &lattice to draw the soft-body lattice).
- */
-import * as THREE from 'three';
-import type { Entity, Game, HitKind, HitResult, VoxelModel } from '../../core/contracts';
-import { createGame } from '../../engine/index';
-import { createRoom } from '../../room/index';
-import { createDemoModel } from '../../voxel/demo';
-import { createAvatar, type DebuggableAvatar } from '../index';
-import { createTallModel, createWideModel } from './models';
-
-const params = new URLSearchParams(location.search);
-const which = params.get('model') ?? 'bean';
-
-function modelsFor(name: string): VoxelModel[] {
-  switch (name) {
-    case 'tall': return [createTallModel()];
-    case 'wide': return [createWideModel()];
-    case 'all': return [createDemoModel(), createTallModel(), createWideModel()];
-    default: return [createDemoModel()];
-  }
-}
-
-/** Times the avatar pre-step, Jolt step and avatar update. */
-function createPerf(game: Game) {
-  const acc = { pre: 0, jolt: 0, update: 0, steps: 0, frames: 0 };
-  let tPre = 0, tAfterPre = 0;
-  return {
-    acc,
-    hookBefore() { game.physics.onPreStep(() => { tPre = performance.now(); }); },
-    hookAfter() {
-      game.physics.onPreStep(() => { tAfterPre = performance.now(); acc.pre += tAfterPre - tPre; });
-      game.physics.onPostStep(() => { acc.jolt += performance.now() - tAfterPre; acc.steps++; });
-    },
-    wrap(a: DebuggableAvatar) {
-      const orig = a.update.bind(a);
-      a.update = (dt: number, time: number) => {
-        const t0 = performance.now();
-        orig(dt, time);
-        acc.update += performance.now() - t0;
-        acc.frames++;
-      };
-    },
-    report() {
-      const s = Math.max(1, acc.steps), f = Math.max(1, acc.frames);
-      return { preStepMs: acc.pre / s, joltStepMs: acc.jolt / s, updateMs: acc.update / f, steps: acc.steps, frames: acc.frames };
-    },
-    reset() { acc.pre = acc.jolt = acc.update = 0; acc.steps = acc.frames = 0; },
-  };
-}
-
-function latticeLines(a: DebuggableAvatar): Entity {
-  const lat = a.debug.lattice;
-  const geo = new THREE.BufferGeometry();
-  const ne = lat.edgeKind.length;
-  const arr = new Float32Array(ne * 6);
-  geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x222222, depthTest: false, transparent: true, opacity: 0.35 }));
-  lines.frustumCulled = false;
-  lines.renderOrder = 10;
-  return {
-    object3d: lines,
-    update() {
-      const p = a.debug.positions();
-      for (let e = 0; e < ne; e++) {
-        const i = lat.edges[e * 2] * 3, j = lat.edges[e * 2 + 1] * 3;
-        arr.set([p[i], p[i + 1], p[i + 2], p[j], p[j + 1], p[j + 2]], e * 6);
-      }
-      geo.attributes.position.needsUpdate = true;
-    },
-    dispose() { geo.dispose(); },
-  };
-}
-
-async function main() {
-  const app = document.getElementById('app')!;
-  const game = await createGame(app);
-  createRoom(game);
-
-  const perf = createPerf(game);
-  perf.hookBefore();
-  const models = modelsFor(which);
-  const avatars: DebuggableAvatar[] = models.map((m, i) => {
-    const a = createAvatar(game, m) as DebuggableAvatar;
-    const x = models.length === 1 ? 0 : (i - (models.length - 1) / 2) * 1.1;
-    a.placeAt(new THREE.Vector3(x, 0, 0));
-    perf.wrap(a);
-    game.add(a);
-    if (params.has('lattice')) game.add(latticeLines(a));
-    return a;
-  });
-  perf.hookAfter();
-
-  // Camera follows the first creature.
-  const follow: Entity = {
-    object3d: new THREE.Object3D(),
-    update() { game.focus(avatars[0].position); },
-    dispose() {},
-  };
-  game.add(follow);
-
-  const moodEl = document.getElementById('mood')!;
-  const showMood = () => {
-    moodEl.textContent = avatars.map((a) => `${a.model.meta.name}: ${a.mood} · ${Math.round(a.damage * 100)}%`).join(' | ');
-  };
-  const hitLog: HitResult[] = [];
-  avatars.forEach((a) => {
-    a.onMoodChange(showMood);
-    a.onHit((r) => { hitLog.push(r); if (hitLog.length > 500) hitLog.shift(); showMood(); });
-  });
-  showMood();
-  document.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((b) => {
-    b.addEventListener('click', () => avatars.forEach((a) => a.act(b.dataset.act as 'jump')));
-  });
-
-  const ray = new THREE.Ray();
-  /** Punch / slap avatar i through receiveHit, from the camera side (yaw offset in radians). */
-  const hitAvatar = (i: number, kind: HitKind, strength: number, yaw = 0, lift = 0.15) => {
-    const a = avatars[i];
-    const from = game.camera.position.clone().sub(a.position).setY(0);
-    from.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).setLength(2).add(a.position).setY(a.position.y + 0.1);
-    ray.origin.copy(from);
-    ray.direction.copy(a.position).sub(from).normalize();
-    const cand = a.pick!(ray);
-    if (!cand) return null;
-    const point = ray.at(cand.distance, new THREE.Vector3());
-    const dir = ray.direction.clone().setY(0).normalize();
-    if (kind === 'slap') dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1)).lerp(ray.direction, 0.3).normalize();
-    dir.y += lift;
-    dir.normalize();
-    return a.receiveHit!({ kind, point, direction: dir, speed: 2 + strength * 10, strength });
-  };
-  document.querySelectorAll<HTMLButtonElement>('button[data-hit]').forEach((b) => {
-    b.addEventListener('click', () => avatars.forEach((_, i) => hitAvatar(i, b.dataset.hit as HitKind, 0.8)));
-  });
-  document.querySelectorAll<HTMLButtonElement>('button[data-heal]').forEach((b) => {
-    b.addEventListener('click', () => { avatars.forEach((a) => a.heal()); showMood(); });
-  });
-  const harness = {
-    game,
-    avatars,
-    perf: () => perf.report(),
-    resetPerf: () => perf.reset(),
-    /** Screen position (CSS px) of avatar i's center. */
-    project: (i = 0) => {
-      const v = avatars[i].position.clone().project(game.camera);
-      const r = game.canvas.getBoundingClientRect();
-      return [r.left + (v.x * 0.5 + 0.5) * r.width, r.top + (-v.y * 0.5 + 0.5) * r.height];
-    },
-    state: (i = 0) => {
-      const a = avatars[i];
-      const p = a.debug.positions();
-      let finite = true, minY = Infinity, maxY = -Infinity;
-      for (let k = 0; k < p.length; k++) if (!Number.isFinite(p[k])) finite = false;
-      for (let k = 1; k < p.length; k += 3) { minY = Math.min(minY, p[k]); maxY = Math.max(maxY, p[k]); }
-      const m = a.debug.motor;
-      return {
-        mood: a.mood, finite, upY: a.debug.up().y, tilt: m.tilt, grounded: m.grounded,
-        pos: a.position.toArray(), minY, maxY, resets: m.resets, shapeError: m.shapeError, untangles: m.untangles, pops: m.pops,
-        speed: Math.hypot(m.comVel[0], m.comVel[1], m.comVel[2]),
-        damage: a.damage, debris: a.debug.debris.alive, debrisSpawned: a.debug.debris.spawned,
-        voxelsRemoved: a.debug.wear.removed, voxelTotal: a.debug.wear.total, impacts: m.impacts,
-        stats: { ...a.debug.stats }, meshVerts: a.debug.meshVertexCount,
-      };
-    },
-    /** Programmatic grab-and-throw through the public pick()/GrabHandle API. */
-    async fling(i: number, vx: number, vy: number, vz: number, holdMs = 250) {
-      const a = avatars[i];
-      ray.origin.copy(game.camera.position);
-      ray.direction.copy(a.position).sub(game.camera.position).normalize();
-      const cand = a.pick!(ray);
-      if (!cand) return false;
-      const h = cand.begin();
-      const start = ray.at(cand.distance, new THREE.Vector3());
-      const t0 = performance.now();
-      await new Promise<void>((res) => {
-        const tick = () => {
-          const t = (performance.now() - t0) / 1000;
-          h.move(start.clone().add(new THREE.Vector3(vx, vy, vz).multiplyScalar(Math.min(t, holdMs / 1000) * 0.5)).setY(start.y + 0.4 + vy * t * 0.1));
-          if (performance.now() - t0 < holdMs) requestAnimationFrame(tick); else res();
-        };
-        tick();
-      });
-      h.release(new THREE.Vector3(vx, vy, vz));
-      return true;
-    },
-    hit: (i: number, kind: HitKind, strength: number, yaw = 0, lift = 0.15) => {
-      const r = hitAvatar(i, kind, strength, yaw, lift);
-      return r && { kind: r.kind, dealt: r.damageDealt, total: r.totalDamage, ko: r.ko, lost: r.voxelsLost };
-    },
-    hits: (since = 0) => hitLog.slice(since).map((r) => ({ kind: r.kind, s: +r.strength.toFixed(2), speed: +r.speed.toFixed(1), dealt: +r.damageDealt.toFixed(3), total: +r.totalDamage.toFixed(3), ko: r.ko, lost: r.voxelsLost, y: +r.point.y.toFixed(2) })),
-    hitCount: () => hitLog.length,
-    heal: (i = 0) => avatars[i].heal(),
-    tap(i = 0) {
-      ray.origin.copy(game.camera.position);
-      ray.direction.copy(avatars[i].position).sub(game.camera.position).normalize();
-      return !!avatars[i].pick!(ray);
-    },
-  };
-  (window as unknown as Record<string, unknown>).__avatarHarness = harness;
-}
-
-main().catch((err) => {
-  console.error(err);
-  document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;top:0;left:0;color:red">${String(err?.stack ?? err)}</pre>`);
-});
+/**
+ * Living-avatar dev harness, 2D (not part of the app).
+ * Open /src/avatar/dev/index.html?model=bean|tall|wide|washer|all
+ *   &stub     use the stand-in 2D stage (stage2d.ts) instead of the real engine
+ *   &lattice  draw the soft-body lattice
+ */
+import * as THREE from 'three';
+import type { Entity, Game, HitKind, HitResult, VoxelModel } from '../../core/contracts';
+import { getRoomBounds } from '../../engine/bounds';
+import { createDemoModel } from '../../voxel/demo';
+import { createAvatar, type DebuggableAvatar } from '../index';
+import { createTallModel, createWasherModel, createWideModel } from './models';
+import { createStubGame } from './stage2d';
+
+const params = new URLSearchParams(location.search);
+const which = params.get('model') ?? 'bean';
+
+function modelsFor(name: string): VoxelModel[] {
+  switch (name) {
+    case 'tall': return [createTallModel()];
+    case 'wide': return [createWideModel()];
+    case 'washer': return [createWasherModel()];
+    case 'all': return [createDemoModel(), createTallModel(), createWideModel(), createWasherModel()];
+    default: return [createDemoModel()];
+  }
+}
+
+/** Times the avatar pre-step, Jolt step and avatar update. */
+function createPerf(game: Game) {
+  const acc = { pre: 0, jolt: 0, update: 0, steps: 0, frames: 0 };
+  let tPre = 0, tAfterPre = 0;
+  return {
+    hookBefore() { game.physics.onPreStep(() => { tPre = performance.now(); }); },
+    hookAfter() {
+      game.physics.onPreStep(() => { tAfterPre = performance.now(); acc.pre += tAfterPre - tPre; });
+      game.physics.onPostStep(() => { acc.jolt += performance.now() - tAfterPre; acc.steps++; });
+    },
+    wrap(a: DebuggableAvatar) {
+      const orig = a.update.bind(a);
+      a.update = (dt: number, time: number) => {
+        const t0 = performance.now();
+        orig(dt, time);
+        acc.update += performance.now() - t0;
+        acc.frames++;
+      };
+    },
+    report() {
+      const s = Math.max(1, acc.steps), f = Math.max(1, acc.frames);
+      return { preStepMs: acc.pre / s, joltStepMs: acc.jolt / s, updateMs: acc.update / f, steps: acc.steps, frames: acc.frames };
+    },
+    reset() { acc.pre = acc.jolt = acc.update = 0; acc.steps = acc.frames = 0; },
+  };
+}
+
+function latticeLines(a: DebuggableAvatar): Entity {
+  const lat = a.debug.lattice;
+  const geo = new THREE.BufferGeometry();
+  const ne = lat.edgeKind.length;
+  const arr = new Float32Array(ne * 6);
+  geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x222222, depthTest: false, transparent: true, opacity: 0.35 }));
+  lines.frustumCulled = false;
+  lines.renderOrder = 10;
+  return {
+    object3d: lines,
+    update() {
+      const p = a.debug.positions();
+      for (let e = 0; e < ne; e++) {
+        const i = lat.edges[e * 2] * 3, j = lat.edges[e * 2 + 1] * 3;
+        arr.set([p[i], p[i + 1], 0.05, p[j], p[j + 1], 0.05], e * 6);
+      }
+      geo.attributes.position.needsUpdate = true;
+    },
+    dispose() { geo.dispose(); },
+  };
+}
+
+async function makeGame(app: HTMLElement): Promise<{ game: Game; engine: string }> {
+  if (!params.has('stub')) {
+    try {
+      const { createGame } = await import('../../engine/index');
+      const { createRoom } = await import('../../room/index');
+      const game = await createGame(app);
+      game.add(createRoom(game));
+      return { game, engine: 'real' };
+    } catch (err) {
+      console.warn('[harness] real engine unavailable, using the stub stage', err);
+      app.replaceChildren();
+    }
+  }
+  return { game: await createStubGame(app), engine: 'stub' };
+}
+
+async function main() {
+  const app = document.getElementById('app')!;
+  const { game, engine } = await makeGame(app);
+
+  const perf = createPerf(game);
+  perf.hookBefore();
+  const models = modelsFor(which);
+  const B0 = getRoomBounds();
+  const avatars: DebuggableAvatar[] = models.map((m, i) => {
+    const a = createAvatar(game, m) as DebuggableAvatar;
+    const x = models.length === 1 ? 0 : B0.left + ((i + 0.5) / models.length) * B0.width;
+    a.placeAt(new THREE.Vector3(x, 0, 0));
+    perf.wrap(a);
+    game.add(a);
+    if (params.has('lattice')) game.add(latticeLines(a));
+    return a;
+  });
+  perf.hookAfter();
+
+  const moodEl = document.getElementById('mood')!;
+  const showMood = () => {
+    moodEl.textContent = `[${engine}] ` + avatars.map((a) => `${a.model.meta.name}: ${a.mood} · ${Math.round(a.damage * 100)}%`).join(' | ');
+  };
+  const hitLog: HitResult[] = [];
+  avatars.forEach((a) => {
+    a.onMoodChange(showMood);
+    a.onHit((r) => { hitLog.push(r); if (hitLog.length > 500) hitLog.shift(); showMood(); });
+  });
+  showMood();
+  document.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((b) => {
+    b.addEventListener('click', () => avatars.forEach((a) => a.act(b.dataset.act as 'jump')));
+  });
+
+  const ray = new THREE.Ray();
+  /** Ray from the camera straight down -Z through (x, y). */
+  const rayAt = (x: number, y: number) => { ray.origin.set(x, y, 10); ray.direction.set(0, 0, -1); return ray; };
+  /** The creature's edge point on `side` (-1 left, +1 right) at height dy above its COM. */
+  const edgePoint = (a: DebuggableAvatar, side: number, dy: number): THREE.Vector3 | null => {
+    const B = getRoomBounds();
+    const y = a.position.y + dy;
+    const reach = Math.max(a.debug.motor.size * 2.5, 0.5);
+    for (let k = reach; k >= 0; k -= 0.01) {
+      const x = THREE.MathUtils.clamp(a.position.x + side * k, B.left, B.right);
+      const c = a.pick!(rayAt(x, y));
+      if (c) return new THREE.Vector3(x, y, 0);
+    }
+    return null;
+  };
+  /** Punch / slap avatar i from `side` (default: the side facing the room's center), PLAN-2D style. */
+  const hitAvatar = (i: number, kind: HitKind, strength: number, side = 0, lift = 0.2, dy = 0) => {
+    const a = avatars[i];
+    const s = side || (a.position.x > 0 ? 1 : -1) * (Math.random() < 0.8 ? 1 : -1);
+    const point = edgePoint(a, s, dy) ?? edgePoint(a, s, 0) ?? a.position.clone();
+    const dir = new THREE.Vector3(-s, lift, 0).normalize();
+    return a.receiveHit!({ kind, point, direction: dir, speed: 2 + strength * 10, strength });
+  };
+  document.querySelectorAll<HTMLButtonElement>('button[data-hit]').forEach((b) => {
+    b.addEventListener('click', () => avatars.forEach((_, i) => hitAvatar(i, b.dataset.hit as HitKind, 0.8)));
+  });
+  document.querySelectorAll<HTMLButtonElement>('button[data-heal]').forEach((b) => {
+    b.addEventListener('click', () => { avatars.forEach((a) => a.heal()); showMood(); });
+  });
+  const harness = {
+    game,
+    engine,
+    avatars,
+    bounds: () => ({ ...getRoomBounds() }),
+    perf: () => perf.report(),
+    resetPerf: () => perf.reset(),
+    /** Screen position (CSS px) of a world point (default: avatar i's center). */
+    project: (i = 0, dx = 0, dy = 0) => {
+      const v = avatars[i].position.clone().add(new THREE.Vector3(dx, dy, 0)).project(game.camera);
+      const r = game.canvas.getBoundingClientRect();
+      return [r.left + (v.x * 0.5 + 0.5) * r.width, r.top + (-v.y * 0.5 + 0.5) * r.height];
+    },
+    state: (i = 0) => {
+      const a = avatars[i];
+      const p = a.debug.positions();
+      const B = getRoomBounds();
+      let finite = true, minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity, maxZ = 0;
+      for (let k = 0; k < p.length; k++) if (!Number.isFinite(p[k])) finite = false;
+      for (let k = 0; k < p.length; k += 3) {
+        minX = Math.min(minX, p[k]); maxX = Math.max(maxX, p[k]);
+        minY = Math.min(minY, p[k + 1]); maxY = Math.max(maxY, p[k + 1]);
+        maxZ = Math.max(maxZ, Math.abs(p[k + 2]));
+      }
+      const m = a.debug.motor;
+      const tol = 0.03;
+      return {
+        mood: a.mood, finite, angle: m.angle, tilt: m.tilt, grounded: m.grounded,
+        pos: a.position.toArray(), minX, maxX, minY, maxY, maxZ,
+        inBounds: minX > B.left - tol && maxX < B.right + tol && minY > B.floor - tol && maxY < B.ceiling + tol,
+        resets: m.resets, pops: m.pops, unfolds: m.unfolds, minArea: m.minAreaRatio,
+        speed: Math.hypot(m.comVel[0], m.comVel[1]),
+        damage: a.damage, debris: a.debug.debris.alive, debrisSpawned: a.debug.debris.spawned,
+        pixelsRemoved: a.debug.wear.removed, pixelTotal: a.debug.wear.total, impacts: m.impacts,
+        stats: { ...a.debug.stats }, meshVerts: a.debug.meshVertexCount,
+      };
+    },
+    /** Programmatic grab-and-throw through the public pick()/GrabHandle API. */
+    async fling(i: number, vx: number, vy: number, holdMs = 250) {
+      const a = avatars[i];
+      const cand = a.pick!(rayAt(a.position.x, a.position.y));
+      if (!cand) return false;
+      const h = cand.begin();
+      const start = new THREE.Vector3(a.position.x, a.position.y, 0);
+      const t0 = performance.now();
+      await new Promise<void>((res) => {
+        const tick = () => {
+          const t = Math.min((performance.now() - t0) / 1000, holdMs / 1000);
+          h.move(start.clone().add(new THREE.Vector3(vx * t * 0.5, 0.35 + vy * t * 0.2, 0)));
+          if (performance.now() - t0 < holdMs) requestAnimationFrame(tick); else res();
+        };
+        tick();
+      });
+      h.release(new THREE.Vector3(vx, vy, 0));
+      return true;
+    },
+    hit: (i: number, kind: HitKind, strength: number, side = 0, lift = 0.2, dy = 0) => {
+      const r = hitAvatar(i, kind, strength, side, lift, dy);
+      return r && { kind: r.kind, dealt: r.damageDealt, total: r.totalDamage, ko: r.ko, lost: r.voxelsLost };
+    },
+    hits: (since = 0) => hitLog.slice(since).map((r) => ({ kind: r.kind, s: +r.strength.toFixed(2), speed: +r.speed.toFixed(1), dealt: +r.damageDealt.toFixed(3), total: +r.totalDamage.toFixed(3), ko: r.ko, lost: r.voxelsLost, x: +r.point.x.toFixed(2), y: +r.point.y.toFixed(2) })),
+    hitCount: () => hitLog.length,
+    heal: (i = 0) => avatars[i].heal(),
+    pickAt: (i: number, x: number, y: number) => !!avatars[i].pick!(rayAt(x, y)),
+    pointerTo: (x: number, y: number) => { const pw = game.pointerWorld; return pw ? [pw.x, pw.y, x, y] : null; },
+  };
+  (window as unknown as Record<string, unknown>).__avatarHarness = harness;
+}
+
+main().catch((err) => {
+  console.error(err);
+  document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;top:0;left:0;color:red">${String(err?.stack ?? err)}</pre>`);
+});

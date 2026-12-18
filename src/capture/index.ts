@@ -1,17 +1,42 @@
 /**
- * photoToVoxel: photo -> living-creature-ready VoxelModel.
+ * Photo -> 2D pixel creature (VoxelModel with size.z === 1).
  *
- * Main thread: decode (EXIF-aware) + downscale to <= 512 px, then hand the pixels to a module
- * Web Worker that runs segmentation + depth (transformers.js, WebGPU or WASM) and voxelization.
- * Any ML failure (offline, no model, bad output) falls back to the heuristic segmenter inside
- * the worker; if the worker itself can't start, the heuristic path runs on the main thread.
- * Never throws on a normal photo; rejects with an AbortError (DOMException) when `signal` aborts.
+ * One-shot:
+ *   photoToVoxel(image, { resolution?, quality?, onProgress?, signal? }) -> Promise<VoxelModel>
+ *     Uses the best-scoring cutout candidate. Never throws on a normal photo; rejects with an
+ *     AbortError (DOMException) when `signal` aborts.
+ *
+ * Touch-up flow (UI: "is this the right thing?" + brush fixes):
+ *   const s = await prepareCutout(image, { onProgress?, signal?, quality?, maxCandidates? });
+ *   s.candidates      // 1..3 alternative cutouts, best first:
+ *                     //   { id, method, label, confidence 0..1, issues[], preview (PNG data URL) }
+ *   s.selected        // index of the active candidate (0 = best)
+ *   s.confidence      // the active candidate's confidence; below ~0.25 suggest touching up
+ *   s.edited          // true once the player painted on the active candidate
+ *   s.select(i)       // switch candidate (discards brush edits; undoable)
+ *   s.brush(x, y, radius, 'add' | 'erase')
+ *                     // paint at normalized image coords (0..1 of width / height); radius is a
+ *                     // fraction of the image's longer side (e.g. 0.03). Successive calls with the
+ *                     // same mode are joined into one interpolated stroke until s.endStroke()
+ *                     // (call it on pointerup). One undo step per stroke.
+ *   s.endStroke(); s.undo() -> boolean; s.reset()
+ *   s.preview({ maxSize?, crop? }) -> PNG data URL of the cutout over a checkerboard. Full frame
+ *                     // by default (overlay/brush coordinates match the photo); crop: true trims
+ *                     // to the subject with a little padding.
+ *   s.crop()          // subject bounds, normalized { x, y, w, h } (null when empty)
+ *   s.width/height    // working image size in pixels (longest side <= 512, EXIF-rotated)
+ *   await s.toModel({ resolution?, name? }) -> VoxelModel (same pixelizer as photoToVoxel)
+ *
+ * Main thread: decode (EXIF-aware) + downscale to <= 512 px. A module Web Worker runs the ML
+ * segmenter (transformers.js, WebGPU or WASM), the heuristic segmenter and candidate scoring
+ * (src/capture/cutout.ts). If the worker can't start, everything but ML runs on the main thread.
  */
 import type { PhotoToVoxel, PhotoToVoxelOptions, PipelineProgress, VoxelModel } from '../core/contracts';
-import { runPipeline } from './core';
-import type { MlConfig, RunRequest, RunResult, WorkerResponse } from './protocol';
+import { runPipeline, segmentCandidates, toSegmentResult } from './core';
+import { voxelize, EmptyMaskError } from '../voxel/voxelize';
+import type { MlConfig, RunRequest, RunResult, SegmentRequest, SegmentResult, WorkerResponse } from './protocol';
 
-export type { MlConfig, RunResult } from './protocol';
+export type { MlConfig, RunResult, SegmentResult, CandidateInfo } from './protocol';
 
 const MAX_SIDE = 512;
 
@@ -27,7 +52,7 @@ export interface DetailedResult extends RunResult {
 
 // ---------------------------------------------------------------------------
 
-type Pending = { resolve: (r: RunResult) => void; reject: (e: unknown) => void; onProgress?: (p: PipelineProgress) => void };
+type Pending = { resolve: (r: unknown) => void; reject: (e: unknown) => void; onProgress?: (p: PipelineProgress) => void };
 let worker: Worker | null = null;
 let workerBroken = false;
 let nextId = 1;
@@ -53,7 +78,7 @@ function getWorker(): Worker | null {
     if (!p) return;
     if (msg.type === 'progress') { p.onProgress?.(msg.progress); return; }
     pending.delete(msg.id);
-    if (msg.type === 'result') p.resolve(msg.result);
+    if (msg.type === 'result' || msg.type === 'segmented') p.resolve(msg.result);
     else p.reject(msg.aborted ? abortError() : new Error(msg.message));
   };
   worker.onerror = (ev) => {
@@ -66,6 +91,23 @@ function getWorker(): Worker | null {
     pending.clear();
   };
   return worker;
+}
+
+function callWorker<T>(w: Worker, req: RunRequest | SegmentRequest, signal: AbortSignal | undefined, onProgress?: (p: PipelineProgress) => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      pending.delete(req.id);
+      w.postMessage({ type: 'cancel', id: req.id });
+      reject(abortError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    pending.set(req.id, {
+      resolve: (r) => { signal?.removeEventListener('abort', onAbort); resolve(r as T); },
+      reject: (e) => { signal?.removeEventListener('abort', onAbort); reject(e); },
+      onProgress,
+    });
+    w.postMessage(req, [req.pixels.buffer]);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -112,58 +154,66 @@ async function decode(image: Blob | HTMLImageElement | ImageBitmap): Promise<Img
   return { width: w, height: h, pixels: ctx.getImageData(0, 0, w, h).data };
 }
 
-/** Cut-out PNG data URL (<= 160 px) from the processed image, mask and crop. */
-function makeThumbnail(img: Img, r: RunResult): string | undefined {
-  try {
-    const { width: mw, height: mh } = r.maskSize;
-    const sx = img.width / mw, sy = img.height / mh;
-    const pad = Math.round(Math.max(r.crop.w, r.crop.h) * 0.06);
-    const cx = Math.max(0, Math.floor((r.crop.x - pad) * sx)), cy = Math.max(0, Math.floor((r.crop.y - pad) * sy));
-    const cw = Math.min(img.width - cx, Math.ceil((r.crop.w + 2 * pad) * sx));
-    const ch = Math.min(img.height - cy, Math.ceil((r.crop.h + 2 * pad) * sy));
-    const src = document.createElement('canvas');
-    src.width = cw; src.height = ch;
-    const sctx = src.getContext('2d')!;
-    const id = sctx.createImageData(cw, ch);
-    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-      const i = (x + cx + (y + cy) * img.width) * 4, o = (x + y * cw) * 4;
-      const mx = Math.min(mw - 1, Math.floor((x + cx) / sx)), my = Math.min(mh - 1, Math.floor((y + cy) / sy));
-      id.data[o] = img.pixels[i]; id.data[o + 1] = img.pixels[i + 1]; id.data[o + 2] = img.pixels[i + 2];
-      id.data[o + 3] = r.mask[mx + my * mw];
-    }
-    sctx.putImageData(id, 0, 0);
-    const k = Math.min(1, 160 / Math.max(cw, ch));
-    const out = document.createElement('canvas');
-    out.width = Math.max(1, Math.round(cw * k)); out.height = Math.max(1, Math.round(ch * k));
-    const octx = out.getContext('2d')!;
-    octx.imageSmoothingQuality = 'high';
-    octx.drawImage(src, 0, 0, out.width, out.height);
-    return out.toDataURL('image/png');
-  } catch {
-    return undefined;
+/** Bounds of mask > 0.5 (pixels), or null. */
+function maskBounds(mask: ArrayLike<number>, w: number, h: number, scale = 1): { x: number; y: number; w: number; h: number } | null {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  const t = 0.5 * scale;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[x + y * w] > t) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/**
+ * Cutout as a PNG data URL. `checker`: draw over a checkerboard (opaque), else transparent PNG.
+ * `crop`: trim to the subject (+6% padding). Mask is 0..1 (scale 1) or 0..255 (scale 255).
+ */
+function renderCutout(img: Img, mask: ArrayLike<number>, scale: number, opts: { maxSize?: number; crop?: boolean; checker?: boolean }): string {
+  const { width: w, height: h } = img;
+  let bx = 0, by = 0, bw = w, bh = h;
+  if (opts.crop) {
+    const b = maskBounds(mask, w, h, scale);
+    if (b) {
+      const pad = Math.round(Math.max(b.w, b.h) * 0.06);
+      bx = Math.max(0, b.x - pad); by = Math.max(0, b.y - pad);
+      bw = Math.min(w, b.x + b.w + pad) - bx; bh = Math.min(h, b.y + b.h + pad) - by;
+    }
+  }
+  const src = document.createElement('canvas');
+  src.width = bw; src.height = bh;
+  const sctx = src.getContext('2d')!;
+  const id = sctx.createImageData(bw, bh);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const i = x + bx + (y + by) * w, o = (x + y * bw) * 4;
+    id.data[o] = img.pixels[i * 4]; id.data[o + 1] = img.pixels[i * 4 + 1]; id.data[o + 2] = img.pixels[i * 4 + 2];
+    id.data[o + 3] = Math.round(Math.min(1, Math.max(0, mask[i] / scale)) * 255);
+  }
+  sctx.putImageData(id, 0, 0);
+  const k = Math.min(1, (opts.maxSize ?? 512) / Math.max(bw, bh));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(bw * k)); out.height = Math.max(1, Math.round(bh * k));
+  const octx = out.getContext('2d')!;
+  if (opts.checker) {
+    const c = Math.max(4, Math.round(Math.max(out.width, out.height) / 32));
+    for (let y = 0; y < out.height; y += c) for (let x = 0; x < out.width; x += c) {
+      octx.fillStyle = ((x / c + y / c) & 1) ? '#d9d9d9' : '#f4f4f4';
+      octx.fillRect(x, y, c, c);
+    }
+  }
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(src, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
+
+/** Cut-out PNG data URL (<= 160 px, transparent) for VoxelModel.meta.thumbnail. */
+function makeThumbnail(img: Img, mask: ArrayLike<number>, scale: number): string | undefined {
+  try { return renderCutout(img, mask, scale, { maxSize: 160, crop: true }); } catch { return undefined; }
 }
 
 // ---------------------------------------------------------------------------
+// one-shot
 
-function runInWorker(w: Worker, req: RunRequest, signal: AbortSignal | undefined, onProgress?: (p: PipelineProgress) => void): Promise<RunResult> {
-  return new Promise<RunResult>((resolve, reject) => {
-    const onAbort = () => {
-      pending.delete(req.id);
-      w.postMessage({ type: 'cancel', id: req.id });
-      reject(abortError());
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    pending.set(req.id, {
-      resolve: (r) => { signal?.removeEventListener('abort', onAbort); resolve(r); },
-      reject: (e) => { signal?.removeEventListener('abort', onAbort); reject(e); },
-      onProgress,
-    });
-    w.postMessage(req, [req.pixels.buffer]);
-  });
-}
-
-/** Same as photoToVoxel, but also returns the cutout/depth, timings and which path ran (dev harness, UI previews). */
+/** Same as photoToVoxel, but also returns the cutout mask, timings, candidates and which path ran. */
 export async function photoToVoxelDetailed(image: Blob | HTMLImageElement | ImageBitmap, opts: PhotoToVoxelDetailedOptions = {}): Promise<DetailedResult> {
   const { signal, onProgress } = opts;
   if (signal?.aborted) throw abortError();
@@ -186,12 +236,11 @@ export async function photoToVoxelDetailed(image: Blob | HTMLImageElement | Imag
     result = await heuristicOnMain();
   } else {
     try {
-      result = await runInWorker(w, {
+      result = await callWorker<RunResult>(w, {
         type: 'run', id: nextId++, width: img.width, height: img.height, pixels: img.pixels.slice(), resolution, quality, ml: opts.ml,
       }, signal, onProgress);
     } catch (e) {
       if ((e instanceof DOMException && e.name === 'AbortError') || signal?.aborted) throw abortError();
-      // Worker crashed or the pipeline errored: guaranteed heuristic path on the main thread.
       console.warn('[capture] falling back to main-thread heuristic:', e);
       result = await heuristicOnMain();
     }
@@ -199,15 +248,200 @@ export async function photoToVoxelDetailed(image: Blob | HTMLImageElement | Imag
   if (signal?.aborted) throw abortError();
 
   const model: VoxelModel = result.model;
-  if (typeof document !== 'undefined') model.meta.thumbnail = makeThumbnail(img, result);
+  if (typeof document !== 'undefined') model.meta.thumbnail = makeThumbnail(img, result.mask, 255);
   onProgress?.({ stage: 'done', progress: 1, message: `Say hi to ${model.meta.name}!` });
   return { ...result, model, image: img };
 }
 
 export const photoToVoxel: PhotoToVoxel = async (image, opts) => (await photoToVoxelDetailed(image, opts)).model;
 
+// ---------------------------------------------------------------------------
+// touch-up session
+
+export interface CutoutCandidate {
+  id: string;
+  method: string;
+  /** Short UI label, e.g. "Smart cut", "Colour cut", "Centre cut", "Best of all". */
+  label: string;
+  /** 0..1; below ~0.25 the UI should nudge the player to check / touch up. */
+  confidence: number;
+  /** Plausibility flags: empty, tiny, full-frame, touches-3-borders, low-contrast, weak-edges, fragmented. */
+  issues: string[];
+  /** Cutout over a checkerboard, full frame, <= 240 px (PNG data URL). */
+  preview: string;
+}
+
+export interface PrepareCutoutOptions {
+  quality?: 'auto' | 'heuristic';
+  onProgress?: (p: PipelineProgress) => void;
+  signal?: AbortSignal;
+  /** Dev/tuning: override ML model choices. */
+  ml?: MlConfig;
+  /** How many candidates to offer (1..3, default 3). */
+  maxCandidates?: number;
+  /** Dev/eval: keep the full segment result incl. raw per-method masks (`session.debug`). */
+  debug?: boolean;
+}
+
+export interface CutoutSession {
+  readonly width: number;
+  readonly height: number;
+  readonly candidates: CutoutCandidate[];
+  readonly selected: number;
+  readonly confidence: number;
+  readonly edited: boolean;
+  select(index: number): void;
+  brush(x: number, y: number, radius: number, mode: 'add' | 'erase'): void;
+  endStroke(): void;
+  undo(): boolean;
+  reset(): void;
+  preview(opts?: { maxSize?: number; crop?: boolean }): string;
+  crop(): { x: number; y: number; w: number; h: number } | null;
+  toModel(opts?: { resolution?: number; name?: string }): Promise<VoxelModel>;
+  /** Current mask, 0..1 at width x height (dev tools; do not mutate). */
+  readonly mask: Float32Array;
+  /** Dev/eval only (with `debug: true`): full segment result incl. raw per-method masks. */
+  readonly debug?: SegmentResult;
+}
+
+class Session implements CutoutSession {
+  readonly width: number;
+  readonly height: number;
+  readonly candidates: CutoutCandidate[];
+  selected = 0;
+  edited = false;
+  mask: Float32Array;
+  readonly debug?: SegmentResult;
+  private readonly masks: Float32Array[];
+  private readonly img: Img;
+  private undoStack: { mask: Float32Array; selected: number; edited: boolean }[] = [];
+  private last: { x: number; y: number; mode: string } | null = null;
+
+  constructor(img: Img, seg: SegmentResult, max: number, debug: boolean) {
+    this.img = img;
+    this.width = img.width; this.height = img.height;
+    const top = seg.candidates.slice(0, Math.max(1, Math.min(3, max)));
+    this.masks = top.map((c) => Float32Array.from(c.mask, (v) => v / 255));
+    this.candidates = top.map((c, i) => ({
+      id: c.id, method: c.method, label: c.label, confidence: c.confidence, issues: c.issues,
+      preview: renderCutout(img, this.masks[i], 1, { maxSize: 240, checker: true }),
+    }));
+    this.mask = this.masks[0].slice();
+    if (debug) this.debug = seg;
+  }
+
+  get confidence() { return this.candidates[this.selected]?.confidence ?? 0; }
+
+  private snapshot() {
+    this.undoStack.push({ mask: this.mask.slice(), selected: this.selected, edited: this.edited });
+    if (this.undoStack.length > 30) this.undoStack.shift();
+  }
+
+  select(index: number) {
+    if (index < 0 || index >= this.masks.length) return;
+    this.snapshot();
+    this.selected = index;
+    this.mask = this.masks[index].slice();
+    this.edited = false;
+    this.last = null;
+  }
+
+  brush(x: number, y: number, radius: number, mode: 'add' | 'erase') {
+    const { width: w, height: h } = this;
+    const px = x * w, py = y * h, r = Math.max(1, radius * Math.max(w, h));
+    if (!this.last || this.last.mode !== mode) this.snapshot();
+    const from = this.last && this.last.mode === mode ? this.last : { x: px, y: py };
+    this.last = { x: px, y: py, mode };
+    const x0 = Math.max(0, Math.floor(Math.min(from.x, px) - r - 1)), x1 = Math.min(w - 1, Math.ceil(Math.max(from.x, px) + r + 1));
+    const y0 = Math.max(0, Math.floor(Math.min(from.y, py) - r - 1)), y1 = Math.min(h - 1, Math.ceil(Math.max(from.y, py) + r + 1));
+    const dx = px - from.x, dy = py - from.y, len2 = dx * dx + dy * dy;
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+      // distance from the stroke segment
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((xx + 0.5 - from.x) * dx + (yy + 0.5 - from.y) * dy) / len2)) : 0;
+      const d = Math.hypot(xx + 0.5 - (from.x + t * dx), yy + 0.5 - (from.y + t * dy));
+      const a = Math.max(0, Math.min(1, r - d + 0.5)); // 1-px soft edge
+      if (a <= 0) continue;
+      const i = xx + yy * w;
+      this.mask[i] = mode === 'add' ? Math.max(this.mask[i], a) : Math.min(this.mask[i], 1 - a);
+    }
+    this.edited = true;
+  }
+
+  endStroke() { this.last = null; }
+
+  undo(): boolean {
+    const s = this.undoStack.pop();
+    if (!s) return false;
+    this.mask = s.mask; this.selected = s.selected; this.edited = s.edited; this.last = null;
+    return true;
+  }
+
+  reset() { this.select(this.selected); }
+
+  preview(opts: { maxSize?: number; crop?: boolean } = {}): string {
+    return renderCutout(this.img, this.mask, 1, { maxSize: opts.maxSize ?? 512, crop: opts.crop, checker: true });
+  }
+
+  crop() {
+    const b = maskBounds(this.mask, this.width, this.height);
+    return b ? { x: b.x / this.width, y: b.y / this.height, w: b.w / this.width, h: b.h / this.height } : null;
+  }
+
+  async toModel(opts: { resolution?: number; name?: string } = {}): Promise<VoxelModel> {
+    const resolution = Math.max(8, Math.min(48, Math.round(opts.resolution ?? 32)));
+    const { width, height, pixels } = this.img;
+    let mask = this.mask;
+    let res;
+    try {
+      res = voxelize({ width, height, rgba: pixels, mask, resolution, name: opts.name });
+    } catch (e) {
+      if (!(e instanceof EmptyMaskError)) throw e;
+      // Everything erased: fall back to the best candidate rather than failing.
+      mask = this.masks[0];
+      res = voxelize({ width, height, rgba: pixels, mask, resolution, name: opts.name });
+    }
+    res.model.meta.thumbnail = makeThumbnail(this.img, mask, 1);
+    return res.model;
+  }
+}
+
+/** Decode the photo and compute 1..3 alternative cutouts the player can pick from and touch up. */
+export async function prepareCutout(image: Blob | HTMLImageElement | ImageBitmap, opts: PrepareCutoutOptions = {}): Promise<CutoutSession> {
+  const { signal, onProgress } = opts;
+  if (signal?.aborted) throw abortError();
+  const quality = opts.quality ?? 'auto';
+  onProgress?.({ stage: 'loading-image', progress: 0.01, message: 'Reading your photo' });
+  const img = await decode(image);
+  if (signal?.aborted) throw abortError();
+  onProgress?.({ stage: 'loading-image', progress: 0.04, message: 'Got it!' });
+
+  const onMain = async (): Promise<SegmentResult> => {
+    const seg = await segmentCandidates(img, { quality: 'heuristic' }, (p) => onProgress?.(p), () => !!signal?.aborted, null)
+      .catch((err) => { throw signal?.aborted ? abortError() : err; });
+    return toSegmentResult(seg, img.width, img.height, opts.debug);
+  };
+  let seg: SegmentResult;
+  const w = getWorker();
+  if (!w) seg = await onMain();
+  else {
+    try {
+      seg = await callWorker<SegmentResult>(w, {
+        type: 'segment', id: nextId++, width: img.width, height: img.height, pixels: img.pixels.slice(), quality, ml: opts.ml, raw: opts.debug,
+      }, signal, onProgress);
+    } catch (e) {
+      if ((e instanceof DOMException && e.name === 'AbortError') || signal?.aborted) throw abortError();
+      console.warn('[capture] falling back to main-thread segmentation:', e);
+      seg = await onMain();
+    }
+  }
+  if (signal?.aborted) throw abortError();
+  const s = new Session(img, seg, opts.maxCandidates ?? 3, !!opts.debug);
+  onProgress?.({ stage: 'done', progress: 1, message: 'Is this your thing?' });
+  return s;
+}
+
 /**
- * Optional: start downloading/compiling the ML models in the background (e.g. when the capture
+ * Optional: start downloading/compiling the ML model in the background (e.g. when the capture
  * screen opens) so the real photo is processed faster. Errors are ignored.
  */
 export function warmUpCapture(): void {

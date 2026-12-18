@@ -1,6 +1,6 @@
 /**
- * Speech bubble that floats above the creature's head (projected from 3D every frame),
- * falling back to a fixed spot near the top when 3D isn't available.
+ * Speech bubble that floats above the creature's head (projected from the room every frame),
+ * falling back to a fixed spot near the top when the live room isn't available.
  */
 import type { Mood } from '../core/contracts';
 import type { App } from './app';
@@ -57,7 +57,7 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
     let x: number, y: number;
     if (app.world.headScreenPos(pos)) { x = pos.x; y = pos.y; }
     else {
-      // No live 3D: perch on the 2D stand-in if it's showing, else a fixed spot.
+      // No live room: perch on the 2D stand-in if it's showing, else a fixed spot.
       const img = document.querySelector<HTMLElement>('.stage-fallback:not([hidden]) .stage-fallback__img');
       const r = img?.getBoundingClientRect();
       if (r && r.height > 0) { x = r.left + r.width / 2; y = r.top + r.height * 0.08; }

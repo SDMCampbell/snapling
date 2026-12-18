@@ -1,54 +1,54 @@
 /**
- * On-device ML (transformers.js 4.x), worker only:
- *   segmentation: onnx-community/ISNet-ONNX (IS-Net / DIS general use), q8, 44 MB, run at 512x512
- *                 instead of 1024 (the voxel grid is <= 48 cells, so fine edges don't matter)
- *   depth:        onnx-community/depth-anything-v2-small, q4f16 (19 MB) on WebGPU with shader-f16,
- *                 q8 (27 MB) otherwise, run at 378px instead of 518.
- * Pipelines are cached in module scope, so only the first run downloads / compiles; the model
- * files themselves are cached by transformers.js in the browser Cache API (works offline after).
+ * On-device subject segmentation (transformers.js 4.x), worker only. 2D needs no depth model.
+ *
+ * Models (pick with MlConfig.segModel; default 'auto' = IS-Net fp16 on WebGPU+f16, else U^2-Net-p):
+ *   - 'BritishWerewolf/U-2-Netp'   U^2-Net-p salient-object model, 4.6 MB fp32, Apache-2.0.
+ *       Not a transformers.js model type, so it is loaded as a generic single-session model and
+ *       pre/post-processed here (320x320 input, ImageNet normalisation, sigmoid map output).
+ *   - 'onnx-community/ISNet-ONNX'   IS-Net (DIS general use), fp16 88 MB / q8 44 MB. HF card: AGPL-3.0.
+ *   - 'briaai/RMBG-1.4'             IS-Net trained by BRIA, same sizes; non-commercial licence.
+ *   - 'onnx-community/ormbg-ONNX'   IS-Net, Apache-2.0, weaker on non-human subjects.
+ * Models are cached in module scope; model files are cached by transformers.js in the browser
+ * Cache API (works offline after the first run).
  */
-import { pipeline, env, RawImage } from '@huggingface/transformers';
-import type { PipelineProgress } from '../core/contracts';
+import { pipeline, env, RawImage, AutoModel, Tensor } from '@huggingface/transformers';
 import type { MlConfig } from './protocol';
 import type { MlOutput, MlRunner } from './core';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-export const ML_DEFAULTS: Required<Omit<MlConfig, 'segDtype' | 'depthDtype' | 'segDevice'>> & Pick<MlConfig, 'segDtype' | 'depthDtype' | 'segDevice'> = {
-  device: 'auto',
-  segModel: 'onnx-community/ISNet-ONNX',
-  segDtype: undefined, // decided per device
-  segDevice: undefined,
-  segSize: 0, // 0 = model native (IS-Net graphs have a fixed 1024x1024 input)
-  depthModel: 'onnx-community/depth-anything-v2-small',
-  depthDtype: undefined,
-  depthSize: 378,
-  noDepth: false,
+export const ML_DEFAULTS = {
+  device: 'auto' as NonNullable<MlConfig['device']>,
+  /**
+   * 'auto': IS-Net fp16 (88 MB, best cutouts on the photo-like set) when WebGPU with shader-f16 is
+   * available (~0.2 s per photo on a desktop GPU); otherwise U^2-Net-p (4.6 MB), which is fast
+   * enough on WASM. See src/capture/dev/eval.mjs for the comparison.
+   */
+  segModel: 'auto',
+};
+const QUALITY_MODEL = 'onnx-community/ISNet-ONNX';
+const LIGHT_MODEL = 'BritishWerewolf/U-2-Netp';
+
+interface ModelInfo {
+  /** 'pipeline' = transformers.js background-removal pipeline; 'u2net' = manual pre/post. */
+  kind: 'pipeline' | 'u2net';
+  /** MB per dtype, for progress messages. */
+  mb: Record<string, number>;
+  /** dtype on WebGPU with shader-f16 / everywhere else. */
+  dtype: { gpu: string; cpu: string };
+  config?: Record<string, unknown>;
+}
+
+const MODELS: Record<string, ModelInfo> = {
+  'BritishWerewolf/U-2-Netp': { kind: 'u2net', mb: { fp32: 4.6 }, dtype: { gpu: 'fp32', cpu: 'fp32' }, config: { model_type: 'isnet' } },
+  'onnx-community/ISNet-ONNX': { kind: 'pipeline', mb: { fp16: 88, q8: 44, fp32: 176 }, dtype: { gpu: 'fp16', cpu: 'q8' } },
+  'briaai/RMBG-1.4': { kind: 'pipeline', mb: { fp16: 88, q8: 44, fp32: 176 }, dtype: { gpu: 'fp16', cpu: 'q8' }, config: { model_type: 'isnet' } },
+  'onnx-community/ormbg-ONNX': { kind: 'pipeline', mb: { fp16: 88, q8: 44, fp32: 176 }, dtype: { gpu: 'fp16', cpu: 'q8' } },
 };
 
-/** Approximate download sizes (MB) for progress messages, by model + dtype. */
-const SIZES_MB: Record<string, number> = {
-  'briaai/RMBG-1.4:q8': 44, 'briaai/RMBG-1.4:fp16': 88, 'briaai/RMBG-1.4:fp32': 176,
-  'onnx-community/ISNet-ONNX:q8': 44, 'onnx-community/ISNet-ONNX:fp16': 88,
-  'onnx-community/ormbg-ONNX:q8': 44, 'onnx-community/ormbg-ONNX:fp16': 88,
-  'Xenova/modnet:q8': 7, 'Xenova/modnet:fp16': 13, 'Xenova/modnet:fp32': 26,
-  'onnx-community/depth-anything-v2-small:q4f16': 19, 'onnx-community/depth-anything-v2-small:q8': 27,
-  'onnx-community/depth-anything-v2-small:q4': 27, 'onnx-community/depth-anything-v2-small:fp16': 50,
-  'onnx-community/depth-anything-v2-small:fp32': 99,
-};
-const sizeOf = (model: string, dtype: string) => SIZES_MB[`${model}:${dtype}`] ?? 30;
-
-/**
- * Config overrides for repos whose config.json transformers.js v4 can't map to a model class.
- * RMBG-1.4 is an IS-Net but declares a Segformer model_type.
- */
-const CONFIG_OVERRIDES: Record<string, Record<string, unknown>> = {
-  'briaai/RMBG-1.4': { model_type: 'isnet' },
-};
-
-type AnyPipe = ((...args: unknown[]) => Promise<unknown>) & { processor?: { image_processor?: { size?: unknown } }; dispose?: () => Promise<void> };
-const cache = new Map<string, Promise<AnyPipe>>();
+type AnyModel = (...args: unknown[]) => Promise<unknown>;
+const cache = new Map<string, Promise<AnyModel>>();
 
 let gpuInfo: Promise<{ ok: boolean; f16: boolean }> | null = null;
 function detectGpu(): Promise<{ ok: boolean; f16: boolean }> {
@@ -68,47 +68,80 @@ function detectGpu(): Promise<{ ok: boolean; f16: boolean }> {
   return gpuInfo;
 }
 
-interface LoadPlan { task: 'background-removal' | 'depth-estimation'; model: string; dtype: string; device: 'webgpu' | 'wasm'; mb: number }
-
-function load(plan: LoadPlan, onBytes: (file: string, loaded: number, total: number) => void): Promise<AnyPipe> {
-  const key = `${plan.task}|${plan.model}|${plan.dtype}|${plan.device}`;
+function load(id: string, info: ModelInfo, dtype: string, device: 'webgpu' | 'wasm', onBytes: (file: string, loaded: number, total: number) => void): Promise<AnyModel> {
+  const key = `${id}|${dtype}|${device}`;
   let p = cache.get(key);
   if (!p) {
-    const config = CONFIG_OVERRIDES[plan.model];
-    p = pipeline(plan.task, plan.model, {
-      ...(config ? { config: config as never } : {}),
-      device: plan.device,
-      dtype: plan.dtype as never,
-      progress_callback: (info: { status: string; file?: string; loaded?: number; total?: number }) => {
-        if (info.status === 'progress' && info.file && info.total) onBytes(`${plan.model}/${info.file}`, info.loaded ?? 0, info.total);
+    const opts = {
+      ...(info.config ? { config: info.config as never } : {}),
+      device,
+      dtype: dtype as never,
+      progress_callback: (e: { status: string; file?: string; loaded?: number; total?: number }) => {
+        if (e.status === 'progress' && e.file && e.total) onBytes(`${id}/${e.file}`, e.loaded ?? 0, e.total);
       },
-    }) as unknown as Promise<AnyPipe>;
+    };
+    p = (info.kind === 'pipeline'
+      ? pipeline('background-removal', id, opts)
+      : AutoModel.from_pretrained(id, opts)) as unknown as Promise<AnyModel>;
     p.catch(() => cache.delete(key));
     cache.set(key, p);
   }
   return p;
 }
 
-export const runMl: MlRunner = async (img, cfgIn, emit, check) => {
-  const cfg = { ...ML_DEFAULTS, ...cfgIn };
+/** U^2-Net(-p): 320x320, rescale by max, ImageNet mean/std; output d0 (sigmoid), min-max normalised. */
+async function runU2Net(model: AnyModel, img: { width: number; height: number; pixels: Uint8ClampedArray }): Promise<Float32Array> {
+  const S = 320, { width: w, height: h, pixels: px } = img;
+  const input = new Float32Array(3 * S * S);
+  let maxv = 1;
+  for (let i = 0; i < w * h; i++) maxv = Math.max(maxv, px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+  const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    // box-filter (or nearest when upsampling) the source area of this input pixel
+    const sx0 = Math.floor((x * w) / S), sx1 = Math.max(sx0 + 1, Math.floor(((x + 1) * w) / S));
+    const sy0 = Math.floor((y * h) / S), sy1 = Math.max(sy0 + 1, Math.floor(((y + 1) * h) / S));
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let yy = sy0; yy < Math.min(h, sy1); yy++) for (let xx = sx0; xx < Math.min(w, sx1); xx++) {
+      const i = (xx + yy * w) * 4; r += px[i]; g += px[i + 1]; b += px[i + 2]; n++;
+    }
+    const o = x + y * S, k = 1 / (Math.max(1, n) * maxv);
+    input[o] = (r * k - mean[0]) / std[0];
+    input[S * S + o] = (g * k - mean[1]) / std[1];
+    input[2 * S * S + o] = (b * k - mean[2]) / std[2];
+  }
+  const out = (await model({ 'input.1': new Tensor('float32', input, [1, 3, S, S]) })) as Record<string, { data: Float32Array }>;
+  const d = (out['1959'] ?? Object.values(out)[0]).data; // fused saliency map d0
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < S * S; i++) { if (d[i] < lo) lo = d[i]; if (d[i] > hi) hi = d[i]; }
+  const k = hi > lo ? 1 / (hi - lo) : 0;
+  const mask = new Float32Array(w * h); // bilinear upsample back to the image
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(S - 1, Math.max(0, ((y + 0.5) * S) / h - 0.5)), y0 = Math.floor(fy), y1 = Math.min(S - 1, y0 + 1), ty = fy - y0;
+    for (let x = 0; x < w; x++) {
+      const fx = Math.min(S - 1, Math.max(0, ((x + 0.5) * S) / w - 0.5)), x0 = Math.floor(fx), x1 = Math.min(S - 1, x0 + 1), tx = fx - x0;
+      const v = (d[x0 + y0 * S] * (1 - tx) + d[x1 + y0 * S] * tx) * (1 - ty) + (d[x0 + y1 * S] * (1 - tx) + d[x1 + y1 * S] * tx) * ty;
+      mask[x + y * w] = (v - lo) * k;
+    }
+  }
+  return mask;
+}
+
+export const runMl: MlRunner = async (img, cfg, emit, check) => {
   const gpu = await detectGpu();
-  // Tiers (measured on desktop Chrome, warm): WebGPU + shader-f16: seg fp16 ~0.2 s, depth q4f16
-  // ~0.05 s. Quantized (q8) IS-Net is ~5-7 s on both WebGPU and WASM, so without f16 everything
-  // runs q8 on WASM (smaller download, predictable).
-  const fast = cfg.device !== 'wasm' && gpu.ok && gpu.f16;
-  const device: 'webgpu' | 'wasm' = cfg.device === 'wasm' ? 'wasm' : cfg.device === 'webgpu' ? 'webgpu' : fast ? 'webgpu' : 'wasm';
-  const segDevice = cfg.segDevice ?? device;
-  const segDtype = cfg.segDtype ?? (segDevice === 'webgpu' && gpu.f16 ? 'fp16' : 'q8');
-  const depthDtype = cfg.depthDtype ?? (device === 'webgpu' && gpu.f16 ? 'q4f16' : 'q8');
-  const plans: LoadPlan[] = [{ task: 'background-removal', model: cfg.segModel, dtype: segDtype, device: segDevice, mb: sizeOf(cfg.segModel, segDtype) }];
-  if (!cfg.noDepth) plans.push({ task: 'depth-estimation', model: cfg.depthModel, dtype: depthDtype, device, mb: sizeOf(cfg.depthModel, depthDtype) });
-  const totalMb = plans.reduce((s, p) => s + p.mb, 0);
+  let id = cfg.segModel ?? ML_DEFAULTS.segModel;
+  if (id === 'auto') id = gpu.ok && gpu.f16 && cfg.device !== 'wasm' && cfg.segDevice !== 'wasm' ? QUALITY_MODEL : LIGHT_MODEL;
+  const info: ModelInfo = MODELS[id] ?? { kind: 'pipeline', mb: {}, dtype: { gpu: 'fp16', cpu: 'q8' } };
+  const want = cfg.segDevice ?? cfg.device ?? ML_DEFAULTS.device;
+  // IS-Net q8 is slow everywhere (~5 s desktop); fp16 on WebGPU is ~0.2 s. U2-Netp is small enough for either.
+  const useGpu = want === 'webgpu' ? gpu.ok : want === 'wasm' ? false : gpu.ok && (info.kind === 'u2net' || gpu.f16);
+  const device: 'webgpu' | 'wasm' = useGpu ? 'webgpu' : 'wasm';
+  const dtype = cfg.segDtype ?? (useGpu && gpu.f16 ? info.dtype.gpu : info.dtype.cpu);
+  const mb = info.mb[dtype] ?? 30;
+  const mbText = mb < 10 ? mb.toFixed(1) : String(Math.round(mb));
 
   // ---- load (download on first run) with byte progress + a stall watchdog --------------------
   const files = new Map<string, { loaded: number; total: number }>();
-  let lastBytes = Date.now();
-  let downloading = false;
-  let lastEmit = 0;
+  let lastBytes = Date.now(), lastEmit = 0, downloading = false;
   const onBytes = (file: string, loaded: number, total: number) => {
     files.set(file, { loaded, total });
     lastBytes = Date.now();
@@ -117,70 +150,42 @@ export const runMl: MlRunner = async (img, cfgIn, emit, check) => {
     lastEmit = lastBytes;
     let l = 0, t = 0;
     for (const f of files.values()) { l += f.loaded; t += f.total; }
-    const expected = Math.max(t, totalMb * 1e6);
-    const frac = Math.min(1, l / expected);
+    const expected = Math.max(t, mb * 1e6);
     emit({
-      stage: 'loading-models', progress: 0.05 + 0.35 * frac,
-      message: `Downloading brains (${(l / 1e6).toFixed(0)} / ${Math.round(expected / 1e6)} MB, one-time)`,
+      stage: 'loading-models', progress: 0.05 + 0.4 * Math.min(1, l / expected),
+      message: `Downloading the cutter (${(l / 1e6).toFixed(1)} / ${(expected / 1e6).toFixed(1)} MB, one-time)`,
     });
   };
-  emit({ stage: 'loading-models', progress: 0.05, message: `Waking up the brains (${totalMb} MB on first run)` });
-  const loads = plans.map((p) => load(p, onBytes));
+  emit({ stage: 'loading-models', progress: 0.05, message: `Waking up the cutter (${mbText} MB on first run)` });
+  const t0 = performance.now();
+  const loading = load(id, info, dtype, device, onBytes);
   const watchdog = new Promise<never>((_, reject) => {
     const iv = setInterval(() => {
       if (downloading && Date.now() - lastBytes > 45000) { clearInterval(iv); reject(new Error('model download stalled')); }
     }, 1000);
-    Promise.allSettled(loads).then(() => clearInterval(iv));
+    loading.finally(() => clearInterval(iv)).catch(() => {});
   });
-  const tLoad = performance.now();
-  const pipes = await Promise.race([Promise.all(loads), watchdog]);
-  const timings: Record<string, number> = { load: performance.now() - tLoad };
+  const model = await Promise.race([loading, watchdog]);
+  const timings: Record<string, number> = { load: performance.now() - t0 };
   check();
-
-  const raw = new RawImage(img.pixels, img.width, img.height, 4);
 
   // ---- segmentation --------------------------------------------------------------------------
-  emit({ stage: 'segmenting', progress: 0.45, message: 'Cutting out your thing' });
-  const seg = pipes[0];
-  const ip = seg.processor?.image_processor;
-  if (ip && cfg.segSize) ip.size = { width: cfg.segSize, height: cfg.segSize };
-  let t = performance.now();
-  const cut = (await seg(raw)) as RawImage;
-  timings.segment = performance.now() - t;
-  check();
+  emit({ stage: 'segmenting', progress: 0.5, message: 'Cutting out your thing' });
+  const t1 = performance.now();
   const N = img.width * img.height;
-  const mask = new Float32Array(N);
-  const ch = cut.channels;
-  if (cut.width === img.width && cut.height === img.height) {
-    for (let i = 0; i < N; i++) mask[i] = cut.data[i * ch + ch - 1] / 255;
+  let mask: Float32Array;
+  if (info.kind === 'u2net') {
+    mask = await runU2Net(model, img);
   } else {
-    const resized = await cut.resize(img.width, img.height);
-    for (let i = 0; i < N; i++) mask[i] = resized.data[i * resized.channels + resized.channels - 1] / 255;
+    const raw = new RawImage(img.pixels, img.width, img.height, 4);
+    let cut = (await model(raw)) as RawImage;
+    if (cut.width !== img.width || cut.height !== img.height) cut = await cut.resize(img.width, img.height);
+    mask = new Float32Array(N);
+    const ch = cut.channels;
+    for (let i = 0; i < N; i++) mask[i] = cut.data[i * ch + ch - 1] / 255;
   }
-
-  // ---- depth ---------------------------------------------------------------------------------
-  let depth: Float32Array | null = null;
-  if (pipes[1]) {
-    emit({ stage: 'estimating-depth', progress: 0.62, message: 'Guessing how chunky it is' });
-    const dp = pipes[1];
-    const dip = dp.processor?.image_processor;
-    if (dip && cfg.depthSize) dip.size = { width: cfg.depthSize, height: cfg.depthSize };
-    t = performance.now();
-    const out = (await dp(raw)) as { predicted_depth: { data: Float32Array; dims: number[] } };
-    timings.depth = performance.now() - t;
-    check();
-    const pd = out.predicted_depth;
-    const [dh, dw] = pd.dims.slice(-2);
-    if (dh === img.height && dw === img.width) depth = Float32Array.from(pd.data);
-    else {
-      depth = new Float32Array(N);
-      for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
-        depth[x + y * img.width] = pd.data[Math.min(dw - 1, Math.floor((x * dw) / img.width)) + Math.min(dh - 1, Math.floor((y * dh) / img.height)) * dw];
-      }
-    }
-  }
-  const result: MlOutput = { mask, depth, timings, device: `seg:${segDevice}/${segDtype}${pipes[1] ? ` depth:${device}/${depthDtype}` : ''}` };
+  timings.segment = performance.now() - t1;
+  check();
+  const result: MlOutput = { mask, timings, device: `${id.split('/')[1]} ${device}/${dtype}` };
   return result;
 };
-
-export type { PipelineProgress };

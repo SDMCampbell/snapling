@@ -49,7 +49,11 @@ async function run(label, ctxOpts, touch) {
   for (let i = 0; i < 6; i++) {
     const b = await body();
     const dir = i % 2 ? -1 : 1;
-    const x0 = b.x - dir * 150, x1 = b.x + dir * 150;
+    // keep both ends on the game canvas (a touch that starts off it, e.g. on the frame or off
+    // the viewport, never reaches the game)
+    const cv = await page.evaluate(() => { const r = document.querySelector('canvas.snapling-canvas').getBoundingClientRect(); return { l: r.left, r: r.right }; });
+    const clampX = (x) => Math.min(cv.r - 6, Math.max(cv.l + 6, x));
+    const x0 = clampX(b.x - dir * 150), x1 = clampX(b.x + dir * 150);
     if (touch) await touchSwipe(x0, b.y, x1, b.y);
     else { await page.mouse.move(x0, b.y); await page.mouse.down(); await page.mouse.move(x1, b.y, { steps: 8 }); await page.mouse.up(); }
     await sleep(600);
@@ -69,7 +73,7 @@ async function run(label, ctxOpts, touch) {
   console.log(label, JSON.stringify(res));
   await page.screenshot({ path: resolve(root, `tests/out/beat-e2e-${label}.png`) });
   if (res.hits.punch < 4) { failed = true; console.log(`FAIL ${label}: punches ${res.hits.punch}/6`); }
-  if (res.hits.slap < 3) { failed = true; console.log(`FAIL ${label}: slaps ${res.hits.slap}/6`); }
+  if (res.hits.slap < 5) { failed = true; console.log(`FAIL ${label}: slaps ${res.hits.slap}/6`); }
   if (!touch && !(res.hand.throw >= 1)) { failed = true; console.log(`FAIL ${label}: no throw`); }
   await ctx.close();
 }

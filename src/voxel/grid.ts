@@ -82,7 +82,7 @@ export function fillHoles2D(mask: Uint8Array, w: number, h: number): void {
  * subject (likely a subject part that merely looks like background). Keeps real see-through holes
  * such as mug handles. In place.
  */
-export function fillSmallHoles2D(mask: Uint8Array, w: number, h: number, maxArea: number): void {
+export function fillSmallHoles2D(mask: Uint8Array, w: number, h: number, maxArea: number, fillCentral = true): void {
   const inv = new Uint8Array(w * h);
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -103,14 +103,14 @@ export function fillSmallHoles2D(mask: Uint8Array, w: number, h: number, maxArea
     if (touches[l]) continue;
     const hx = cx[l] / sizes[l], hy = cy[l] / sizes[l];
     const central = Math.abs(hx - mx) < bw * 0.18 && Math.abs(hy - my) < bh * 0.18;
-    fill[l] = sizes[l] <= maxArea || central ? 1 : 0;
+    fill[l] = sizes[l] <= maxArea || (fillCentral && central) ? 1 : 0;
   }
   for (let i = 0; i < w * h; i++) if (fill[labels[i]]) mask[i] = 1;
 }
 
 /**
  * Fill enclosed holes of a cutout mask unless they show the background: a hole is kept open only
- * when it is not tiny, not central, and most of its pixels have colors that also occur in a ring
+ * when it is not tiny, and most of its pixels (nearly all, for a central hole) have colors that occur in a ring
  * of background just outside the silhouette (e.g. the wall seen through a mug handle). Holes with
  * subject-like colors (a light belly an ML matte made translucent) are filled. In place.
  */
@@ -158,7 +158,8 @@ export function fillHolesByColor(
   for (let l = 1; l < sizes.length; l++) {
     if (touches[l]) continue;
     const central = Math.abs(cx[l] / sizes[l] - mx) < bw * 0.15 && Math.abs(cy[l] / sizes[l] - my) < bh * 0.15;
-    fill[l] = sizes[l] <= tinyArea || central || bgLike[l] / sizes[l] < 0.6 ? 1 : 0;
+    const bgFrac = bgLike[l] / sizes[l];
+    fill[l] = sizes[l] <= tinyArea || bgFrac < (central ? 0.9 : 0.6) ? 1 : 0;
   }
   for (let i = 0; i < w * h; i++) if (fill[labels[i]]) mask[i] = 1;
 }

@@ -1,5 +1,5 @@
-/** Photo -> voxel worker: ML (transformers.js) + heuristic fallback + voxelization off the UI thread. */
-import { runPipeline, AbortedError } from './core';
+/** Photo -> pixel-creature worker: ML (transformers.js) + heuristic + cutout candidates + pixelation off the UI thread. */
+import { runPipeline, segmentCandidates, toSegmentResult, AbortedError } from './core';
 import type { MlRunner } from './core';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
@@ -22,13 +22,27 @@ const post = (msg: WorkerResponse, transfer: Transferable[] = []) => scope.postM
 scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
   const msg = ev.data;
   if (msg.type === 'cancel') { cancelled.add(msg.id); return; }
-  if (msg.type !== 'run') return;
   const { id } = msg;
+  if (msg.type === 'segment') {
+    try {
+      const ml = msg.quality === 'heuristic' ? null : await getMl();
+      const img = { width: msg.width, height: msg.height, pixels: msg.pixels };
+      const seg = await segmentCandidates(img, { quality: msg.quality, ml: msg.ml }, (progress) => post({ type: 'progress', id, progress }), () => cancelled.has(id), ml);
+      const result = toSegmentResult(seg, msg.width, msg.height, msg.raw);
+      const transfer: Transferable[] = result.candidates.map((c) => c.mask.buffer as ArrayBuffer);
+      for (const r of result.raws ?? []) transfer.push(r.mask.buffer as ArrayBuffer);
+      post({ type: 'segmented', id, result }, transfer);
+    } catch (e) {
+      post({ type: 'error', id, message: e instanceof Error ? e.message : String(e), aborted: e instanceof AbortedError });
+    } finally {
+      cancelled.delete(id);
+    }
+    return;
+  }
   try {
     const ml = msg.quality === 'heuristic' ? null : await getMl();
     const result = await runPipeline(msg, (progress) => post({ type: 'progress', id, progress }), () => cancelled.has(id), ml);
     const transfer: Transferable[] = [result.model.data.buffer as ArrayBuffer, result.mask.buffer as ArrayBuffer];
-    if (result.depth) transfer.push(result.depth.buffer as ArrayBuffer);
     post({ type: 'result', id, result }, transfer);
   } catch (e) {
     post({ type: 'error', id, message: e instanceof Error ? e.message : String(e), aborted: e instanceof AbortedError });

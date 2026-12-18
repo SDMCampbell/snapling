@@ -1,6 +1,6 @@
 /**
  * The beat-up HUD: Pulp-o-meter, combo counter, comic hit popups, screen-edge flash, the K.O. banner
- * and the per-device controls help. Pure DOM over the 3D stage; nothing here swallows pointer
+ * and the per-device controls help. Pure DOM over the 2D room; nothing here swallows pointer
  * events except real buttons, so the hand keeps working everywhere else.
  */
 import type { HitResult } from '../core/contracts';
@@ -36,13 +36,11 @@ export function controlsLines(mouse = isMouseDevice()): { icon: IconName; text: 
       { icon: 'fist', text: 'Click to punch' },
       { icon: 'toss', text: 'Drag it to grab & throw' },
       { icon: 'swipe', text: 'Hold & swipe to slap' },
-      { icon: 'orbit', text: 'Right-drag to look around' },
     ]
     : [
       { icon: 'fist', text: 'Tap to punch' },
       { icon: 'toss', text: 'Hold to grab & throw' },
       { icon: 'swipe', text: 'Swipe to slap' },
-      { icon: 'orbit', text: 'Two fingers to look around' },
     ];
 }
 
@@ -159,13 +157,15 @@ export function createBeatHud(app: App): BeatHud {
     const s = Math.max(0, Math.min(1, r.strength || 0));
     const pool = s > 0.55 ? WORDS[r.kind].hard : WORDS[r.kind].soft;
     const word = pool[(Math.random() * pool.length) | 0];
-    let x = window.innerWidth / 2, y = window.innerHeight * 0.45;
+    let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos(r.point, pos)) { x = pos.x; y = pos.y; }
     x += (Math.random() - 0.5) * 50;
     y += (Math.random() - 0.5) * 30 - 30;
     const size = 26 + s * 46;
-    x = Math.max(size * 1.4, Math.min(window.innerWidth - size * 1.4, x));
-    y = Math.max(size * 2.2, Math.min(window.innerHeight - size * 2, y));
+    // Keep the starburst inside the room so it never sits on top of the HUD.
+    const sb = app.stageBox;
+    x = Math.max(sb.left + size * 1.5, Math.min(sb.right - size * 1.5, x));
+    y = Math.max(sb.top + size * 1.1, Math.min(sb.bottom - size * 1.1, y));
     const tilt = (Math.random() - 0.5) * 36;
     const el = h('div', {
       class: `popup popup--${r.kind}${s > 0.75 ? ' popup--huge' : ''}`,

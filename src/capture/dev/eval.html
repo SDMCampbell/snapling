@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Snapling cutout evaluation</title>
+  <style>
+    body { margin: 0; padding: 10px; font: 12px system-ui, sans-serif; background: #f3f1ee; color: #222; }
+    #row { display: flex; gap: 8px; align-items: flex-start; }
+    .card { background: #fff; border-radius: 8px; padding: 6px; box-shadow: 0 1px 3px #0002; }
+    .card img, .card canvas { display: block; max-width: 300px; max-height: 300px; }
+    .card b { display: block; margin-bottom: 4px; font-size: 12px; }
+    .good { color: #187a2f; } .bad { color: #b3261e; }
+    #title { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div id="title">pick a fixture</div>
+  <div id="row"></div>
+  <script type="module" src="./eval.ts"></script>
+</body>
+</html>

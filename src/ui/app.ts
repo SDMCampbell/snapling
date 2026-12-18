@@ -1,5 +1,6 @@
 /** Shared app context passed to every screen. */
 import type { Creatures } from './creatures';
+import type { StageLayout } from './stagebox';
 import type { World } from './world';
 
 export type ScreenName = 'home' | 'capture' | 'making' | 'play';
@@ -10,6 +11,10 @@ export interface Screen {
   leave(): void;
   /** Hardware/browser back while this screen is active. Return true if handled. */
   back?(): boolean;
+  /** Part of the viewport the room may use while this screen is active (default: full bleed). */
+  stage?(): StageLayout | null;
+  /** Elements whose size changes should re-run stage(). */
+  readonly stageWatch?: readonly Element[];
 }
 
 export interface App {
@@ -27,4 +32,8 @@ export interface App {
   renameCreature(id: string): Promise<void>;
   deleteCreature(id: string): Promise<boolean>;
   showEngineError(): void;
+  /** Re-fit the room area to the active screen's HUD (call after the HUD changes size). */
+  layoutStage(): void;
+  /** The room's current box in viewport px. */
+  readonly stageBox: { top: number; right: number; bottom: number; left: number };
 }

@@ -129,7 +129,8 @@ export class OrbitStars {
     for (let i = 0; i < n; i++) {
       const a = this.t * 2.6 + (i / n) * Math.PI * 2;
       const s = this.sprites[i];
-      s.position.set(head.x + Math.cos(a) * this.radius, head.y + Math.sin(a * 2 + i) * this.radius * 0.12, head.z + Math.sin(a) * this.radius);
+      // 2D: a flattened ellipse above the head (front half drawn over the body, back half behind)
+      s.position.set(head.x + Math.cos(a) * this.radius, head.y + Math.sin(a) * this.radius * 0.28, Math.sin(a) < 0 ? 0.05 : -0.01);
       s.scale.setScalar(this.size * (0.8 + 0.25 * Math.sin(this.t * 7 + i)) * this.fade);
     }
   }

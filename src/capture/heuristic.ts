@@ -36,7 +36,7 @@ export function toLab(rgba: ArrayLike<number>, w: number, h: number, ch = 4): La
   return out;
 }
 
-interface Cluster { c: [number, number, number]; weight: number; spread: number }
+export interface Cluster { c: [number, number, number]; weight: number; spread: number }
 
 /** Small deterministic k-means (k-means++-ish farthest-point init) over Lab samples. */
 export function kmeans(samples: Float32Array, k: number, iters = 8): Cluster[] {
@@ -85,7 +85,8 @@ export function kmeans(samples: Float32Array, k: number, iters = 8): Cluster[] {
   return out.filter((c) => c.weight > 0);
 }
 
-function nearest(lab: Lab, i: number, cl: Cluster[], spreadK = 0.5): number {
+/** Normalised Lab distance from pixel i to the nearest cluster (spread-aware). */
+export function nearest(lab: Lab, i: number, cl: Cluster[], spreadK = 0.5): number {
   let bd = Infinity;
   for (const c of cl) {
     const d = Math.sqrt((lab[i * 3] - c.c[0]) ** 2 * 0.6 + (lab[i * 3 + 1] - c.c[1]) ** 2 + (lab[i * 3 + 2] - c.c[2]) ** 2);

@@ -1,6 +1,7 @@
 /**
- * Voxel portrait: a 3/4 (cabinet projection) 2D render of a VoxelModel with a chunky ink outline
- * and googly eyes. Used for gallery cards and as the stand-in creature when 3D is unavailable.
+ * Creature portrait: the flat pixel picture (2D models, size.z === 1) or a 3/4 cabinet projection
+ * (legacy 3D models), with a chunky ink outline and googly eyes. Used for gallery cards, the reveal,
+ * and as the stand-in creature when the live room is unavailable.
  * Pure canvas 2D, no three.js, ~5-20 ms for a 32^3 model.
  */
 import type { VoxelModel } from '../core/contracts';
@@ -21,7 +22,8 @@ function shade(hex: number, k: number): string {
 export function renderPortrait(model: VoxelModel, size = 192, opts: { eyes?: boolean; shadow?: boolean } = {}): HTMLCanvasElement {
   const { x: sx, y: sy, z: sz } = model.size;
   const { data, palette } = model;
-  const kx = 0.42, ky = 0.34; // receding-axis offset per voxel of depth (up-right)
+  const flat = sz <= 1;
+  const kx = flat ? 0 : 0.42, ky = flat ? 0 : 0.34; // receding-axis offset per voxel of depth (up-right)
   const at = (x: number, y: number, z: number) =>
     x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz ? 0 : data[x + y * sx + z * sx * sy];
 
@@ -40,12 +42,12 @@ export function renderPortrait(model: VoxelModel, size = 192, opts: { eyes?: boo
       const v = at(x, y, z);
       if (!v) continue;
       const c = palette[v - 1] ?? 0xcccccc;
-      if (!at(x, y + 1, z)) {
+      if (!flat && !at(x, y + 1, z)) {
         const pts: number[] = [];
         P(x, y + 1, d, pts); P(x + 1, y + 1, d, pts); P(x + 1, y + 1, d + 1, pts); P(x, y + 1, d + 1, pts);
         faces.push({ pts, color: shade(c, 1.2) });
       }
-      if (!at(x + 1, y, z)) {
+      if (!flat && !at(x + 1, y, z)) {
         const pts: number[] = [];
         P(x + 1, y, d, pts); P(x + 1, y + 1, d, pts); P(x + 1, y + 1, d + 1, pts); P(x + 1, y, d + 1, pts);
         faces.push({ pts, color: shade(c, 0.74) });
@@ -64,9 +66,12 @@ export function renderPortrait(model: VoxelModel, size = 192, opts: { eyes?: boo
 
   const pad = size * 0.1;
   const w = maxX - minX, hgt = maxY - minY;
-  const s = Math.min((size - pad * 2) / w, (size - pad * 2.3) / hgt);
-  const ox = (size - w * s) / 2 - minX * s;
-  const oy = (size - pad * 0.3 - hgt * s) / 2 - minY * s; // sit slightly low, room for the shadow
+  let s = Math.min((size - pad * 2) / w, (size - pad * 2.3) / hgt);
+  // Flat pixel art: whole-pixel cells on whole-pixel positions, so it stays crisp with no seams.
+  if (flat && s >= 2) s = Math.floor(s);
+  let ox = (size - w * s) / 2 - minX * s;
+  let oy = (size - pad * 0.3 - hgt * s) / 2 - minY * s; // sit slightly low, room for the shadow
+  if (flat) { ox = Math.round(ox); oy = Math.round(oy); }
   const T = (px: number) => px * s;
 
   // Layer 1: the creature itself.
@@ -82,9 +87,11 @@ export function renderPortrait(model: VoxelModel, size = 192, opts: { eyes?: boo
     for (let i = 2; i < p.length; i += 2) b.lineTo(ox + T(p[i]), oy + T(p[i + 1]));
     b.closePath();
     b.fillStyle = f.color;
-    b.strokeStyle = f.color; // hides hairline seams between faces
     b.fill();
-    b.stroke();
+    if (!flat) {
+      b.strokeStyle = f.color; // hides hairline seams between faces
+      b.stroke();
+    }
   }
 
   if (opts.eyes !== false) drawEyes(b, model, (X, Y, D) => [ox + T(X + D * kx), oy + T(-(Y + D * ky))], s);

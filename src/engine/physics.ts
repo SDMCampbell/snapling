@@ -31,6 +31,11 @@ export interface EnginePhysics extends PhysicsWorld {
   advance(dt: number): number;
   /** Milliseconds spent in the last advance() call (for the debug overlay). */
   readonly lastStepMs: number;
+  /**
+   * Move every dynamic body (rigid or soft) that sticks out of the given box back inside,
+   * zeroing its velocity. Used when the 2D room shrinks (resize / rotation).
+   */
+  keepInside(minX: number, maxX: number, minY: number, maxY: number): number;
   dispose(): void;
 }
 
@@ -177,7 +182,39 @@ export async function createPhysics(): Promise<EnginePhysics> {
     };
   };
 
+  const idVec = new Jolt.BodyIDVector();
+  const posTmp = new Jolt.RVec3(0, 0, 0);
+  const zeroV = new Jolt.Vec3(0, 0, 0);
+  const keepInside = (minX: number, maxX: number, minY: number, maxY: number): number => {
+    let moved = 0;
+    idVec.clear();
+    system.GetBodies(idVec);
+    for (let i = 0, n = idVec.size(); i < n; i++) {
+      const id = idVec.at(i);
+      if (bodyInterface.GetMotionType(id) !== Jolt.EMotionType_Dynamic) continue;
+      const p = bodyInterface.GetPosition(id);
+      const px = p.GetX(), py = p.GetY(), pz = p.GetZ();
+      const lb = bodyInterface.GetShape(id).GetLocalBounds();
+      const lo = lb.mMin, hi = lb.mMax;
+      // keep the shape's local box inside, but never demand more than the room can give
+      const loX = Math.min(minX - lo.GetX(), (minX + maxX) / 2), hiX = Math.max(maxX - hi.GetX(), (minX + maxX) / 2);
+      const loY = Math.min(minY - lo.GetY(), (minY + maxY) / 2), hiY = Math.max(maxY - hi.GetY(), (minY + maxY) / 2);
+      const nx = Math.min(hiX, Math.max(loX, px));
+      const ny = Math.min(hiY, Math.max(loY, py));
+      if (Math.abs(nx - px) < 1e-4 && Math.abs(ny - py) < 1e-4) continue;
+      posTmp.Set(nx, ny, pz);
+      bodyInterface.SetPosition(id, posTmp, Jolt.EActivation_Activate);
+      bodyInterface.SetLinearVelocity(id, zeroV);
+      moved++;
+    }
+    idVec.clear();
+    return moved;
+  };
+
   const dispose = () => {
+    Jolt.destroy(idVec);
+    Jolt.destroy(posTmp);
+    Jolt.destroy(zeroV);
     pre.length = 0;
     post.length = 0;
     for (const id of bodyIdCache.values()) Jolt.destroy(id);
@@ -204,6 +241,7 @@ export async function createPhysics(): Promise<EnginePhysics> {
     onPostStep: (cb) => subscribe(post, cb),
     raycast,
     advance,
+    keepInside,
     get lastStepMs() { return lastStepMs; },
     dispose,
   };

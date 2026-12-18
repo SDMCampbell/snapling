@@ -1,31 +1,32 @@
 /**
- * createAvatar(game, model): VoxelModel -> living, physically simulated creature.
+ * createAvatar(game, model): 2D pixel picture -> living, physically simulated squishy creature.
  *
- *   lattice.ts  coarse control lattice over the voxels (cells, edges, tets, faces)
- *   softbody.ts Jolt soft body for the lattice + allocation-free heap access
- *   motor.ts    per-physics-step driver: animated shape matching, hops, waddle, grab, poke, safety
- *   skin.ts     crisp greedy voxel mesh deformed on the GPU by trilinear lattice skinning
- *   eyes.ts     googly eyes riding the deforming surface
+ *   lattice.ts  coarse 2D control lattice over the pixels (quad cells, structural/shear/bend edges)
+ *   softbody.ts Jolt soft-body sheet on z = 0 + allocation-free heap access
+ *   motor.ts    per-physics-step driver: animated shape matching, area preservation, hops, waddle,
+ *               grab, poke, hits, smash detection, upright recovery (rotation about Z), safety
+ *   skin.ts     crisp per-pixel quads + dark outline, bent on the GPU by bilinear lattice skinning
+ *   eyes.ts     2D googly eyes riding the deforming lattice
  *   brain.ts    mood state machine (idle/curious/happy/dizzy/scared/sleepy/hurt/angry/ko)
- *   damage.ts   beat-up bookkeeping: working voxel copy, knock-offs, bruises, dents
- *   debris.ts   knocked-off voxels as small rigid Jolt cubes
+ *   damage.ts   beat-up bookkeeping: working pixel copy, knock-offs, bruises, dents
+ *   debris.ts   knocked-off pixels as small rigid Plane2D Jolt squares
+ *   room.ts     live room bounds (follow the screen aspect)
  *   tuning.ts   every feel constant
  */
 import * as THREE from 'three';
 import type { Avatar, BurstKind, CreateAvatar, Game, GrabCandidate, HitInfo, HitKind, HitResult, Mood, VoxelModel } from '../core/contracts';
-import { buildVoxelGeometry, voxelToLocal } from '../voxel/mesh';
 import { Brain } from './brain';
-import { dentLattice, hitDamage, knockCount, VoxelWear } from './damage';
+import { dentLattice, hitDamage, knockCount, PixelWear } from './damage';
 import { DebrisPool } from './debris';
 import { computeEyeAnchors, GooglyEyes, type EyeFrame } from './eyes';
-import { centerOfMass, rotate } from './frame';
+import { centerOfMass } from './frame';
 import { OrbitStars, SleepZs } from './fx';
-import { buildLattice, cornerOffsets, locate, solidBounds, trilinear, type CellCoord, type Lattice } from './lattice';
+import { bilinear, buildLattice, locate, newCell, pixelBounds, toPixels, type CellCoord, type Lattice } from './lattice';
 import { Motor } from './motor';
-import { LatticeSkin, prepareSkinnedGeometry } from './skin';
+import { getRoomBounds, onRoomBoundsChange } from './room';
+import { buildPixelGeometry, LatticeSkin } from './skin';
 import { createSoftBody, type SoftBody } from './softbody';
-import { bodyTuning, DAMAGE, HIT, MOTION, SIM } from './tuning';
-import { ROOM_HALF } from '../engine/constants';
+import { bodyTuning, DAMAGE, HIT, LOOK, MOTION, SIM } from './tuning';
 
 /** Extra handles for dev tools / tests (not part of the contract). */
 export interface AvatarDebug {
@@ -35,121 +36,121 @@ export interface AvatarDebug {
   brain: Brain;
   /** World-space lattice vertex positions (stride 3), refreshed every frame. */
   positions(): Float32Array;
-  /** Body up vector (world). */
-  up(): THREE.Vector3;
   meshVertexCount: number;
-  wear: VoxelWear;
+  wear: PixelWear;
   debris: DebrisPool;
-  /** Per lattice vertex visual dent offsets (body-local meters). */
+  /** Per lattice vertex visual dent offsets (body-local meters, stride 2). */
   dent: Float32Array;
-  stats: { hits: number; smashes: number; remeshes: number; remeshMs: number; lastRemeshMs: number };
+  /** World point -> pixel coordinates on the deformed body (or null if not over it). */
+  worldToPixel(x: number, y: number): { x: number; y: number } | null;
+  stats: { hits: number; smashes: number; remeshes: number; remeshMs: number; lastRemeshMs: number; boundsClamps: number };
 }
 
 export type DebuggableAvatar = Avatar & { readonly debug: AvatarDebug };
 
-const newCell = (): CellCoord => ({ i: 0, j: 0, k: 0, base: 0, u: 0, v: 0, w: 0 });
+/** Finger tolerance around the silhouette for picking (m). */
+const PICK_MARGIN = 0.03;
 
 export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): DebuggableAvatar => {
-  const lat = buildLattice(model, { maxVertices: SIM.maxVertices });
+  const pixels = toPixels(model); // a copy: the model passed in is never mutated
+  const pb = pixelBounds(pixels);
+  if (!pb) throw new Error('createAvatar: the model has no pixels');
+  const lat = buildLattice(pixels, { maxVertices: SIM.maxVertices });
   const tuning = bodyTuning(model.meta.archetype);
   const n = lat.vertexGrid.length;
+  const s = model.voxelSize;
+  const W = pixels.w;
+  const nx = lat.dims[0];
+  const cellM = lat.cell * s;
 
   // --- rest shape (meters, relative to the mass-weighted rest COM) ---
   const restLocal = new Float32Array(n * 3);
-  const v3 = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
-    voxelToLocal(model, lat.vertexVoxel[i * 3], lat.vertexVoxel[i * 3 + 1], lat.vertexVoxel[i * 3 + 2], v3);
-    restLocal[i * 3] = v3.x; restLocal[i * 3 + 1] = v3.y; restLocal[i * 3 + 2] = v3.z;
+    restLocal[i * 3] = (lat.vertexPix[i * 2] - W / 2) * s;
+    restLocal[i * 3 + 1] = lat.vertexPix[i * 2 + 1] * s;
   }
   const restCom = centerOfMass(restLocal, lat.vertexMass, n, new Float64Array(3));
   const rest = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) rest[i * 3 + a] = restLocal[i * 3 + a] - restCom[a];
   let restBottom = Infinity;
-  for (let i = 0; i < n; i++) restBottom = Math.min(restBottom, rest[i * 3 + 1]);
+  for (let i = 0; i < n; i++) {
+    rest[i * 3] = restLocal[i * 3] - restCom[0];
+    rest[i * 3 + 1] = restLocal[i * 3 + 1] - restCom[1];
+    restBottom = Math.min(restBottom, rest[i * 3 + 1]);
+  }
 
   // --- physics ---
-  const sb = createSoftBody(game.physics, lat, rest, tuning, { x: 0, y: -restBottom + 0.01, z: 0 });
-  const motor = new Motor(game.physics, sb, rest, tuning);
+  const bounds = getRoomBounds;
+  const B0 = bounds();
+  const sb = createSoftBody(game.physics, lat, rest, tuning, { x: (B0.left + B0.right) / 2, y: B0.floor - restBottom + 0.01 }, () => bounds().floor);
+  const motor = new Motor(game.physics, sb, rest, tuning, lat.quads, bounds, cellM);
 
-  // --- render: skinned crisp voxel mesh ---
+  // --- render: skinned crisp pixel mesh ---
   const object3d = new THREE.Group();
   object3d.name = `avatar:${model.meta.name}`;
-  const anchors = computeEyeAnchors(model);
-  // Working copy of the voxels (the model passed in is never mutated: the gallery stores it).
-  const wear = new VoxelWear(model, lat, [anchors.left, anchors.right].map((p) => ({
-    x: p.x, y: p.y, z: p.z, r: anchors.radiusVox + DAMAGE.eyeGuard,
-  })));
-  const buildGeo = () => {
-    const raw = buildVoxelGeometry(wear.model, { ao: true, maxMerge: lat.cell });
-    const g = prepareSkinnedGeometry(raw, lat);
-    raw.dispose();
-    return g;
-  };
-  const geo0 = buildGeo();
-  const skin = new LatticeSkin(lat, wear.tex, [model.size.x, model.size.y, model.size.z]);
-  const material = skin.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0 }));
-  const depthMaterial = skin.patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
-  const mesh = new THREE.Mesh(geo0, material);
-  mesh.customDepthMaterial = depthMaterial;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  const anchors = computeEyeAnchors(model, pixels);
+  const wear = new PixelWear(pixels, lat, [anchors.left, anchors.right].map((p) => ({ x: p.x, y: p.y, r: anchors.radiusPx + DAMAGE.eyeGuard })));
+  const buildGeo = () => buildPixelGeometry(wear.pixels, model.palette, lat, s);
+  const skin = new LatticeSkin(lat, wear.tex, pixels.w, pixels.h, [pb[1], pb[3] - pb[1] + 1]);
+  const material = skin.patch(new THREE.MeshBasicMaterial({ vertexColors: true }));
+  const mesh = new THREE.Mesh(buildGeo(), material);
   mesh.frustumCulled = false; // positions come from the lattice texture
   mesh.matrixAutoUpdate = false;
   object3d.add(mesh);
 
-  const nGrid = lat.dims[0] * lat.dims[1] * lat.dims[2];
+  // floor shadow (a soft dark ellipse on the floor line; shrinks as the creature rises)
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: LOOK.shadow, depthWrite: false });
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32), shadowMat);
+  shadow.renderOrder = -1;
+  object3d.add(shadow);
+
+  const nGrid = lat.dims[0] * lat.dims[1];
   const gridPos = new Float32Array(nGrid * 3);
-  const offs = cornerOffsets(lat);
   /** Visual-only offsets on top of the simulation: permanent dents (body-local) and angry puff. */
-  const dent = new Float32Array(n * 3);
-  const dw = [0, 0, 0];
+  const dent = new Float32Array(n * 2);
+  const com64 = new Float64Array(3);
   let puff = 0;
   const refreshGrid = () => {
     const p = sb.pos;
-    const cx = com64[0], cy = com64[1], cz = com64[2];
+    const cx = com64[0], cy = com64[1];
+    const cs = Math.cos(motor.angle), sn = Math.sin(motor.angle);
     for (let i = 0; i < n; i++) {
       const g = lat.vertexGrid[i] * 3, ix = i * 3;
-      rotate(motor.q, dent[ix], dent[ix + 1], dent[ix + 2], dw);
-      gridPos[g] = p[ix] + dw[0] + (p[ix] - cx) * puff;
-      gridPos[g + 1] = p[ix + 1] + dw[1] + (p[ix + 1] - cy) * puff;
-      gridPos[g + 2] = p[ix + 2] + dw[2] + (p[ix + 2] - cz) * puff;
+      const dx = dent[i * 2], dy = dent[i * 2 + 1];
+      gridPos[g] = p[ix] + cs * dx - sn * dy + (p[ix] - cx) * puff;
+      gridPos[g + 1] = p[ix + 1] + sn * dx + cs * dy + (p[ix + 1] - cy) * puff;
+      gridPos[g + 2] = 0;
     }
   };
 
   // --- eyes & fx ---
-  const eyeR = anchors.radiusVox * model.voxelSize;
-  const eyes = new GooglyEyes(eyeR);
+  const eyes = new GooglyEyes(anchors.radiusPx * s);
   object3d.add(eyes.group);
-  const eyeCells: CellCoord[] = [anchors.left, anchors.right].map((p) => locate(lat, p.x, p.y, p.z, newCell()));
-  const b = solidBounds(model)!;
-  const headCell = locate(lat, (b[0] + b[3] + 1) / 2, b[4] + 1, (b[2] + b[5] + 1) / 2, newCell());
-  const height = (b[4] - b[1] + 1) * model.voxelSize;
+  const eyeCells: CellCoord[] = [anchors.left, anchors.right].map((p) => locate(lat, p.x, p.y, newCell()));
+  const headCell = locate(lat, (pb[0] + pb[2] + 1) / 2, pb[3] + 1, newCell());
+  const height = (pb[3] - pb[1] + 1) * s;
+  const width = (pb[2] - pb[0] + 1) * s;
   const zzz = new SleepZs(Math.max(0.08, height * 0.22));
   object3d.add(zzz.group);
-  const width = Math.max(b[3] - b[0] + 1, b[5] - b[2] + 1) * model.voxelSize;
   const koStars = new OrbitStars(Math.max(0.12, width * 0.42), Math.max(0.06, height * 0.14));
   object3d.add(koStars.group);
-  const debris = new DebrisPool(game, model.voxelSize);
-  object3d.add(debris.mesh);
+  const debris = new DebrisPool(game, s);
+  object3d.add(debris.group);
 
   const frames: [EyeFrame, EyeFrame] = [
-    { pos: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1) },
-    { pos: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1) },
+    { pos: new THREE.Vector3(), angle: 0, sx: 1, sy: 1 },
+    { pos: new THREE.Vector3(), angle: 0, sx: 1, sy: 1 },
   ];
-  const tp = new Float32Array(3), jac = new Float32Array(9);
+  const tp = new Float32Array(3), jac = new Float32Array(4);
   const headPos = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  const upArr = [0, 1, 0];
   const position = new THREE.Vector3();
-  const com64 = new Float64Array(3);
 
   const computeHead = (): THREE.Vector3 => {
-    trilinear(gridPos, headCell.base, offs, headCell.u, headCell.v, headCell.w, tp);
-    return headPos.set(tp[0], tp[1], tp[2]).addScaledVector(up, height * 0.18);
+    bilinear(gridPos, headCell.base, nx, headCell.u, headCell.v, tp);
+    const a = motor.angle;
+    return headPos.set(tp[0] - Math.sin(a) * height * 0.18, tp[1] + Math.cos(a) * height * 0.18, 0);
   };
 
-  const brain = new Brain(game, motor, () => computeHead().clone());
-
+  const brain = new Brain(game, motor, () => computeHead().clone(), bounds);
   motor.events.onLand = (speed, at, own) => brain.noteLand(speed, at.clone(), own);
   motor.events.onReset = () => console.warn('[avatar] soft body reset (escaped or invalid state)');
 
@@ -158,36 +159,83 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     centerOfMass(sb.pos, sb.mass, n, com64);
     refreshGrid();
     skin.update(gridPos);
-    position.set(com64[0], com64[1], com64[2]);
-    rotate(motor.q, 0, 1, 0, upArr);
-    up.set(upArr[0], upArr[1], upArr[2]);
+    position.set(com64[0], com64[1], 0);
   };
   syncVisual();
 
-  // --- picking: ray vs the deformed lattice cells' bounding boxes ---
-  const box = new THREE.Box3();
-  const hit = new THREE.Vector3();
-  const pickRay = (ray: THREE.Ray): { distance: number; point: THREE.Vector3 } | null => {
+  // --- world point <-> pixel coordinates on the deformed lattice (inverse bilinear) ---
+  const pixOut = { x: 0, y: 0, outside: 0 };
+  /** Pixel coordinates of world (x, y): the best occupied cell; outside = distance (cells) outside it. */
+  const invert = (x: number, y: number, marginM: number): typeof pixOut | null => {
     let best = Infinity;
-    const [cx, cy] = lat.cellDims;
-    const [nx, ny] = lat.dims;
+    const [cdx] = lat.cellDims;
     for (let o = 0; o < lat.occupiedCells.length; o++) {
       const c = lat.occupiedCells[o];
-      const i = c % cx, j = Math.floor(c / cx) % cy, k = Math.floor(c / (cx * cy));
-      const base = i + j * nx + k * nx * ny;
-      box.makeEmpty();
-      for (let q = 0; q < 8; q++) {
-        const g = (base + offs[q]) * 3;
-        box.expandByPoint(v3.set(gridPos[g], gridPos[g + 1], gridPos[g + 2]));
+      const i = c % cdx, j = Math.floor(c / cdx);
+      const base = i + j * nx;
+      const a = base * 3, b = (base + 1) * 3, cc = (base + nx) * 3, d = (base + nx + 1) * 3;
+      const x0 = Math.min(gridPos[a], gridPos[b], gridPos[cc], gridPos[d]) - marginM;
+      const x1 = Math.max(gridPos[a], gridPos[b], gridPos[cc], gridPos[d]) + marginM;
+      const y0 = Math.min(gridPos[a + 1], gridPos[b + 1], gridPos[cc + 1], gridPos[d + 1]) - marginM;
+      const y1 = Math.max(gridPos[a + 1], gridPos[b + 1], gridPos[cc + 1], gridPos[d + 1]) + marginM;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      let u = 0.5, v = 0.5;
+      for (let it = 0; it < 8; it++) {
+        bilinear(gridPos, base, nx, u, v, tp, jac);
+        const rx = tp[0] - x, ry = tp[1] - y;
+        const det = jac[0] * jac[3] - jac[2] * jac[1];
+        if (Math.abs(det) < 1e-12) break;
+        u -= (jac[3] * rx - jac[2] * ry) / det;
+        v -= (-jac[1] * rx + jac[0] * ry) / det;
+        if (!Number.isFinite(u + v)) { u = v = 0.5; break; }
       }
-      box.expandByScalar(0.015);
-      if (ray.intersectBox(box, hit)) {
-        const d = hit.distanceTo(ray.origin);
-        if (d < best) best = d;
+      const out = Math.max(0, -u, u - 1, -v, v - 1);
+      if (out < best) {
+        best = out;
+        pixOut.x = lat.origin[0] + (i + u) * lat.cell;
+        pixOut.y = lat.origin[1] + (j + v) * lat.cell;
+        pixOut.outside = out;
+        if (out === 0) break;
       }
     }
-    if (!Number.isFinite(best)) return null;
-    return { distance: best, point: ray.at(best, new THREE.Vector3()) };
+    return Number.isFinite(best) && best * cellM <= marginM + 1e-6 ? pixOut : null;
+  };
+  /** Is there a (current) pixel within r pixels of pixel point (px, py)? */
+  const solidNear = (px: number, py: number, r: number): boolean => {
+    const R = Math.ceil(r);
+    const fx = Math.floor(px), fy = Math.floor(py);
+    for (let y = fy - R; y <= fy + R; y++) for (let x = fx - R; x <= fx + R; x++) {
+      if (!wear.solid(x, y)) continue;
+      const dx = Math.max(x - px, 0, px - (x + 1)), dy = Math.max(y - py, 0, py - (y + 1));
+      if (dx * dx + dy * dy <= r * r) return true;
+    }
+    return false;
+  };
+  /** World point -> pixel coordinates (always succeeds: falls back to the nearest lattice vertex). */
+  const worldToPixelAny = (p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 => {
+    const hit = invert(p.x, p.y, cellM);
+    if (hit) return out.set(hit.x, hit.y, 0);
+    const P = sb.pos;
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = (P[i * 3] - p.x) ** 2 + (P[i * 3 + 1] - p.y) ** 2;
+      if (d < bd) { bd = d; bi = i; }
+    }
+    const cs = Math.cos(-motor.angle), sn = Math.sin(-motor.angle);
+    const dx = p.x - P[bi * 3], dy = p.y - P[bi * 3 + 1];
+    return out.set(lat.vertexPix[bi * 2] + (cs * dx - sn * dy) / s, lat.vertexPix[bi * 2 + 1] + (sn * dx + cs * dy) / s, 0);
+  };
+
+  /** Ray (from the ortho camera) -> point on z = 0 over the creature, or null. */
+  const pickRay = (ray: THREE.Ray): { distance: number; point: THREE.Vector3 } | null => {
+    const dz = ray.direction.z;
+    const t = Math.abs(dz) > 1e-6 ? -ray.origin.z / dz : 0;
+    if (t < 0) return null;
+    const point = ray.at(t, new THREE.Vector3());
+    point.z = 0;
+    const h = invert(point.x, point.y, PICK_MARGIN);
+    if (!h || !solidNear(h.x, h.y, 0.5 + PICK_MARGIN / s)) return null;
+    return { distance: t, point };
   };
 
   // ------------------------------------------------------------------ hits & damage
@@ -196,41 +244,26 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   let meshDirty = false;
   let lastHitAt = -1e9;
   const hitListeners = new Set<(r: HitResult) => void>();
-  const stats = { hits: 0, smashes: 0, remeshes: 0, remeshMs: 0, lastRemeshMs: 0 };
-  // Optional engine juice (guarded: older engines may lack these).
+  const stats = { hits: 0, smashes: 0, remeshes: 0, remeshMs: 0, lastRemeshMs: 0, boundsClamps: 0 };
+  // Engine juice (guarded: a missing or throwing engine hook never breaks the creature).
   const juice = game as Partial<Pick<Game, 'shake' | 'hitStop'>>;
-  const fx = (kind: BurstKind, at: THREE.Vector3) => { try { game.burst(kind, at); } catch { /* old engine */ } };
-  const shake = (k: number) => { try { juice.shake?.(k); } catch { /* old engine */ } };
-  const hitStop = (ms: number) => { try { juice.hitStop?.(ms); } catch { /* old engine */ } };
+  const fx = (kind: BurstKind, at: THREE.Vector3) => { try { game.burst(kind, at); } catch { /* engine */ } };
+  const shake = (k: number) => { try { juice.shake?.(k); } catch { /* engine */ } };
+  const hitStop = (ms: number) => { try { juice.hitStop?.(ms); } catch { /* engine */ } };
 
-  const qInv = new Float64Array(4);
-  const tA = [0, 0, 0];
   const hv = new THREE.Vector3();
   const vC = newCell();
   const dPos = new THREE.Vector3(), dVel = new THREE.Vector3();
-  /** World point -> voxel coordinates (via the nearest lattice vertex and the body rotation). */
-  const worldToVoxel = (p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 => {
-    const P = sb.pos;
-    let bi = 0, bd = Infinity;
-    for (let i = 0; i < n; i++) {
-      const d = (P[i * 3] - p.x) ** 2 + (P[i * 3 + 1] - p.y) ** 2 + (P[i * 3 + 2] - p.z) ** 2;
-      if (d < bd) { bd = d; bi = i; }
-    }
-    const q = motor.q;
-    qInv[0] = -q[0]; qInv[1] = -q[1]; qInv[2] = -q[2]; qInv[3] = q[3];
-    rotate(qInv, p.x - P[bi * 3], p.y - P[bi * 3 + 1], p.z - P[bi * 3 + 2], tA);
-    const inv = 1 / model.voxelSize;
-    return out.set(lat.vertexVoxel[bi * 3] + tA[0] * inv, lat.vertexVoxel[bi * 3 + 1] + tA[1] * inv, lat.vertexVoxel[bi * 3 + 2] + tA[2] * inv);
-  };
 
   const applyHit = (kind: HitKind, pointIn: THREE.Vector3, dirIn: THREE.Vector3, speed: number, strengthIn: number, impulse: boolean): HitResult | null => {
     if (disposed) return null;
-    if (!Number.isFinite(pointIn.x + pointIn.y + pointIn.z + dirIn.x + dirIn.y + dirIn.z + strengthIn)) return null;
-    const point = pointIn.clone();
-    const direction = dirIn.clone();
-    if (direction.lengthSq() < 1e-8) direction.set(point.x - position.x, 0, point.z - position.z).negate();
-    if (direction.lengthSq() < 1e-8) direction.set(0, 0, -1);
+    if (!Number.isFinite(pointIn.x + pointIn.y + dirIn.x + dirIn.y + strengthIn)) return null;
+    const point = new THREE.Vector3(pointIn.x, pointIn.y, 0);
+    const direction = new THREE.Vector3(dirIn.x, dirIn.y, 0);
+    // 2D rule: no usable direction -> away from the side the hit came from; punches always juggle a bit
+    if (direction.lengthSq() < 1e-6) direction.set(Math.sign(position.x - point.x) || 1, 0, 0);
     direction.normalize();
+    if (kind !== 'smash' && direction.y < HIT.minLift) { direction.y = HIT.minLift; direction.normalize(); }
     const strength = Math.max(0, Math.min(1, strengthIn));
     lastHitAt = performance.now();
     stats.hits++;
@@ -247,40 +280,37 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     brain.damage = damage;
     eyes.damage = damage;
 
-    // --- wear: bruise, dent, knocked-off voxels (centered ~1 voxel inside the surface) ---
-    worldToVoxel(point, hv);
-    {
-      const q = motor.q;
-      qInv[0] = -q[0]; qInv[1] = -q[1]; qInv[2] = -q[2]; qInv[3] = q[3];
-      rotate(qInv, direction.x, direction.y, direction.z, tA);
-      hv.x += tA[0]; hv.y += tA[1]; hv.z += tA[2];
-    }
+    // --- wear: bruise, dent, knocked-off pixels (centered ~1 pixel inside the edge) ---
+    worldToPixelAny(point, hv);
+    const ca = Math.cos(-motor.angle), sa = Math.sin(-motor.angle);
+    const ldx = ca * direction.x - sa * direction.y, ldy = sa * direction.x + ca * direction.y; // body-local
+    hv.x += ldx; hv.y += ldy;
     const bruiseR = DAMAGE.bruiseRadiusMin + (DAMAGE.bruiseRadiusMax - DAMAGE.bruiseRadiusMin) * strength;
-    wear.addBruise(hv.x, hv.y, hv.z, bruiseR, DAMAGE.bruiseAmount * (0.35 + 0.65 * strength) * (kind === 'slap' ? 0.6 : 1), Math.random);
+    wear.addBruise(hv.x, hv.y, bruiseR, DAMAGE.bruiseAmount * (0.35 + 0.65 * strength) * (kind === 'slap' ? 0.6 : 1), Math.random);
     if (strength >= DAMAGE.dentStrength) {
-      const cellM = lat.cell * model.voxelSize;
-      dentLattice(dent, lat.vertexVoxel, n, hv.x, hv.y, hv.z, tA[0], tA[1], tA[2],
+      dentLattice(dent, lat.vertexPix, n, hv.x, hv.y, ldx, ldy,
         DAMAGE.dentDepth * cellM * strength, DAMAGE.dentRadius * lat.cell, DAMAGE.dentMax * cellM);
     }
     let voxelsLost = 0;
     const count = knockCount(strength, damage, Math.random());
     if (count > 0) {
-      const idx = wear.chooseKnockoff(hv.x, hv.y, hv.z, count, DAMAGE.knockRadius, Math.random);
-      const sx = model.size.x, sy = model.size.y;
+      const idx = wear.chooseKnockoff(hv.x, hv.y, count, DAMAGE.knockRadius, Math.random);
+      const floorY = bounds().floor;
       for (const i of idx) {
-        const x = i % sx, y = Math.floor(i / sx) % sy, z = Math.floor(i / (sx * sy));
-        locate(lat, x + 0.5, y + 0.5, z + 0.5, vC);
-        trilinear(gridPos, vC.base, offs, vC.u, vC.v, vC.w, tp);
-        dPos.set(tp[0], tp[1], tp[2]);
-        const out = dVel.copy(dPos).sub(position).setY(0);
+        const x = i % W, y = Math.floor(i / W);
+        locate(lat, x + 0.5, y + 0.5, vC);
+        bilinear(gridPos, vC.base, nx, vC.u, vC.v, tp);
+        dPos.set(tp[0], tp[1], 0);
+        const out = dVel.copy(dPos).sub(position);
         if (out.lengthSq() > 1e-8) out.normalize();
         const sp = DAMAGE.debrisSpeed * (0.5 + strength * 0.8);
-        dVel.multiplyScalar(1.4).addScaledVector(direction, sp)
-          .add(new THREE.Vector3((Math.random() - 0.5) * 2, 1.5 + Math.random() * 2.5, (Math.random() - 0.5) * 2));
-        debris.spawn(dPos, dVel, model.palette[(wear.model.data[i] || model.data[i]) - 1] ?? 0xffffff);
+        dVel.multiplyScalar(1.4).addScaledVector(direction, sp);
+        dVel.x += (Math.random() - 0.5) * 2;
+        dVel.y += 1.5 + Math.random() * 2.5;
+        debris.spawn(dPos, dVel, model.palette[pixels.data[i] - 1] ?? 0xffffff, floorY);
       }
       voxelsLost = wear.remove(idx).length;
-      if (voxelsLost > 0) meshDirty = true;
+      if (voxelsLost > 0) { meshDirty = true; fx('debris', point); }
     }
 
     const ko = !wasKO && damage >= 1;
@@ -303,7 +333,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     const at = point.clone();
     applyHit('smash', at, dir, speed, strength, false);
     fx('impact', at);
-    if (at.y < 0.08) fx('dust', at);
+    if (at.y < bounds().floor + 0.08) fx('dust', at);
     shake(0.25 + 0.6 * strength);
     if (strength > 0.5) hitStop(25 + 55 * strength);
   };
@@ -313,11 +343,28 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   const unsubTap = game.onTap((e) => {
     const h = pickRay(e.ray);
     if (!h) return;
-    pendingTap = { point: h.point, dir: e.ray.direction.clone(), at: performance.now() };
+    const dir = new THREE.Vector3(position.x - h.point.x, position.y - h.point.y, 0);
+    if (dir.lengthSq() < 1e-8) dir.set(0, -1, 0);
+    pendingTap = { point: h.point, dir: dir.normalize(), at: performance.now() };
+  });
+
+  // The room follows the screen: when it shrinks around us, step back inside.
+  const unsubBounds = onRoomBoundsChange((B) => {
+    if (disposed) return;
+    const r = motor.restRadius + 0.02;
+    const c = motor.com;
+    if (c[0] - r < B.left || c[0] + r > B.right || c[1] + motor.restTop > B.ceiling || c[1] + restBottom < B.floor - 0.02) {
+      stats.boundsClamps++;
+      motor.teleport(c[0], Math.max(c[1], B.floor - restBottom + 0.01), motor.limp ? motor.angle : 0);
+      syncVisual();
+    }
   });
 
   let disposed = false;
   let bruiseT = 0;
+  /** A UI act that needs the creature ready (standing, not mid-hop): retried for a moment. */
+  let pendingAct: { run: () => boolean; until: number } | null = null;
+  const shadowSize = Math.max(width, motor.restRadius * 2) * 0.5;
 
   const avatar: DebuggableAvatar = {
     object3d,
@@ -336,6 +383,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
           pendingTap = null;
         }
       }
+      if (pendingAct && (pendingAct.run() || performance.now() > pendingAct.until)) pendingAct = null;
       brain.update(dt);
       puff = brain.puff;
       skin.uniforms.uFlush.value = brain.flush;
@@ -354,21 +402,32 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
         stats.remeshMs += stats.lastRemeshMs;
         stats.remeshes++;
       }
-      debris.update(dt);
+      const B = bounds();
+      debris.update(dt, B.floor);
       syncVisual();
+
       eyes.mode = brain.eyeMode;
       for (let e = 0; e < 2; e++) {
         const cc = eyeCells[e];
-        trilinear(gridPos, cc.base, offs, cc.u, cc.v, cc.w, tp, jac);
-        frames[e].pos.set(tp[0], tp[1], tp[2]);
-        // surface normal = cofactor(J) * (0,0,1) = d/du x d/dv
-        const nx = jac[1] * jac[5] - jac[2] * jac[4];
-        const ny = jac[2] * jac[3] - jac[0] * jac[5];
-        const nz = jac[0] * jac[4] - jac[1] * jac[3];
-        const l = Math.hypot(nx, ny, nz);
-        if (l > 1e-12) frames[e].normal.set(nx / l, ny / l, nz / l);
+        bilinear(gridPos, cc.base, nx, cc.u, cc.v, tp, jac);
+        const f = frames[e];
+        f.pos.set(tp[0], tp[1], 0);
+        f.angle = Math.atan2(jac[1], jac[0]);
+        f.sx = THREE.MathUtils.clamp(Math.hypot(jac[0], jac[1]) / cellM, 0.75, 1.35);
+        f.sy = THREE.MathUtils.clamp(Math.hypot(jac[2], jac[3]) / cellM, 0.75, 1.35);
       }
-      eyes.update(dt, time, frames, up, brain.hasLook ? brain.look : null, motor.accel);
+      eyes.update(dt, time, frames, brain.hasLook ? brain.look : null, motor.accel);
+
+      // shadow
+      let lowest = Infinity;
+      for (let i = 0; i < n; i++) lowest = Math.min(lowest, sb.pos[i * 3 + 1]);
+      const lift = Math.max(0, lowest - B.floor);
+      const k = Math.max(0, 1 - lift / 1.2);
+      shadow.visible = k > 0.02;
+      shadow.position.set(position.x, B.floor, -0.02);
+      shadow.scale.set(shadowSize * (0.55 + 0.45 * k), Math.max(0.006, shadowSize * 0.12 * (0.5 + 0.5 * k)), 1);
+      shadowMat.opacity = LOOK.shadow * k;
+
       zzz.active = brain.sleeping;
       zzz.update(dt, computeHead());
       koStars.active = brain.ko;
@@ -389,32 +448,35 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
           const vel = new THREE.Vector3();
           const prevVel = new THREE.Vector3();
           const raw = new THREE.Vector3();
+          const target2 = new THREE.Vector3();
           return {
             move(target: THREE.Vector3) {
-              if (!Number.isFinite(target.x + target.y + target.z)) return;
+              if (!Number.isFinite(target.x + target.y)) return;
+              target2.set(target.x, target.y, 0);
               const now = performance.now();
               const dt = Math.max(0.004, (now - lastT) / 1000);
               lastT = now;
-              raw.subVectors(target, last).divideScalar(dt);
-              last.copy(target);
+              raw.subVectors(target2, last).divideScalar(dt);
+              last.copy(target2);
               prevVel.copy(vel);
               vel.lerp(raw, 0.5);
               if (vel.length() > 20) vel.setLength(20);
               brain.noteDrag(prevVel.distanceTo(vel) / dt / 5);
-              motor.moveGrab(target, vel);
+              motor.moveGrab(target2, vel);
             },
             release(velocity: THREE.Vector3) {
               motor.endGrab(velocity);
-              brain.noteRelease(Math.min(velocity.length(), MOTION.maxReleaseSpeed));
+              brain.noteRelease(Math.min(Math.hypot(velocity.x, velocity.y), MOTION.maxReleaseSpeed));
             },
           };
         },
       };
     },
 
-    /** Teleport upright. p.y <= floor height means "standing on the floor at (p.x, p.z)". */
+    /** Teleport upright. p.y <= floor height means "standing on the floor at p.x". */
     placeAt(p: THREE.Vector3) {
-      motor.teleport(v3.set(p.x, p.y - restBottom, p.z), motor.heading);
+      const B = bounds();
+      motor.teleport(p.x, Math.max(p.y, B.floor) - restBottom + 0.01, 0);
       syncVisual();
     },
 
@@ -422,7 +484,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       switch (action) {
         case 'jump':
           brain.noteInput();
-          motor.hop(Math.sin(motor.heading), Math.cos(motor.heading), MOTION.bigHopUp, 0.25);
+          pendingAct = { run: () => motor.hop((Math.random() - 0.5) * 0.4, MOTION.bigHopUp, 0.25), until: performance.now() + 1500 };
           break;
         case 'wave':
           brain.noteInput();
@@ -431,7 +493,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
           break;
         case 'spin':
           brain.noteInput();
-          motor.spin();
+          pendingAct = { run: () => motor.spin(), until: performance.now() + 1500 };
           break;
         case 'sleep':
           brain.forceSleep();
@@ -468,9 +530,8 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       brain.reset();
       eyes.damage = 0;
       motor.limp = false;
-      // stand it up where it is (kept clear of the walls)
-      const lim = ROOM_HALF - motor.restRadius - 0.15;
-      motor.teleport(v3.set(THREE.MathUtils.clamp(position.x, -lim, lim), -restBottom + 0.01, THREE.MathUtils.clamp(position.z, -lim, lim)), motor.heading);
+      // stand it up where it is (teleport keeps it clear of the walls)
+      motor.teleport(position.x, bounds().floor - restBottom + 0.01, 0);
       syncVisual();
       fx('sparkle', computeHead().clone());
       fx('sparkle', position.clone());
@@ -480,13 +541,15 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       if (disposed) return;
       disposed = true;
       unsubTap();
+      unsubBounds();
       motor.dispose();
       sb.dispose();
       mesh.geometry.dispose();
       debris.dispose();
       koStars.dispose();
       material.dispose();
-      depthMaterial.dispose();
+      shadow.geometry.dispose();
+      shadowMat.dispose();
       skin.dispose();
       eyes.dispose();
       zzz.dispose();
@@ -499,11 +562,14 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       motor,
       brain,
       positions: () => sb.pos,
-      up: () => up,
       get meshVertexCount() { return mesh.geometry.attributes.position.count; },
       wear,
       debris,
       dent,
+      worldToPixel(x: number, y: number) {
+        const h = invert(x, y, 0);
+        return h ? { x: h.x, y: h.y } : null;
+      },
       stats,
     },
   };

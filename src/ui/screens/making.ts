@@ -1,47 +1,52 @@
-/** Making: the photo, honest stage-by-stage progress with playful copy, a waiting animation, cancel, reveal. */
+/**
+ * Making: the photo, honest stage-by-stage progress with playful copy, a waiting animation, cancel,
+ * then "Check the cut-out" (pick / touch up, live pixel preview), then pixelate + reveal.
+ */
 import type { PipelineProgress, PipelineStage, VoxelModel } from '../../core/contracts';
 import type { App, Screen } from '../app';
 import { button, errorCard, grudgeField } from '../components';
 import { clear, errorMessage, h, isAbort, reducedMotion } from '../dom';
 import { icon } from '../icons';
 import { buzz } from '../platform';
+import { createCutoutEditor, type CutoutEditor } from '../cutout';
+import { portraitDataUrl } from '../portrait';
 
-const HEADLINES: Record<PipelineStage, string> = {
+/** The pipeline's stages plus our own "checking" pause for the cut-out step. */
+type UiStage = PipelineStage | 'checking';
+type UiProgress = { stage: UiStage; progress: number; message: string };
+
+const HEADLINES: Record<UiStage, string> = {
+  checking: 'Is this your thing?',
   'loading-image': 'Squinting at your photo...',
   'loading-models': 'Waking up the creature lab...',
   segmenting: 'Snipping it out of the background...',
-  'estimating-depth': 'Figuring out how chunky it is...',
-  voxelizing: 'Stacking the tiny blocks...',
+  'estimating-depth': 'Turning it into chunky pixels...',
+  voxelizing: 'Turning it into chunky pixels...',
   done: "It's alive!",
 };
 
-const STEPS: { stage: PipelineStage; label: string }[] = [
+const STEPS: { stage: UiStage; label: string }[] = [
   { stage: 'segmenting', label: 'Cut out' },
-  { stage: 'estimating-depth', label: 'Shape' },
-  { stage: 'voxelizing', label: 'Blocks' },
+  { stage: 'checking', label: 'Check' },
+  { stage: 'voxelizing', label: 'Pixels' },
   { stage: 'done', label: 'Alive!' },
 ];
-const ORDER: PipelineStage[] = ['loading-image', 'loading-models', 'segmenting', 'estimating-depth', 'voxelizing', 'done'];
+const ORDER: UiStage[] = ['loading-image', 'loading-models', 'segmenting', 'checking', 'voxelizing', 'done'];
 
 const TIPS = [
   'Tip: plain backgrounds make the cleanest critters.',
-  'Your creature is built from thousands of tiny blocks.',
+  'Your creature is made of chunky pixels. Very punchable ones.',
   'First time takes longest: the lab is downloading its brain.',
   'Once it pops out, try flinging it at a wall.',
   'Critters get sleepy if you ignore them for a while.',
 ];
 
+/** Three chunky pixels hopping in turn (flat, like the 2D creatures). */
 function cubesArt(): HTMLElement {
-  const cube = (fill: string, top: string, side: string) => `
-    <svg viewBox="0 0 40 44" width="40" height="44" aria-hidden="true">
-      <path d="M20 3 L37 12 L20 21 L3 12 Z" fill="${top}" stroke="#2a2140" stroke-width="2.6" stroke-linejoin="round"/>
-      <path d="M3 12 L20 21 L20 41 L3 32 Z" fill="${fill}" stroke="#2a2140" stroke-width="2.6" stroke-linejoin="round"/>
-      <path d="M37 12 L20 21 L20 41 L37 32 Z" fill="${side}" stroke="#2a2140" stroke-width="2.6" stroke-linejoin="round"/>
-    </svg>`;
   return h('div', { class: 'cubes', 'aria-hidden': 'true' },
-    h('span', { class: 'cube', html: cube('#ffd23f', '#ffe68a', '#e9b800') }),
-    h('span', { class: 'cube', html: cube('#6ec6ff', '#a8ddff', '#3fa5e6') }),
-    h('span', { class: 'cube', html: cube('#ff8fb8', '#ffc0d7', '#e9689a') }),
+    h('span', { class: 'cube cube--sun' }),
+    h('span', { class: 'cube cube--sky' }),
+    h('span', { class: 'cube cube--pink' }),
   );
 }
 
@@ -68,11 +73,23 @@ export function createMaking(app: App): Screen {
   const working = h('div', { class: 'making__working' }, cubesArt(), headline, progress, detail, steps, tip, cancelBtn);
   const result = h('div', { class: 'making__result', hidden: true });
 
+  const inner = h('div', { class: 'making__inner' }, polaroid, working, result);
+  const checkHost = h('div', { class: 'making__check', hidden: true });
   const el = h('section', { class: 'screen screen-making', 'aria-label': 'Making your creature', 'data-screen': 'making' },
-    h('div', { class: 'making__inner' }, polaroid, working, result),
+    inner, checkHost,
   );
+  let editor: CutoutEditor | null = null;
+  const closeEditor = () => {
+    editor?.destroy();
+    editor = null;
+    checkHost.hidden = true;
+    inner.hidden = false;
+    el.dataset.phase = 'work';
+  };
 
-  const setStage = (p: PipelineProgress) => {
+  const setStage = (raw: PipelineProgress | UiProgress) => {
+    // 2D has no depth step; treat a stray 'estimating-depth' report as pixelating.
+    const p: UiProgress = raw.stage === 'estimating-depth' ? { ...raw, stage: 'voxelizing' } : raw;
     const idx = ORDER.indexOf(p.stage);
     headline.textContent = HEADLINES[p.stage] ?? 'Working on it...';
     detail.textContent = p.message || '';
@@ -81,7 +98,7 @@ export function createMaking(app: App): Screen {
     pct.textContent = `${v}%`;
     progress.setAttribute('aria-valuenow', String(v));
     for (const li of steps.children) {
-      const sIdx = ORDER.indexOf((li as HTMLElement).dataset.stage as PipelineStage);
+      const sIdx = ORDER.indexOf((li as HTMLElement).dataset.stage as UiStage);
       li.classList.toggle('is-done', sIdx < idx || p.stage === 'done');
       li.classList.toggle('is-active', sIdx === idx && p.stage !== 'done');
     }
@@ -89,6 +106,7 @@ export function createMaking(app: App): Screen {
   };
 
   const reset = () => {
+    closeEditor();
     clear(result);
     result.hidden = true;
     working.hidden = false;
@@ -156,21 +174,32 @@ export function createMaking(app: App): Screen {
     ctrl?.abort();
     const ac = new AbortController();
     ctrl = ac;
-    let model: VoxelModel;
-    try {
-      const { photoToVoxel } = await import('../../capture');
+    const onProgress = (p: PipelineProgress) => {
       if (my !== token) return;
-      model = await photoToVoxel(blob, {
-        signal: ac.signal,
-        onProgress: (p) => { if (my === token) setStage(p); },
-      });
+      // prepareCutout reports 'done' when the cut-outs are ready: that's our "check" step.
+      setStage(p.stage === 'done' ? { stage: 'checking', progress: 0.7, message: '' } : { ...p, progress: p.progress * 0.7 });
+    };
+    let model: VoxelModel | null;
+    try {
+      const cap = await import('../../capture');
+      if (my !== token) return;
+      if (typeof cap.prepareCutout === 'function') {
+        const session = await cap.prepareCutout(blob, { signal: ac.signal, onProgress });
+        if (my !== token) return;
+        model = await checkCutout(session, blob, my);
+        if (my !== token) return;
+        if (!model) model = await session.toModel({ resolution: 32 });
+      } else {
+        model = await cap.photoToVoxel(blob, { signal: ac.signal, onProgress: (p) => { if (my === token) setStage(p); } });
+      }
     } catch (err) {
       if (my !== token || isAbort(err) || ac.signal.aborted) return;
-      console.warn('[ui] photoToVoxel failed:', err);
+      console.warn('[ui] making the creature failed:', err);
+      closeEditor();
       showError(err);
       return;
     }
-    if (my !== token) return;
+    if (my !== token || !model) return;
     try {
       model.meta.source = model.meta.source ?? 'photo';
       model.meta.createdAt = model.meta.createdAt || Date.now();
@@ -179,11 +208,37 @@ export function createMaking(app: App): Screen {
       if (my !== token) return;
       app.creatures.setActive(entry.id);
       app.world.setCreature(model); // spawns while the reveal plays
-      showDone(entry.id, entry.name, entry.portrait);
+      showDone(entry.id, entry.name, portraitDataUrl(model, 480) || entry.portrait);
     } catch (err) {
       console.warn('[ui] saving creature failed:', err);
       if (my === token) showError(err);
     }
+  }
+
+  /** Show the cut-out step; resolves with the confirmed model (null = make it from the session). */
+  function checkCutout(session: import('../../capture').CutoutSession, blob: Blob, my: number): Promise<VoxelModel | null> {
+    return new Promise((resolve) => {
+      setStage({ stage: 'checking', progress: 0.7, message: '' });
+      editor?.destroy();
+      editor = createCutoutEditor({
+        session,
+        photo: blob,
+        onRetake: () => { if (my === token) app.go('capture'); },
+        onConfirm: (m) => {
+          if (my !== token) return;
+          closeEditor();
+          setStage({ stage: 'voxelizing', progress: 0.9, message: '' });
+          resolve(m);
+        },
+      });
+      clear(checkHost);
+      checkHost.appendChild(editor.el);
+      inner.hidden = true;
+      checkHost.hidden = false;
+      el.dataset.phase = 'check';
+      buzz(12);
+      requestAnimationFrame(() => editor?.focus());
+    });
   }
 
   function cancel() {
@@ -217,7 +272,13 @@ export function createMaking(app: App): Screen {
       ctrl = null;
       clearInterval(tipTimer);
       clearTimeout(autoTimer);
+      closeEditor();
     },
-    back() { cancel(); return true; },
+    back() {
+      // In the cut-out step, back = retake.
+      if (editor) { app.go('capture'); return true; }
+      cancel();
+      return true;
+    },
   };
 }

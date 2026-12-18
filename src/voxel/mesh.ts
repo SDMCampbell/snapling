@@ -2,19 +2,20 @@ import * as THREE from 'three';
 import type { VoxelModel } from '../core/contracts';
 
 /**
- * Voxel -> local-space mapping (the avatar module relies on this exactly).
+ * Voxel/pixel -> local-space mapping (the avatar module relies on this exactly).
  *
- * Voxel coordinates are *lattice* coordinates: voxel (x, y, z) occupies the unit cube
- * [x, x+1] x [y, y+1] x [z, z+1]. A lattice point (X, Y, Z) (any float) maps to local meters:
+ * Coordinates are *lattice* coordinates: cell (x, y, z) occupies [x, x+1] x [y, y+1] x [z, z+1].
+ * A lattice point (X, Y, Z) (any float) maps to local meters:
  *
  *   local.x = (X - size.x / 2) * voxelSize
  *   local.y =  Y               * voxelSize
- *   local.z = (Z - size.z / 2) * voxelSize
+ *   local.z = 2D (size.z === 1): 0, always (the picture lies in the z = 0 plane)
+ *             3D (size.z  >  1): (Z - size.z / 2) * voxelSize
  *
- * So the grid is centered on x/z, the bottom of the grid (Y = 0) is at local y = 0, and the
- * front (Z = size.z, the photo side) faces +Z. The center of voxel (x, y, z) is
- * voxelToLocal(model, x + 0.5, y + 0.5, z + 0.5). The photo voxelizer always produces models
- * whose lowest occupied layer is y = 0, so the creature stands on local y = 0.
+ * So the picture is centered on x, its bottom row (Y = 0) is at local y = 0 (the photo pipeline
+ * always produces models whose lowest occupied row is y = 0, so the creature stands on y = 0),
+ * and in 2D it faces the viewer (+Z). The center of pixel (x, y) is voxelToLocal(m, x+0.5, y+0.5, 0).
+ * Lattice coordinates outside [0, size] are valid (the outline extends slightly beyond the grid).
  */
 export function voxelToLocal(
   model: Pick<VoxelModel, 'size' | 'voxelSize'>,
@@ -22,21 +23,24 @@ export function voxelToLocal(
   out: THREE.Vector3,
 ): THREE.Vector3 {
   const s = model.voxelSize;
-  return out.set((x - model.size.x / 2) * s, y * s, (z - model.size.z / 2) * s);
+  return out.set((x - model.size.x / 2) * s, y * s, model.size.z <= 1 ? 0 : (z - model.size.z / 2) * s);
 }
 
-/** Inverse of voxelToLocal (local meters -> float lattice coordinates). */
+/** Inverse of voxelToLocal (local meters -> float lattice coordinates; z = 0 in 2D). */
 export function localToVoxel(
   model: Pick<VoxelModel, 'size' | 'voxelSize'>,
   p: THREE.Vector3,
   out: THREE.Vector3,
 ): THREE.Vector3 {
   const inv = 1 / model.voxelSize;
-  return out.set(p.x * inv + model.size.x / 2, p.y * inv, p.z * inv + model.size.z / 2);
+  return out.set(p.x * inv + model.size.x / 2, p.y * inv, model.size.z <= 1 ? 0 : p.z * inv + model.size.z / 2);
 }
 
 export interface VoxelGeometryOptions {
-  /** Bake classic per-vertex voxel ambient occlusion into the vertex colors. Default true. */
+  /**
+   * 3D: bake classic per-vertex voxel ambient occlusion. 2D: bake flat pixel-art shading per pixel
+   * (lit top-left rim, shaded bottom-right rim, gentle top-to-bottom gradient). Default true.
+   */
   ao?: boolean;
   /**
    * Maximum quad extent (in voxels) along each axis when greedy merging. Default: unlimited.
@@ -61,6 +65,7 @@ const AO_CURVE = [0.5, 0.68, 0.84, 1.0];
  * Triangles are split along the diagonal that avoids AO anisotropy.
  */
 export function buildVoxelGeometry(model: VoxelModel, opts: VoxelGeometryOptions = {}): THREE.BufferGeometry {
+  if (model.size.z <= 1) return buildPixelGeometry(model, opts);
   const useAo = opts.ao !== false;
   const maxMerge = Math.max(1, Math.floor(opts.maxMerge ?? 1 << 20));
   const { data } = model;
@@ -194,4 +199,161 @@ export function buildVoxelGeometry(model: VoxelModel, opts: VoxelGeometryOptions
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
+}
+
+// ---------------------------------------------------------------------------
+// 2D (size.z === 1): pixel picture
+// ---------------------------------------------------------------------------
+
+const linearPalette = (model: VoxelModel): Float32Array => {
+  const tmp = new THREE.Color();
+  const pal = new Float32Array(Math.max(1, model.palette.length) * 3);
+  for (let i = 0; i < model.palette.length; i++) {
+    tmp.setHex(model.palette[i], THREE.SRGBColorSpace);
+    pal[i * 3] = tmp.r; pal[i * 3 + 1] = tmp.g; pal[i * 3 + 2] = tmp.b;
+  }
+  return pal;
+};
+
+/** Per-pixel flat shading levels (index into SHADE_LEVELS) for the 2D look. */
+const SHADE_LEVELS = [0.74, 0.82, 0.9, 0.96, 1.0, 1.06, 1.12];
+function pixelShade(model: VoxelModel): Uint8Array {
+  const { x: W, y: H } = model.size, d = model.data;
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && d[x + y * W] !== 0;
+  const out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!on(x, y)) continue;
+    let s = 0;
+    if (!on(x, y + 1) || !on(x - 1, y)) s += 1.2;                 // lit rim (light from top-left)
+    if (!on(x, y - 1) || !on(x + 1, y)) s -= 2.2;                 // shaded rim
+    else if (!on(x, y - 2) || !on(x + 2, y) || !on(x + 1, y - 1)) s -= 1; // soft second ring
+    s += (y / Math.max(1, H - 1) - 0.5) * 1.2;                    // top brighter than bottom
+    out[x + y * W] = Math.max(0, Math.min(SHADE_LEVELS.length - 1, Math.round(4 + s)));
+  }
+  return out;
+}
+
+function buildPixelGeometry(model: VoxelModel, opts: VoxelGeometryOptions): THREE.BufferGeometry {
+  const useShade = opts.ao !== false;
+  const maxMerge = Math.max(1, Math.floor(opts.maxMerge ?? 1 << 20));
+  const { x: W, y: H } = model.size, d = model.data;
+  const pal = linearPalette(model);
+  const shade = useShade ? pixelShade(model) : null;
+  // key = palette index * 16 + shade level + 1 (0 = empty)
+  const mask = new Int32Array(W * H);
+  for (let i = 0; i < W * H; i++) mask[i] = d[i] ? d[i] * 16 + (shade ? shade[i] : 4) + 1 : 0;
+
+  const positions: number[] = [], normals: number[] = [], colors: number[] = [], voxels: number[] = [], indices: number[] = [];
+  const v = new THREE.Vector3();
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W;) {
+      const key = mask[i + j * W];
+      if (!key) { i++; continue; }
+      let w = 1;
+      while (i + w < W && w < maxMerge && mask[i + w + j * W] === key) w++;
+      let h = 1;
+      outer: while (j + h < H && h < maxMerge) {
+        for (let k = 0; k < w; k++) if (mask[i + k + (j + h) * W] !== key) break outer;
+        h++;
+      }
+      for (let jj = 0; jj < h; jj++) for (let k = 0; k < w; k++) mask[i + k + (j + jj) * W] = 0;
+      const ci = (Math.floor((key - 1) / 16) - 1) * 3;
+      const f = SHADE_LEVELS[(key - 1) % 16];
+      const base = positions.length / 3;
+      for (const [cx, cy] of [[i, j], [i + w, j], [i + w, j + h], [i, j + h]]) {
+        voxelToLocal(model, cx, cy, 0, v);
+        positions.push(v.x, v.y, 0);
+        voxels.push(cx, cy, 0);
+        normals.push(0, 0, 1);
+        colors.push(Math.min(1, pal[ci] * f), Math.min(1, pal[ci + 1] * f), Math.min(1, pal[ci + 2] * f));
+      }
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      i += w;
+    }
+  }
+  return finishGeometry(positions, normals, colors, voxels, indices);
+}
+
+function finishGeometry(positions: number[], normals: number[], colors: number[], voxels: number[], indices: number[]): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('aVoxel', new THREE.Float32BufferAttribute(voxels, 3));
+  const n = positions.length / 3;
+  geo.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(indices, 1) : new THREE.Uint16BufferAttribute(indices, 1));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export interface PixelOutlineOptions {
+  /** Outline thickness in pixels (lattice units). Default 0.55. */
+  width?: number;
+  /** Outline color, 0xRRGGBB sRGB. Default a warm near-black. */
+  color?: number;
+  /** Local z of the outline in meters (draw it just behind the picture). Default -0.002. */
+  z?: number;
+  /** Split runs longer than this many pixels (match the lattice cell for skinning). */
+  maxMerge?: number;
+}
+
+/**
+ * Crisp dark contour around a 2D pixel model (outer silhouette and see-through holes).
+ * Same attributes as buildVoxelGeometry (position, normal, color, aVoxel), so it skins the same
+ * way; aVoxel here are float lattice coordinates that extend up to `width` outside each edge
+ * (so they can be slightly below 0 or above size). Strips sit on every exposed pixel edge,
+ * extended at convex corners so corners are closed.
+ */
+export function buildPixelOutline(model: VoxelModel, opts: PixelOutlineOptions = {}): THREE.BufferGeometry {
+  const w = opts.width ?? 0.55;
+  const z = opts.z ?? -0.002;
+  const maxMerge = Math.max(1, Math.floor(opts.maxMerge ?? 1 << 20));
+  const { x: W, y: H } = model.size, d = model.data;
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && d[x + y * W] !== 0;
+  const tmp = new THREE.Color().setHex(opts.color ?? 0x2b1d2a, THREE.SRGBColorSpace);
+  const positions: number[] = [], normals: number[] = [], colors: number[] = [], voxels: number[] = [], indices: number[] = [];
+  const v = new THREE.Vector3();
+  const quad = (ax: number, ay: number, bx: number, by: number) => {
+    const base = positions.length / 3;
+    for (const [cx, cy] of [[ax, ay], [bx, ay], [bx, by], [ax, by]]) {
+      voxelToLocal(model, cx, cy, 0, v);
+      positions.push(v.x, v.y, z);
+      voxels.push(cx, cy, 0);
+      normals.push(0, 0, 1);
+      colors.push(tmp.r, tmp.g, tmp.b);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  // Horizontal edges (top: dy = +1, bottom: dy = -1), runs along x.
+  for (const dy of [1, -1]) {
+    for (let y = 0; y < H; y++) {
+      let x = 0;
+      while (x < W) {
+        if (!(on(x, y) && !on(x, y + dy))) { x++; continue; }
+        let x1 = x;
+        while (x1 + 1 < W && x1 + 1 - x < maxMerge && on(x1 + 1, y) && !on(x1 + 1, y + dy)) x1++;
+        const ext0 = on(x - 1, y) ? 0 : w, ext1 = on(x1 + 1, y) ? 0 : w;
+        const ly = dy > 0 ? y + 1 : y;
+        quad(x - ext0, dy > 0 ? ly : ly - w, x1 + 1 + ext1, dy > 0 ? ly + w : ly);
+        x = x1 + 1;
+      }
+    }
+  }
+  // Vertical edges (right: dx = +1, left: dx = -1), runs along y.
+  for (const dx of [1, -1]) {
+    for (let x = 0; x < W; x++) {
+      let y = 0;
+      while (y < H) {
+        if (!(on(x, y) && !on(x + dx, y))) { y++; continue; }
+        let y1 = y;
+        while (y1 + 1 < H && y1 + 1 - y < maxMerge && on(x, y1 + 1) && !on(x + dx, y1 + 1)) y1++;
+        const ext0 = on(x, y - 1) ? 0 : w, ext1 = on(x, y1 + 1) ? 0 : w;
+        const lx = dx > 0 ? x + 1 : x;
+        quad(dx > 0 ? lx : lx - w, y - ext0, dx > 0 ? lx + w : lx, y1 + 1 + ext1);
+        y = y1 + 1;
+      }
+    }
+  }
+  return finishGeometry(positions, normals, colors, voxels, indices);
 }

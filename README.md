@@ -2,9 +2,13 @@
 
 Snap a photo of the thing that wronged you and it becomes a living, squishy voxel creature you can punch, slap, grab, throw and beat to a pulp.
 
-**Controls** — mouse: click = punch, drag the creature = grab & throw, hold button & swipe = slap, right-drag = look around, wheel = zoom.
-Touch: tap = punch, hold = grab & throw, swipe = slap, two fingers = look around / pinch zoom.
-Mobile web game: Vite + TypeScript, three.js, Jolt physics (WASM soft bodies), on-device ML via transformers.js.
+**Controls** — mouse: click = punch, drag the creature = grab & throw, hold button & swipe = slap.
+Touch: tap = punch, hold = grab & throw, swipe = slap.
+
+The game is **2D**: a side-view room that always fits the screen, and the creature is your photo's cut-out turned into pixel art.
+After taking a photo you get a "Check the cut-out" step with alternative cut-outs and an add/erase brush.
+The earlier 3D version is kept at git tag `v0.2-3d`; see `docs/PLAN-2D.md` for the conversion.
+Mobile web game: Vite + TypeScript, three.js (orthographic, 2D), Jolt physics (WASM soft bodies locked to the 2D plane), on-device ML via transformers.js.
 
 ## Run it
 ```
@@ -31,7 +35,7 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
 | Folder | What it does |
 |---|---|
 | `src/engine`, `src/room` | renderer, fixed-step Jolt world, touch input (grab/fling/orbit/pinch), particles, the blank room |
-| `src/capture`, `src/voxel` | photo -> cutout (ISNet) -> depth (Depth Anything v2) -> solid voxel model; greedy mesher with AO; offline heuristic fallback |
+| `src/capture`, `src/voxel` | photo -> cut-out candidates (IS-Net on WebGPU / U-2-Netp elsewhere / heuristic), touch-up session -> 2D pixel model; pixel mesher + outline |
 | `src/avatar` | soft-body lattice creature, GPU skinning, googly eyes, moods/brain, upright recovery (tuning in `tuning.ts`) |
 | `src/hand` | the 3D glove cursor: punch / slap / grab poses, hit detection, shake + hit-stop (tuning in `tuning.ts`) |
 | `src/avatar` (damage) | `damage.ts` bruises/dents/knocked-off voxels, `debris.ts` flying voxel chunks; constants in `tuning.ts` |
@@ -39,6 +43,7 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
 | `src/audio` | all sound effects, synthesized with WebAudio |
 
 ## Known decisions pending
-- **Segmentation model license:** default `onnx-community/ISNet-ONNX` is AGPL-3.0 per its model card. Fine for a prototype;
-  for a commercial release swap to an Apache/MIT model (`ML_DEFAULTS` in `src/capture/ml.ts`).
-- **First-run download:** ~107 MB on WebGPU (fp16, fast), ~71 MB on WASM (q8). Cached after the first creature.
+- **Segmentation model license:** on WebGPU devices the default cut-out model is IS-Net (AGPL-3.0 per its model card);
+  elsewhere U-2-Netp (Apache-2.0, 4.6 MB). Before a commercial release pick U-2-Netp everywhere or another permissive model
+  (`ML_DEFAULTS` / `segModel` in `src/capture/ml.ts`).
+- Real-photo test set: drop photos into `tests/fixtures/real/` and run `node src/capture/dev/eval.mjs`.

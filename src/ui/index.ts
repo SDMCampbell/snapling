@@ -1,5 +1,5 @@
 /**
- * Snapling app shell. One persistent 3D stage (created once) with screens layered on top:
+ * Snapling app shell. One persistent 2D room stage (created once) with screens layered on top:
  *   Home -> Capture -> Making -> Play   (+ Gallery sheet, rename/delete dialogs)
  * Engine/room/avatar/capture failures are caught and rendered as friendly cards; never a white screen.
  */
@@ -14,6 +14,7 @@ import { createHome } from './screens/home';
 import { createMaking } from './screens/making';
 import { createPlay } from './screens/play';
 import { installSound } from './sound';
+import { FULL_BLEED, type StageLayout } from './stagebox';
 import { createWorld } from './world';
 
 export async function mountApp(root: HTMLElement): Promise<void> {
@@ -33,7 +34,9 @@ export async function mountApp(root: HTMLElement): Promise<void> {
   const toastHost = h('div', { class: 'toasts', 'aria-live': 'polite' });
   const fileCam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true', 'data-testid': 'file-camera' });
   const fileLib = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true', 'data-testid': 'file-library' });
-  root.append(stage, stageFallback, stageLoading, screensEl, modalLayer, toastHost, fileCam, fileLib);
+  // The frame is the part of the viewport the room may use; the engine fits the whole room inside #stage.
+  const stageFrame = h('div', { class: 'stage-frame', 'data-testid': 'stage-frame' }, stage, stageFallback, stageLoading);
+  root.append(stageFrame, screensEl, modalLayer, toastHost, fileCam, fileLib);
   setModalLayer(modalLayer);
   setToastHost(toastHost);
 
@@ -112,10 +115,12 @@ export async function mountApp(root: HTMLElement): Promise<void> {
         return false;
       }
     },
+    layoutStage() { layoutStage(); },
+    get stageBox() { return stageBox; },
     showEngineError() {
       const card = errorCard({
-        title: 'The 3D playroom is napping',
-        body: "Your critters are safe. 3D couldn't start right now; reloading often fixes it. If it keeps happening, this browser may not support WebGL or WebAssembly.",
+        title: 'The playroom is napping',
+        body: "Your critters are safe. The room couldn't start right now; reloading often fixes it. If it keeps happening, this browser may not support WebGL or WebAssembly.",
         error: world.error,
         actions: [button({ label: 'Reload', icon: 'refresh', variant: 'primary', size: 'md', className: 'btn--block', onClick: () => location.reload() })],
       });
@@ -146,6 +151,37 @@ export async function mountApp(root: HTMLElement): Promise<void> {
   world.onChange(renderStage);
   creatures.onChange(renderStage);
 
+  // --- Stage layout -----------------------------------------------------------
+  let stageBox = { top: 0, right: innerWidth, bottom: innerHeight, left: 0 };
+  let lastLayout = '';
+  function layoutStage() {
+    let L: StageLayout = FULL_BLEED;
+    try { L = screens[current]?.stage?.() ?? FULL_BLEED; } catch (e) { console.warn('[ui] stage layout:', e); }
+    const vw = document.documentElement.clientWidth || innerWidth, vh = document.documentElement.clientHeight || innerHeight;
+    // Never let the room collapse: keep at least a 160 px tall, 200 px wide box.
+    const top = Math.max(0, Math.min(L.top, vh - L.bottom - 160));
+    const left = Math.max(0, Math.min(L.left, vw - L.right - 200));
+    const key = `${top}|${L.right}|${L.bottom}|${left}|${L.framed}`;
+    stageBox = { top, left, right: vw - L.right, bottom: vh - L.bottom };
+    if (key === lastLayout) return;
+    lastLayout = key;
+    Object.assign(stageFrame.style, { top: `${top}px`, right: `${L.right}px`, bottom: `${L.bottom}px`, left: `${left}px` });
+    stageFrame.classList.toggle('is-framed', L.framed);
+    const rs = root.style;
+    rs.setProperty('--stage-top', `${top}px`);
+    rs.setProperty('--stage-right', `${L.right}px`);
+    rs.setProperty('--stage-bottom', `${L.bottom}px`);
+    rs.setProperty('--stage-left', `${left}px`);
+  }
+  // Re-layout on the next frame, never inside the observer callback: resizing the stage there would
+  // re-trigger the engine's own ResizeObserver in the same loop ("ResizeObserver loop completed...").
+  let relayoutRaf = 0;
+  const relayout = () => { cancelAnimationFrame(relayoutRaf); relayoutRaf = requestAnimationFrame(layoutStage); };
+  const stageRO = new ResizeObserver(relayout);
+  window.addEventListener('resize', relayout);
+  window.addEventListener('orientationchange', relayout);
+  document.fonts?.ready.then(relayout).catch(() => {});
+
   // --- Router -------------------------------------------------------------
   let ignorePop = false;
   try { history.replaceState({ snap: 'root' }, ''); } catch { /* sandboxed */ }
@@ -169,6 +205,10 @@ export async function mountApp(root: HTMLElement): Promise<void> {
     next.el.removeAttribute('aria-hidden');
     next.el.classList.add('is-active');
     try { next.enter(params); } catch (e) { console.error(e); toast('Oops, something hiccuped', 'error'); }
+    stageRO.disconnect();
+    for (const w of next.stageWatch ?? []) stageRO.observe(w);
+    layoutStage();
+    relayout();
     renderStage();
 
     try {

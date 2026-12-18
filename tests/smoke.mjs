@@ -10,7 +10,7 @@ import { createServer } from 'vite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const port = 5190;
-const server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), server: { port, strictPort: true, host: '127.0.0.1' }, logLevel: 'warn' });
+const server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), server: { port, strictPort: true, host: '127.0.0.1', watch: null, hmr: false }, logLevel: 'warn' });
 await server.listen();
 const url = `http://127.0.0.1:${port}/`;
 console.log('dev server', url);

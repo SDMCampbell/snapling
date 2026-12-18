@@ -1,8 +1,7 @@
 /**
- * Play: full-screen 3D with the beat-up HUD.
- *   top:    back · name pill (tap: name + grudge) · gallery
- *           Pulp-o-meter (+ grudge line) · mute / help buttons
- *   bottom: compact tricks (jump / wave / spin) · Fresh (heal)
+ * Play: the whole 2D room, framed by the beat-up HUD (never covering the room itself).
+ *   top:    back · name pill (tap: name + grudge) · gallery · Pulp-o-meter (+ grudge line) · mute / help
+ *   bottom: compact tricks (jump / wave / spin) · Fresh (heal)   — a right-hand rail on short landscape screens
  * Popups, combo, edge flash and the K.O. banner live in a pointer-transparent layer.
  */
 import { sfx } from '../../audio';
@@ -13,6 +12,7 @@ import { button, errorCard, toast } from '../components';
 import { clear, h } from '../dom';
 import { icon, type IconName } from '../icons';
 import { prefs } from '../platform';
+import { layoutBox, type StageLayout } from '../stagebox';
 import type { AvatarAction } from '../world';
 
 const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
@@ -30,11 +30,10 @@ export function createPlay(app: App): Screen {
 
   const bubble = createBubble(app, {
     followMood: true, topFallback: 0.32,
-    // Keep clear of the top bar + meter (one row in landscape, two in portrait).
-    minTop: () => Math.min(196, meterBottom() + 12),
+    // Stay inside the room, clear of the top HUD.
+    minTop: () => app.stageBox.top + 6,
   });
   const hud = createBeatHud(app);
-  const meterBottom = () => hud.meter.getBoundingClientRect().bottom || 150;
   const statusBox = h('div', { class: 'play-status' });
 
   const muteBtn = h('button', {
@@ -71,20 +70,37 @@ export function createPlay(app: App): Screen {
 
   const tricks = h('nav', { class: 'tricks', 'aria-label': 'Tricks' }, trickBtns);
   const bottom = h('div', { class: 'play-bottom' }, tricks, healBtn);
+  const top = h('header', { class: 'play-top' },
+    h('div', { class: 'play-top__row' },
+      button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back' }),
+      namePill,
+      button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'play-gallery' }),
+    ),
+    h('div', { class: 'play-top__row play-top__row--meter' },
+      hud.meter,
+      h('div', { class: 'play-side' }, muteBtn, helpBtn),
+    ),
+  );
+
+  // The room gets everything between the top HUD and the bottom bar (or left of the rail).
+  const stage = (): StageLayout => {
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const t = layoutBox(top), b = layoutBox(bottom);
+    const gap = 8;
+    const rail = b.visible && b.bottom - b.top > b.right - b.left;
+    const edge = (side: 'left' | 'right') => Math.max(8, parseFloat(getComputedStyle(top).getPropertyValue(side === 'left' ? 'padding-left' : 'padding-right')) - 4 || 10);
+    return {
+      top: t.bottom + gap,
+      left: edge('left'),
+      right: rail ? vw - b.left + gap : edge('right'),
+      bottom: rail ? Math.max(10, vh - b.bottom) : vh - b.top + gap,
+      framed: true,
+    };
+  };
 
   const el = h('section', { class: 'screen screen-play', 'aria-label': 'Play', 'data-screen': 'play' },
     hud.layer,
-    h('header', { class: 'play-top' },
-      h('div', { class: 'play-top__row' },
-        button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back' }),
-        namePill,
-        button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'play-gallery' }),
-      ),
-      h('div', { class: 'play-top__row play-top__row--meter' },
-        hud.meter,
-        h('div', { class: 'play-side' }, muteBtn, helpBtn),
-      ),
-    ),
+    top,
     hud.combo,
     bubble.el,
     hud.help,
@@ -115,7 +131,7 @@ export function createPlay(app: App): Screen {
     } else if (w.status === 'failed') {
       statusBox.appendChild(errorCard({
         title: 'The playroom is napping',
-        body: "3D couldn't start on this device right now, so here's a picture of your critter instead.",
+        body: "The playroom couldn't start on this device right now, so here's a picture of your critter instead.",
         error: w.error,
         testid: 'play-error',
         actions: [
@@ -143,9 +159,10 @@ export function createPlay(app: App): Screen {
 
   return {
     el,
+    stage,
+    stageWatch: [top, bottom],
     enter(params) {
       app.world.resume();
-      app.world.follow(0.02);
       renderStatus();
       hud.start();
       bubble.start();

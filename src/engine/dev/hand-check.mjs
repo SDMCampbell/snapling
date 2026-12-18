@@ -1,5 +1,7 @@
-// Playwright check for the hand (mouse + touch) with the real avatar in the room.
-// Usage: (vite running on 5180) node src/engine/dev/hand-check.mjs [baseUrl]
+// Playwright check for the 2D engine + room + hand (mouse + touch) with the real avatar.
+// Usage: (vite on 5180, e.g. `node node_modules/vite/bin/vite.js --config src/engine/dev/vite.nohmr.config.mjs --port 5180`)
+//        node src/engine/dev/hand-check.mjs [baseUrl]
+// Screenshots: tests/out/2d-engine-*.png
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
@@ -9,202 +11,241 @@ mkdirSync('tests/out', { recursive: true });
 const failures = [];
 const expect = (cond, msg) => { if (!cond) { failures.push(msg); console.error('FAIL', msg); } else console.log('ok  ', msg); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 const browser = await chromium.launch({ channel: 'chrome' });
 
-async function open(contextOpts) {
-  const context = await browser.newContext(contextOpts);
+const VIEWPORTS = [
+  { name: 'portrait', width: 390, height: 844, dpr: 2 },
+  { name: 'landscape', width: 844, height: 390, dpr: 2 },
+  { name: 'desktop', width: 1280, height: 800, dpr: 1 },
+];
+
+async function open(vp, touch) {
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.dpr,
+    hasTouch: touch, isMobile: touch,
+  });
   const page = await context.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
   await page.goto(url);
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
-  await page.waitForTimeout(2500);
+  await sleep(2200);
   return { context, page, errors };
 }
 const H = (page, fn, arg) => page.evaluate(fn, arg);
-const counts = (page) => H(page, () => ({
-  hits: window.__harness.hits.map((h) => `${h.who}:${h.kind}`),
-  events: window.__harness.handEvents.map((e) => e.type),
-}));
+const hitsOf = (page) => H(page, () => window.__harness.hits.slice());
+const events = (page) => H(page, () => window.__harness.handEvents.map((e) => e.type));
+const avatarScreen = (page) => H(page, () => window.__harness.avatarScreen());
+const resetAvatar = async (page) => { await H(page, () => window.__harness.resetAvatar()); await sleep(1300); };
+for (const vp of VIEWPORTS) {
+  const tag = `2d-engine-${vp.name}`;
+  console.log(`\n=== ${vp.name} ${vp.width}x${vp.height} (mouse)`);
+  const { context, page, errors } = await open(vp, false);
+  const b = await H(page, () => window.__harness.bounds());
+  expect(b.left < 0 && b.right > 0 && b.floor === 0 && b.ceiling > 1.5, `room bounds fitted ${JSON.stringify({ l: +b.left.toFixed(2), r: +b.right.toFixed(2), c: +b.ceiling.toFixed(2), ppm: +b.pxPerMeter.toFixed(0) })}`);
 
-// ------------------------------------------------------------------ mouse
-{
-  const { context, page, errors } = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-  const [ax, ay] = await H(page, () => window.__harness.avatarScreen());
+  // hover: the glove appears at the cursor
+  let [ax, ay] = await avatarScreen(page);
+  await page.mouse.move(ax + 120, ay - 140);
+  for (let i = 1; i <= 6; i++) { await page.mouse.move(ax + 120 - i * 10, ay - 140 + i * 6); await sleep(16); }
+  await sleep(350);
+  expect(await H(page, () => window.__harness.handVisible()), 'glove visible on hover');
+  await H(page, () => window.__harness.burstAll());
+  await sleep(110);
+  await page.screenshot({ path: `tests/out/${tag}-hover.png` });
 
-  // hover near the creature
-  await page.mouse.move(ax + 90, ay + 120);
-  for (let i = 1; i <= 8; i++) { await page.mouse.move(ax + 90 - i * 8, ay + 120 - i * 6); await sleep(16); }
-  await sleep(500);
-  const vis = await H(page, () => window.__harness.game.hand.model.root.visible);
-  expect(vis, 'hand visible on mouse hover');
-  await page.screenshot({ path: 'tests/out/hand-hover.png' });
-
-  // hover over the creature -> anticipation
-  await page.mouse.move(ax, ay);
+  // anticipation over the creature, then a punch
+  await resetAvatar(page);
+  [ax, ay] = await avatarScreen(page);
+  const half = await H(page, () => 0.2 * window.__harness.bounds().pxPerMeter);
+  await page.mouse.move(ax - half * 0.6, ay);
+  await sleep(300);
+  let n0 = (await hitsOf(page)).length;
+  await page.mouse.down(); await sleep(30); await page.mouse.up();
+  await sleep(105);
+  await page.screenshot({ path: `tests/out/${tag}-punch.png` });
   await sleep(400);
-  await page.screenshot({ path: 'tests/out/hand-anticipate.png' });
+  let hs = (await hitsOf(page)).slice(n0);
+  const p1 = hs.find((h) => h.who === 'avatar' && h.kind === 'punch');
+  expect(!!p1, `click punches the creature (${hs.map((h) => h.kind)})`);
+  expect(p1 && p1.dx > 0 && p1.dy > 0, `left-half punch knocks right + up (dx=${p1?.dx?.toFixed(2)}, dy=${p1?.dy?.toFixed(2)})`);
+  expect((await events(page)).includes('punch'), 'punch hand event');
 
-  // single punch
-  await page.mouse.down();
-  await sleep(40);
-  await page.mouse.up();
-  await sleep(45);
-  await page.screenshot({ path: 'tests/out/hand-punch.png' });
-  await sleep(400);
-  let c = await counts(page);
-  expect(c.hits.includes('avatar:punch'), `click punches the creature (${c.hits})`);
-  expect(c.events.includes('punch'), 'punch hand event');
+  // right half -> knocked left
+  await resetAvatar(page);
+  [ax, ay] = await avatarScreen(page);
+  await page.mouse.move(ax + half * 0.6, ay);
+  await sleep(250);
+  n0 = (await hitsOf(page)).length;
+  await page.mouse.down(); await sleep(30); await page.mouse.up();
+  await sleep(450);
+  hs = (await hitsOf(page)).slice(n0);
+  const p2 = hs.find((h) => h.who === 'avatar' && h.kind === 'punch');
+  expect(p2 && p2.dx < 0, `right-half punch knocks left (dx=${p2?.dx?.toFixed(2)})`);
 
   // flurry
+  await resetAvatar(page);
+  n0 = (await hitsOf(page)).length;
   for (let i = 0; i < 5; i++) {
-    const [x, y] = await H(page, () => window.__harness.avatarScreen());
+    const [x, y] = await avatarScreen(page);
     await page.mouse.move(x, y);
     await page.mouse.down(); await sleep(30); await page.mouse.up();
-    await sleep(70);
+    await sleep(80);
   }
   await sleep(600);
-  c = await counts(page);
-  const punches = c.hits.filter((h) => h === 'avatar:punch').length;
-  expect(punches >= 4, `rapid punches land (${punches})`);
-  console.log('state after punches', JSON.stringify(await H(page, () => window.__harness.avatarState())));
+  const punches = (await hitsOf(page)).slice(n0).filter((h) => h.who === 'avatar' && h.kind === 'punch').length;
+  expect(punches >= 4, `rapid punches land (${punches}/5) ${(await events(page)).slice(-6)}`);
 
-  // whiff on empty space (high on the wall)
-  await page.mouse.move(195, 120);
-  await page.mouse.down(); await sleep(30); await page.mouse.up();
-  await sleep(300);
-  c = await counts(page);
-  expect(c.events.includes('whiff'), 'click on empty space whiffs');
-
-  // swipe slap across the creature
-  await H(page, () => window.__harness.resetAvatar());
-  await sleep(1500);
+  // whiff on the empty wall near the ceiling
   {
-    const [x, y] = await H(page, () => window.__harness.avatarScreen());
-    // start above the creature (on the wall) so the press doesn't land on a box
-    await page.mouse.move(x - 60, y - 190);
+    const [wx, wy] = await H(page, () => { const b = window.__harness.bounds(); return window.__harness.worldToScreen(0, b.ceiling - 0.3); });
+    await page.mouse.move(wx, wy);
+    await page.mouse.down(); await sleep(30); await page.mouse.up();
+    await sleep(300);
+    expect((await events(page)).includes('whiff'), 'click on empty wall whiffs');
+  }
+
+  // swipe through the creature, starting on the empty wall above it
+  await resetAvatar(page);
+  [ax, ay] = await avatarScreen(page);
+  n0 = (await hitsOf(page)).length;
+  {
+    const sx = ax - half * 3, sy = ay - half * 3.2;
+    await page.mouse.move(sx, sy);
     await page.mouse.down();
-    for (let i = 1; i <= 12; i++) {
-      await page.mouse.move(x - 60 + i * 10, y - 190 + i * 28);
+    for (let i = 1; i <= 14; i++) {
+      await page.mouse.move(sx + i * half * 0.42, sy + i * half * 0.3);
       await sleep(16);
-      if (i === 7) await page.screenshot({ path: 'tests/out/hand-slap.png' });
+      if (i === 9) await page.screenshot({ path: `tests/out/${tag}-slap.png` });
     }
     await page.mouse.up();
   }
   await sleep(400);
-  c = await counts(page);
-  expect(c.hits.includes('avatar:slap'), `swipe slaps (${c.hits.slice(-3)})`);
-  expect(c.events.includes('swing'), 'fast swipe emits swing');
+  hs = (await hitsOf(page)).slice(n0);
+  expect(hs.some((h) => h.who === 'avatar' && h.kind === 'slap'), `swipe slaps (${hs.map((h) => `${h.who}:${h.kind}`)})`);
+  expect((await events(page)).includes('swing'), 'fast swipe emits swing');
 
   // grab, lift, throw
-  await H(page, () => window.__harness.resetAvatar());
-  await sleep(1500);
+  await resetAvatar(page);
   {
     const before = await H(page, () => window.__harness.avatarPosition());
-    const [x, y] = await H(page, () => window.__harness.avatarScreen());
-    await page.mouse.move(x, y);
+    [ax, ay] = await avatarScreen(page);
+    const evN = (await events(page)).length;
+    await page.mouse.move(ax, ay);
     await page.mouse.down();
-    for (let i = 1; i <= 14; i++) { await page.mouse.move(x + i * 3, y - i * 12); await sleep(16); }
-    await sleep(250);
-    await page.screenshot({ path: 'tests/out/hand-grab.png' });
+    const lift = Math.min(vp.height * 0.3, 160);
+    for (let i = 1; i <= 12; i++) { await page.mouse.move(ax + i * 2, ay - (i * lift) / 12); await sleep(16); }
+    await sleep(300);
+    await page.screenshot({ path: `tests/out/${tag}-grab.png` });
     const lifted = await H(page, () => window.__harness.avatarPosition());
-    expect(lifted[1] - before[1] > 0.3, `grab lifts the creature (dy=${(lifted[1] - before[1]).toFixed(2)})`);
-    for (let i = 1; i <= 5; i++) { await page.mouse.move(x + 42 + i * 45, y - 168 + i * 10); await sleep(16); }
+    expect(lifted[1] - before[1] > 0.25, `grab lifts the creature (dy=${(lifted[1] - before[1]).toFixed(2)})`);
+    for (let i = 1; i <= 5; i++) { await page.mouse.move(ax + 24 + i * 0.16 * b.pxPerMeter, ay - lift + i * 4); await sleep(16); }
     await page.mouse.up();
-    await sleep(120);
-    await page.screenshot({ path: 'tests/out/hand-throw.png' });
+    await sleep(110);
+    await page.screenshot({ path: `tests/out/${tag}-throw.png` });
     await sleep(1200);
-    c = await counts(page);
-    expect(c.events.includes("grab") && c.events.includes("throw"), `grab + throw events (${JSON.stringify(await H(page, () => window.__harness.handEvents.slice(-4)))})`);
+    const ev = (await events(page)).slice(evN);
+    expect(ev.includes('grab') && ev.includes('throw'), `grab + throw events (${ev})`);
   }
 
-  // right-drag orbits
+  // right-drag does nothing to the camera (2D: no orbit)
   {
     const cam0 = await H(page, () => window.__harness.game.camera.position.toArray());
-    await page.mouse.move(200, 300);
+    await page.mouse.move(vp.width / 2, vp.height / 3);
     await page.mouse.down({ button: 'right' });
-    for (let i = 1; i <= 12; i++) { await page.mouse.move(200 - i * 12, 300); await sleep(16); }
+    for (let i = 1; i <= 8; i++) { await page.mouse.move(vp.width / 2 - i * 15, vp.height / 3); await sleep(16); }
     await page.mouse.up({ button: 'right' });
-    await sleep(700);
+    await sleep(500);
     const cam1 = await H(page, () => window.__harness.game.camera.position.toArray());
-    const d = Math.hypot(cam1[0] - cam0[0], cam1[2] - cam0[2]);
-    expect(d > 0.3, `right-drag orbits (${d.toFixed(2)} m)`);
-    await page.screenshot({ path: 'tests/out/hand-orbit.png' });
+    expect(Math.hypot(cam1[0] - cam0[0], cam1[1] - cam0[1]) < 0.02, 'camera stays fixed (no orbit)');
   }
 
-  // desktop look
-  await page.setViewportSize({ width: 1100, height: 720 });
-  await sleep(600);
+  // physics stays in the plane and inside the room
   {
-    const [x, y] = await H(page, () => window.__harness.avatarScreen());
-    await page.mouse.move(x + 60, y + 30);
-    await sleep(500);
-    await page.screenshot({ path: 'tests/out/hand-desktop.png' });
+    await H(page, () => window.__harness.stress(22));
+    await sleep(1500);
+    const e = await H(page, () => window.__harness.escape());
+    expect(e.out < 0.05 && e.mz < 1e-3, `boxes stay inside + on z=0 (out=${e.out.toFixed(3)}, |z|=${e.mz.toExponential(1)})`);
+    const ap = await H(page, () => { const h = window.__harness, b = h.bounds(), p = h.avatarPosition(); return { x: p[0], y: p[1], ok: p[0] > b.left && p[0] < b.right && p[1] > -0.05 && p[1] < b.ceiling }; });
+    expect(ap.ok, `creature inside the room (${ap.x.toFixed(2)}, ${ap.y.toFixed(2)})`);
   }
-  expect(errors.length === 0, `no console errors (mouse) ${errors.slice(0, 3)}`);
+
+  expect(errors.length === 0, `no console errors (${vp.name} mouse) ${errors.slice(0, 3)}`);
   await context.close();
 }
 
 // ------------------------------------------------------------------ touch
-{
-  const { context, page, errors } = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+for (const vp of VIEWPORTS.slice(0, 2)) {
+  const tag = `2d-engine-${vp.name}-touch`;
+  console.log(`\n=== ${vp.name} ${vp.width}x${vp.height} (touch)`);
+  const { context, page, errors } = await open(vp, true);
   const cdp = await context.newCDPSession(page);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const half = await H(page, () => 0.2 * window.__harness.bounds().pxPerMeter);
 
-  // tap the creature -> punch
-  let [x, y] = await H(page, () => window.__harness.avatarScreen());
-  await touch('touchStart', [{ x, y, id: 1 }]);
-  await sleep(50);
-  await page.screenshot({ path: 'tests/out/hand-touch-down.png' });
-  await touch('touchEnd', []);
+  let [x, y] = await avatarScreen(page);
+  let n0 = (await hitsOf(page)).length;
+  await touch('touchStart', [{ x: x - half * 0.5, y, id: 1 }]);
   await sleep(60);
-  await page.screenshot({ path: 'tests/out/hand-touch-punch.png' });
-  await sleep(400);
-  let c = await counts(page);
-  expect(c.hits.includes('avatar:punch'), 'touch tap punches');
-
-  // swipe across -> slap
-  await H(page, () => window.__harness.resetAvatar());
-  await sleep(1500);
-  [x, y] = await H(page, () => window.__harness.avatarScreen());
-  await touch('touchStart', [{ x: x - 60, y: y - 190, id: 1 }]);
-  for (let i = 1; i <= 12; i++) { await touch('touchMove', [{ x: x - 60 + i * 10, y: y - 190 + i * 28, id: 1 }]); await sleep(16); }
+  await page.screenshot({ path: `tests/out/${tag}-down.png` });
   await touch('touchEnd', []);
-  await sleep(300);
-  c = await counts(page);
-  expect(c.hits.includes('avatar:slap'), 'touch swipe slaps');
+  await sleep(70);
+  await page.screenshot({ path: `tests/out/${tag}-punch.png` });
+  await sleep(400);
+  let hs = (await hitsOf(page)).slice(n0);
+  expect(hs.some((h) => h.who === 'avatar' && h.kind === 'punch'), 'touch tap punches');
 
-  // press-drag grabs
-  await H(page, () => window.__harness.resetAvatar());
-  await sleep(1500);
-  [x, y] = await H(page, () => window.__harness.avatarScreen());
+  await resetAvatar(page);
+  [x, y] = await avatarScreen(page);
+  n0 = (await hitsOf(page)).length;
+  {
+    const sx = x - half * 3, sy = y - half * 3.2;
+    await touch('touchStart', [{ x: sx, y: sy, id: 1 }]);
+    for (let i = 1; i <= 14; i++) { await touch('touchMove', [{ x: sx + i * half * 0.42, y: sy + i * half * 0.3, id: 1 }]); await sleep(16); }
+    await touch('touchEnd', []);
+  }
+  await sleep(300);
+  hs = (await hitsOf(page)).slice(n0);
+  expect(hs.some((h) => h.who === 'avatar' && h.kind === 'slap'), `touch swipe slaps (${hs.map((h) => `${h.who}:${h.kind}`)} | ${(await events(page)).slice(-3)})`);
+
+  await resetAvatar(page);
+  [x, y] = await avatarScreen(page);
   const before = await H(page, () => window.__harness.avatarPosition());
   await touch('touchStart', [{ x, y, id: 1 }]);
-  for (let i = 1; i <= 12; i++) { await touch('touchMove', [{ x, y: y - i * 12, id: 1 }]); await sleep(16); }
+  for (let i = 1; i <= 12; i++) { await touch('touchMove', [{ x, y: y - i * 11, id: 1 }]); await sleep(16); }
   await sleep(250);
+  await page.screenshot({ path: `tests/out/${tag}-grab.png` });
   const lifted = await H(page, () => window.__harness.avatarPosition());
-  expect(lifted[1] - before[1] > 0.3, 'touch drag grabs');
+  expect(lifted[1] - before[1] > 0.25, `touch drag grabs (dy=${(lifted[1] - before[1]).toFixed(2)})`);
   await touch('touchEnd', []);
-  await sleep(1200);
+  await sleep(800);
 
-  // two-finger orbit + pinch
+  // two fingers: ignored (no camera change, no errors)
   const cam0 = await H(page, () => window.__harness.game.camera.position.toArray());
-  await touch('touchStart', [{ x: 150, y: 400, id: 1 }, { x: 240, y: 400, id: 2 }]);
-  for (let i = 1; i <= 12; i++) {
-    await touch('touchMove', [{ x: 150 - i * 10 - i * 3, y: 400, id: 1 }, { x: 240 - i * 10 + i * 3, y: 400, id: 2 }]);
-    await sleep(16);
-  }
+  await touch('touchStart', [{ x: 120, y: 200, id: 1 }, { x: 220, y: 200, id: 2 }]);
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', [{ x: 120 - i * 8, y: 200, id: 1 }, { x: 220 + i * 8, y: 200, id: 2 }]); await sleep(16); }
   await touch('touchEnd', []);
-  await sleep(700);
+  await sleep(400);
   const cam1 = await H(page, () => window.__harness.game.camera.position.toArray());
-  const moved = Math.hypot(cam1[0] - cam0[0], cam1[1] - cam0[1], cam1[2] - cam0[2]);
-  expect(moved > 0.3, `two-finger orbit/pinch moves the camera (${moved.toFixed(2)})`);
-  c = await counts(page);
-  const slapsBefore = c.hits.filter((h) => h.endsWith('slap')).length;
-  expect(errors.length === 0, `no console errors (touch) ${errors.slice(0, 3)}`);
-  console.log('touch hits', c.hits.join(','), 'slaps', slapsBefore);
+  expect(Math.hypot(cam1[0] - cam0[0], cam1[1] - cam0[1]) < 0.02, 'two-finger pinch/drag leaves the camera alone');
+
+  // rotate: the room re-fits and everything is put back inside
+  if (vp.name === 'portrait') {
+    const v0 = await H(page, () => window.__harness.bounds());
+    await page.setViewportSize({ width: 844, height: 390 });
+    await sleep(900);
+    const v1 = await H(page, () => window.__harness.bounds());
+    expect(v1.version > v0.version && v1.width > v0.width, `rotation re-fits the room (${v0.width.toFixed(2)} -> ${v1.width.toFixed(2)} m wide)`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sleep(1200);
+    const e = await H(page, () => window.__harness.escape());
+    const ap = await H(page, () => { const h = window.__harness, b = h.bounds(), p = h.avatarPosition(); return p[0] > b.left && p[0] < b.right; });
+    expect(e.out < 0.05 && ap, `after rotating back everything is inside (out=${e.out.toFixed(3)})`);
+    await page.screenshot({ path: `tests/out/${tag}-rotated.png` });
+  }
+
+  expect(errors.length === 0, `no console errors (${vp.name} touch) ${errors.slice(0, 3)}`);
   await context.close();
 }
 

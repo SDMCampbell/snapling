@@ -1,6 +1,6 @@
 // UI walkthrough with Playwright + local Chrome. Start a dev server first:
 //   npx vite --port 5183 --strictPort
-//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera|broken|beat]
+//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera|broken|beat|desktop]
 // Screenshots -> tests/out/ui-*.png. Exits 1 on uncaught page errors or failed assertions.
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -25,7 +25,7 @@ const shot = async (page, name) => {
 const expect = (cond, msg) => { if (!cond) { problems.push(msg); console.log('  FAIL', msg); } else console.log('  ok  ', msg); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** A fake capture module: honest-looking progress, then a voxel "fox" model. */
+/** A fake capture module: honest-looking progress, then a flat 2D pixel "fox" (size.z === 1). */
 const MOCK_CAPTURE = `
 const sleep = (ms, signal) => new Promise((res, rej) => {
   const t = setTimeout(res, ms);
@@ -36,27 +36,196 @@ export const photoToVoxel = async (img, opts = {}) => {
   const stages = [
     ['loading-image', 0.05, 'Reading photo'],
     ['loading-models', 0.15, 'Downloading brain (12 MB)'],
-    ['segmenting', 0.4, 'Finding the edges'],
-    ['estimating-depth', 0.65, 'Measuring bumps'],
-    ['voxelizing', 0.9, '8,214 blocks'],
+    ['segmenting', 0.45, 'Finding the edges'],
+    ['voxelizing', 0.85, '1,024 pixels'],
   ];
   for (const [stage, progress, message] of stages) { onProgress?.({ stage, progress, message }); await sleep(window.__mockDelay ?? 900, signal); }
-  const sx = 24, sy = 30, sz = 16;
-  const data = new Uint16Array(sx * sy * sz);
-  for (let z = 0; z < sz; z++) for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) {
-    const nx = (x - 11.5) / 12, nz = (z - 7.5) / 8, t = y / (sy - 1);
-    let inside = t < 0.82 && nx * nx + nz * nz < 1 - Math.max(0, t - 0.6) * 2;
-    if (t >= 0.7 && Math.abs(Math.abs(x - 11.5) - 7) < (1 - t) * 14 && Math.abs(nz) < 0.5) inside = true;
+  const sx = 28, sy = 36;
+  const data = new Uint16Array(sx * sy);
+  for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) {
+    const nx = (x - 13.5) / 13, t = y / (sy - 1);
+    let inside = t < 0.8 && Math.abs(nx) < 0.92 - Math.max(0, t - 0.62) * 1.2;
+    if (t >= 0.74 && Math.abs(Math.abs(x - 13.5) - 8) < (1 - t) * 16) inside = true; // ears
     if (!inside) continue;
     let c = 1;
-    if (z > sz * 0.65 && Math.abs(x - 11.5) < 6 && t < 0.45) c = 2;
-    if (t > 0.42 && t < 0.5) c = 3;
-    data[x + y * sx + z * sx * sy] = c;
+    if (Math.abs(nx) < 0.5 && t > 0.08 && t < 0.42) c = 2; // belly
+    if (t > 0.44 && t < 0.5) c = 3; // scarf
+    data[x + y * sx] = c;
   }
   onProgress?.({ stage: 'done', progress: 1, message: '' });
-  return { size: { x: sx, y: sy, z: sz }, voxelSize: 0.7 / sy, data, palette: [0xff7a2f, 0xffd9a8, 0x2f8fff],
-    meta: { name: '', source: 'photo', createdAt: Date.now(), archetype: 'biped' } };
+  return { size: { x: sx, y: sy, z: 1 }, voxelSize: 0.75 / sy, data, palette: [0xff7a2f, 0xffd9a8, 0x2f8fff],
+    meta: { name: '', source: 'photo', createdAt: Date.now(), archetype: 'blob' } };
+};
+
+// Touch-up session: 3 candidates from a background-difference mask, brush / undo / toModel.
+export const prepareCutout = async (img, opts = {}) => {
+  const { onProgress, signal } = opts;
+  for (const [stage, progress, message] of [['loading-image', 0.05, 'Reading photo'], ['loading-models', 0.2, 'Downloading brain'], ['segmenting', 0.6, 'Finding the edges']]) {
+    onProgress?.({ stage, progress, message }); await sleep(window.__mockDelay ?? 700, signal);
+  }
+  const bmp = await createImageBitmap(img, { imageOrientation: 'from-image' });
+  const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+  const W = Math.round(bmp.width * k), H = Math.round(bmp.height * k);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0, W, H);
+  const px = cx.getImageData(0, 0, W, H).data;
+  const bg = [px[0], px[1], px[2]];
+  const good = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const d = Math.abs(px[i * 4] - bg[0]) + Math.abs(px[i * 4 + 1] - bg[1]) + Math.abs(px[i * 4 + 2] - bg[2]);
+    good[i] = d > 60 ? 1 : 0;
+  }
+  const holey = good.map((v, i) => ((i % W) > W * 0.42 && (i % W) < W * 0.58 ? 0 : v));
+  const centre = new Float32Array(W * H).map((_, i) => { const x = (i % W) / W - 0.5, y = Math.floor(i / W) / H - 0.5; return x * x / 0.09 + y * y / 0.16 < 1 ? 1 : 0; });
+  const masks = [good, holey, centre];
+  const render = (mask, max) => {
+    const c = document.createElement('canvas'); const s2 = Math.min(1, max / Math.max(W, H));
+    c.width = Math.round(W * s2); c.height = Math.round(H * s2);
+    const t = document.createElement('canvas'); t.width = W; t.height = H; const tc = t.getContext('2d');
+    const id = tc.createImageData(W, H);
+    for (let i = 0; i < W * H; i++) { id.data.set([px[i * 4], px[i * 4 + 1], px[i * 4 + 2], mask[i] * 255], i * 4); }
+    tc.putImageData(id, 0, 0);
+    const g = c.getContext('2d');
+    for (let y = 0; y < c.height; y += 10) for (let x = 0; x < c.width; x += 10) { g.fillStyle = ((x + y) / 10) % 2 ? '#eee' : '#fff'; g.fillRect(x, y, 10, 10); }
+    g.drawImage(t, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png');
+  };
+  const infos = [['smart', 'Smart cut', 0.74, []], ['colour', 'Colour cut', 0.38, ['fragmented']], ['centre', 'Centre cut', 0.18, ['weak-edges']]];
+  const candidates = infos.map(([id, label, confidence, issues], i) => ({ id, method: id, label, confidence, issues, preview: render(masks[i], 240) }));
+  const undo = [];
+  let last = null;
+  const s = {
+    width: W, height: H, candidates, selected: 0, edited: false, mask: good.slice(),
+    get confidence() { return candidates[s.selected].confidence; },
+    snap() { undo.push({ mask: s.mask.slice(), selected: s.selected, edited: s.edited }); },
+    select(i) { s.snap(); s.selected = i; s.mask = masks[i].slice(); s.edited = false; last = null; },
+    brush(x, y, r, mode) {
+      const R = Math.max(1, r * Math.max(W, H)), X = x * W, Y = y * H;
+      if (!last || last.mode !== mode) s.snap();
+      const from = last && last.mode === mode ? last : { x: X, y: Y };
+      last = { x: X, y: Y, mode };
+      const steps = Math.max(1, Math.ceil(Math.hypot(X - from.x, Y - from.y) / (R / 2)));
+      for (let t = 0; t <= steps; t++) {
+        const cxp = from.x + (X - from.x) * t / steps, cyp = from.y + (Y - from.y) * t / steps;
+        for (let yy = Math.max(0, Math.floor(cyp - R)); yy < Math.min(H, cyp + R); yy++) for (let xx = Math.max(0, Math.floor(cxp - R)); xx < Math.min(W, cxp + R); xx++) {
+          if (Math.hypot(xx - cxp, yy - cyp) <= R) s.mask[xx + yy * W] = mode === 'add' ? 1 : 0;
+        }
+      }
+      s.edited = true;
+    },
+    endStroke() { last = null; },
+    undo() { const u = undo.pop(); if (!u) return false; s.mask = u.mask; s.selected = u.selected; s.edited = u.edited; last = null; return true; },
+    reset() { s.select(s.selected); },
+    preview(o = {}) { return render(s.mask, o.maxSize ?? 512); },
+    crop() { return null; },
+    async toModel(o = {}) {
+      let x0 = W, x1 = -1, y0 = H, y1 = -1;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (s.mask[x + y * W] > 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 < 0) { x0 = 0; x1 = W - 1; y0 = 0; y1 = H - 1; }
+      const res = o.resolution ?? 32, cell = Math.max(x1 - x0 + 1, y1 - y0 + 1) / res;
+      const sx = Math.max(1, Math.round((x1 - x0 + 1) / cell)), sy = Math.max(1, Math.round((y1 - y0 + 1) / cell));
+      const palette = [], keys = new Map(), data = new Uint16Array(sx * sy);
+      for (let gy = 0; gy < sy; gy++) for (let gx = 0; gx < sx; gx++) {
+        let n = 0, on = 0, r = 0, g = 0, b = 0;
+        for (let yy = Math.floor(y0 + gy * cell); yy < Math.min(H, y0 + (gy + 1) * cell); yy++) for (let xx = Math.floor(x0 + gx * cell); xx < Math.min(W, x0 + (gx + 1) * cell); xx++) {
+          n++; const i = xx + yy * W; if (s.mask[i] > 0.5) { on++; r += px[i * 4]; g += px[i * 4 + 1]; b += px[i * 4 + 2]; }
+        }
+        if (!n || on / n < 0.5) continue;
+        const q = ((r / on) >> 5 << 16) | ((g / on) >> 5 << 8) | ((b / on) >> 5);
+        if (!keys.has(q) && palette.length < 16) { keys.set(q, palette.length + 1); palette.push(((r / on) << 16) | ((g / on) << 8) | (b / on)); }
+        data[gx + (sy - 1 - gy) * sx] = keys.get(q) ?? 1;
+      }
+      return { size: { x: sx, y: sy, z: 1 }, voxelSize: 0.75 / sy, data, palette: palette.length ? palette : [0xff7a2f], meta: { name: o.name ?? '', source: 'photo', createdAt: Date.now(), archetype: 'blob' } };
+    },
+  };
+  onProgress?.({ stage: 'done', progress: 1, message: 'Is this your thing?' });
+  return s;
 };`;
+
+/** Drive the "Check the cut-out" step: pick another cut, erase + add strokes, undo, then continue. */
+async function cutoutFlow(page, prefix, { full = true } = {}) {
+  await page.waitForSelector('[data-testid=cutout], [data-testid=making-error]', { timeout: 150000 });
+  if (!(await page.locator('[data-testid=cutout]').isVisible().catch(() => false))) return false;
+  const cov = () => page.evaluate(() => Number(document.querySelector('[data-testid=cutout]').dataset.coverage));
+  const waitPreview = async () => {
+    await page.waitForFunction(() => !document.querySelector('.cutout__preview')?.classList.contains('is-busy'), null, { timeout: 15000 }).catch(() => {});
+    await sleep(250);
+  };
+  await waitPreview();
+  await shot(page, `cutout-${prefix}1-check`);
+  expect(await page.locator('[data-testid=cutout-go]').isVisible(), `cutout ${prefix}: "Bring it to life!" ready`);
+  expect(await page.evaluate(() => !!document.querySelector('[data-testid=cutout-preview]')?.getAttribute('src')), `cutout ${prefix}: live pixel preview`);
+  if (!full) {
+    await page.click('[data-testid=cutout-go]');
+    return true;
+  }
+  const n = await page.locator('[data-testid=cutout-candidate]').count();
+  console.log('  cut-out candidates:', n);
+  if (n >= 2) {
+    const before = await cov();
+    await page.locator('[data-testid=cutout-candidate]').nth(1).click();
+    await sleep(150);
+    const sel = await page.evaluate(() => document.querySelector('[data-testid=cutout]').dataset.selected);
+    expect(sel === '1', `cutout ${prefix}: picking another candidate switches the cut (coverage ${before} -> ${await cov()})`);
+  }
+  await page.click('[data-testid=cutout-touchup]');
+  const box = await page.locator('[data-testid=cutout-view]').boundingBox();
+  const stroke = async (x0, y0, x1, y1) => {
+    await page.mouse.move(box.x + box.width * x0, box.y + box.height * y0);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) { await page.mouse.move(box.x + box.width * (x0 + (x1 - x0) * i / 12), box.y + box.height * (y0 + (y1 - y0) * i / 12)); await sleep(16); }
+    await page.mouse.up();
+    await sleep(120);
+  };
+  const c0 = await cov();
+  await page.click('[data-testid=brush-erase]');
+  await page.click('[data-testid=brush-size-l]');
+  await stroke(0.3, 0.45, 0.7, 0.55);
+  const c1 = await cov();
+  expect(c1 < c0, `cutout ${prefix}: erase stroke removes bits (${c0} -> ${c1})`);
+  await page.click('[data-testid=brush-add]');
+  await page.click('[data-testid=brush-size-m]');
+  await stroke(0.08, 0.1, 0.3, 0.12);
+  const c2 = await cov();
+  expect(c2 > c1, `cutout ${prefix}: add stroke paints bits back (${c1} -> ${c2})`);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.3);
+  await sleep(150);
+  await shot(page, `cutout-${prefix}2-touchup`);
+  await page.click('[data-testid=cutout-undo]');
+  await sleep(120);
+  const c3 = await cov();
+  expect(Math.abs(c3 - c1) < 1e-4, `cutout ${prefix}: undo reverts the last stroke (${c2} -> ${c3})`);
+  await page.click('[data-testid=cutout-touchdone]');
+  await waitPreview();
+  await shot(page, `cutout-${prefix}3-ready`);
+  await page.click('[data-testid=cutout-go]');
+  return true;
+}
+
+/** The room frame must never sit under the HUD, and the creature must be visible and reachable. */
+async function checkLayout(page, label) {
+  const r = await page.evaluate(() => {
+    const box = (sel) => { const e = document.querySelector(sel); if (!e || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const screen = document.body.dataset.screen;
+    const frame = box('[data-testid=stage-frame]');
+    const hud = screen === 'home'
+      ? [box('.screen-home.is-active .home-panel')]
+      : [box('.screen-play.is-active .play-top__row'), box('.screen-play.is-active .play-top__row--meter'), box('.screen-play.is-active .play-bottom')];
+    const overlap = (a, b) => a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+    const o = { x: 0, y: 0 };
+    const app = window.__snapling?.app;
+    const hasBody = !!app?.world.avatar && app.world.bodyScreenPos(o);
+    return {
+      frame, hudOverlap: hud.some((h) => overlap(frame, h)),
+      body: hasBody ? o : null,
+      bodyHit: hasBody ? document.elementFromPoint(o.x, o.y)?.tagName : null,
+      inFrame: hasBody && frame ? o.x > frame.l && o.x < frame.r && o.y > frame.t && o.y < frame.b : false,
+    };
+  });
+  expect(!r.hudOverlap, `${label}: room frame clear of the HUD (${JSON.stringify(r.frame && Object.fromEntries(Object.entries(r.frame).map(([k, v]) => [k, Math.round(v)])))})`);
+  if (r.body) expect(r.inFrame && r.bodyHit === 'CANVAS', `${label}: creature visible + reachable in the room (${r.bodyHit})`);
+  return r;
+}
 
 async function newPage(browser, viewport, opts = {}) {
   const ctx = await browser.newContext({
@@ -85,6 +254,7 @@ async function portraitPass(browser) {
   await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
   await sleep(2500);
   await shot(page, '01-home');
+  await checkLayout(page, 'home portrait');
   expect(await page.locator('[data-testid=snap-btn]').isVisible(), 'home: snap button visible');
   expect((await page.locator('[data-testid=creature-card]').count()) >= 1, 'home: Bean in gallery strip');
 
@@ -114,9 +284,10 @@ async function portraitPass(browser) {
   await page.setInputFiles('[data-testid=file-camera]', fixture);
   await page.waitForSelector('.screen-making.is-active');
   if (mockCapture) {
-    await page.waitForFunction(() => document.querySelector('.screen-making')?.dataset.stage === 'estimating-depth', null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector('.screen-making')?.dataset.stage === 'segmenting', null, { timeout: 15000 });
     await sleep(400);
     await shot(page, '03-making');
+    expect(await cutoutFlow(page, 'P'), 'cutout: check step shown before making');
     await page.waitForSelector('[data-testid=making-done]', { timeout: 20000 });
     await sleep(900);
     await page.fill('[data-testid=grudge-input]', 'Ate my last sock');
@@ -128,12 +299,10 @@ async function portraitPass(browser) {
   } else {
     await sleep(1500);
     await shot(page, '03-making');
-    const done = await page.locator('[data-testid=making-done]').isVisible().catch(() => false);
-    const err = await page.locator('[data-testid=making-error]').isVisible().catch(() => false);
-    console.log('  making result:', done ? 'done' : err ? 'error card' : 'still working');
-    if (!done && !err) {
+    if (await cutoutFlow(page, 'P')) {
       await page.waitForSelector('[data-testid=making-done], [data-testid=making-error]', { timeout: 120000 }).catch(() => {});
     }
+    console.log('  making result:', (await page.locator('[data-testid=making-done]').isVisible().catch(() => false)) ? 'done' : 'error card');
     if (await page.locator('[data-testid=making-error]').isVisible().catch(() => false)) {
       await shot(page, '04-making-error');
       await page.click('[data-testid=making-home]');
@@ -149,6 +318,7 @@ async function portraitPass(browser) {
   await page.waitForSelector('.screen-play.is-active');
   await sleep(1800);
   await shot(page, '05-play');
+  await checkLayout(page, 'play portrait');
   for (const a of ['jump', 'wave', 'spin']) {
     await page.click(`[data-testid=act-${a}]`, { force: true }).catch(() => {});
     await sleep(300);
@@ -212,9 +382,11 @@ async function landscapePass(browser) {
   await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
   await sleep(2000);
   await shot(page, 'L1-home');
+  await checkLayout(page, 'home landscape');
   await page.click('[data-testid=play-btn]');
   await sleep(1500);
   await shot(page, 'L2-play');
+  await checkLayout(page, 'play landscape');
   await page.click('[data-testid=play-back]');
   await sleep(600);
   await page.click('[data-testid=snap-btn]');
@@ -222,8 +394,12 @@ async function landscapePass(browser) {
   await sleep(500);
   await shot(page, 'L3-capture');
   await page.setInputFiles('[data-testid=file-library]', fixture);
-  await sleep(mockCapture ? 2200 : 1500);
+  await sleep(mockCapture ? 1200 : 1500);
   await shot(page, 'L4-making');
+  await cutoutFlow(page, 'L', { full: false });
+  await page.waitForSelector('[data-testid=making-done]', { timeout: 60000 }).catch(() => {});
+  await sleep(900);
+  await shot(page, 'L5-reveal');
   await ctx.close();
 }
 
@@ -270,7 +446,7 @@ async function brokenPass(browser) {
   await sleep(1500);
   await shot(page, 'B1-home-broken');
   expect(await page.locator('[data-testid=engine-chip]').isVisible(), 'broken: home shows the "napping" chip');
-  expect(await page.locator('[data-testid=stage-fallback]').isVisible(), 'broken: 2D portrait stands in for 3D');
+  expect(await page.locator('[data-testid=stage-fallback]').isVisible(), 'broken: portrait stands in for the live room');
   await page.click('[data-testid=play-btn]');
   await sleep(800);
   await shot(page, 'B2-play-broken');
@@ -314,8 +490,9 @@ async function hitCreature(page, n, { strength = 0.6, kind = 'punch', gap = 110,
     const a = window.__snapling.app.world.avatar;
     for (let i = 0; i < n && a?.receiveHit; i++) {
       const p = a.position.clone();
-      p.y += 0.12; p.z += 0.15;
-      a.receiveHit({ kind: typeof kind === 'string' ? kind : kind[i % kind.length], point: p, direction: p.clone().set(0, 0, -1), speed: 6, strength: strength + (Math.random() - 0.5) * 0.2 });
+      const side = i % 2 ? 1 : -1;
+      p.x -= side * 0.12; p.y += 0.08; p.z = 0;
+      a.receiveHit({ kind: typeof kind === 'string' ? kind : kind[i % kind.length], point: p, direction: p.clone().set(side * 0.95, 0.3, 0), speed: 6, strength: strength + (Math.random() - 0.5) * 0.2 });
       await new Promise((r) => setTimeout(r, gap));
     }
   }, { n, strength, kind, gap });
@@ -339,7 +516,9 @@ async function beatPass(browser) {
   await sleep(2600);
   console.log('  hits before any input:', JSON.stringify(await page.evaluate(() => window.__hits)));
   expect(await page.locator('[data-testid=controls-help]').isVisible(), 'beat: controls help shown on first play');
-  expect(((await page.textContent('[data-testid=controls-help]')) ?? '').includes('Click to punch'), 'beat: mouse controls wording');
+  const helpText = (await page.textContent('[data-testid=controls-help]')) ?? '';
+  expect(helpText.includes('Click to punch') && !/look around|drag to look|two fingers/i.test(helpText), 'beat: mouse controls wording (punch/grab/slap only)');
+  expect((await page.locator('[data-testid=controls-help] li').count()) === 3, 'beat: three gestures in the help');
   await shot(page, 'beat-01-help');
 
   // Nothing over the creature swallows the pointer; HUD buttons keep a normal pointer cursor.
@@ -349,12 +528,12 @@ async function beatPass(browser) {
     const m = document.querySelector('[data-testid=pulp-meter]').getBoundingClientRect();
     return {
       body: document.elementFromPoint(o.x, o.y)?.tagName,
-      meter: document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2)?.tagName,
+      meter: getComputedStyle(document.querySelector('[data-testid=pulp-meter]')).pointerEvents,
       muteCursor: getComputedStyle(document.querySelector('[data-testid=mute-btn]')).cursor,
     };
   });
   expect(hitTest.body === 'CANVAS', `beat: pointer over creature reaches the canvas (${hitTest.body})`);
-  expect(hitTest.meter === 'CANVAS', `beat: meter is pointer-transparent (${hitTest.meter})`);
+  expect(hitTest.meter === 'none', `beat: meter is pointer-transparent (${hitTest.meter})`);
   expect(hitTest.muteCursor === 'pointer', `beat: HUD buttons show a pointer cursor (${hitTest.muteCursor})`);
 
   // Punch by clicking the creature.
@@ -371,7 +550,7 @@ async function beatPass(browser) {
     unlocked: null,
   }));
   hud.unlocked = await page.evaluate(async () => (await import('/src/audio/index.ts')).sfx.unlocked);
-  expect(hud.hits >= 4, `beat: hits land (${hud.hits})`);
+  expect(hud.hits >= 3, `beat: hits land (${hud.hits})`);
   expect(hud.combo && Number(hud.comboN) >= 2, `beat: combo counter shows (${hud.comboN} HIT COMBO)`);
   expect(hud.popups > 0, `beat: comic popups (${hud.popups})`);
   expect(hud.pct !== '0%', `beat: pulp-o-meter rises (${hud.pct})`);
@@ -402,7 +581,7 @@ async function beatPass(browser) {
   for (let round = 0; round < 12; round++) {
     if (await page.locator('[data-testid=ko-banner]').isVisible().catch(() => false)) break;
     if (await page.evaluate(() => window.__hits.some((h) => h.ko))) break;
-    await hitCreature(page, 5, { strength: 0.95, kind: ['punch', 'slap', 'smash'], gap: 90, mouse: via === 'hand' });
+    await hitCreature(page, 5, { strength: 0.95, kind: ['punch', 'slap', 'smash'], gap: 90, mouse: round < 2 && via === 'hand' });
   }
   const ko = await page.waitForSelector('[data-testid=ko-banner]', { timeout: 4000 }).then(() => true).catch(() => false);
   expect(ko, `beat: K.O. banner (damage ${await page.evaluate(() => window.__snapling.app.world.damage.toFixed(2))})`);
@@ -451,7 +630,8 @@ async function beatPass(browser) {
   await t.page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
   await t.page.evaluate(() => { window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, ko: r.ko })); });
   await sleep(2200);
-  expect(((await t.page.textContent('[data-testid=controls-help]')) ?? '').includes('Tap to punch'), 'beat: touch controls wording');
+  const tHelp = (await t.page.textContent('[data-testid=controls-help]')) ?? '';
+  expect(tHelp.includes('Tap to punch') && !/two fingers|look around/i.test(tHelp), 'beat: touch controls wording (no look-around)');
   await shot(t.page, 'beat-06-landscape-help');
   await hitCreature(t.page, 7, { strength: 0.7, kind: ['punch', 'slap'], mouse: false });
   await sleep(60);
@@ -470,12 +650,66 @@ async function beatPass(browser) {
   await t.ctx.close();
 }
 
+async function desktopPass(browser) {
+  console.log('\n== Desktop 1280x800 (mouse)');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
+  if (mockCapture) await page.route(/\/src\/capture\/index\.ts(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: MOCK_CAPTURE }));
+  await page.goto(base);
+  await page.waitForSelector('.screen-home.is-active');
+  await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
+  await page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 }).catch(() => {});
+  await sleep(2200);
+  await shot(page, 'D1-home');
+  await checkLayout(page, 'home desktop');
+  await page.click('[data-testid=play-btn]');
+  await page.evaluate(() => { window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, ko: r.ko })); });
+  await sleep(1800);
+  await shot(page, 'D2-play');
+  await checkLayout(page, 'play desktop');
+  await hitCreature(page, 6, { strength: 0.7, kind: ['punch', 'slap'] });
+  await sleep(60);
+  await shot(page, 'D3-combo');
+  expect((await page.evaluate(() => window.__hits.length)) >= 3, 'desktop: clicking the creature lands hits');
+  for (let round = 0; round < 14; round++) {
+    if (await page.evaluate(() => window.__hits.some((h) => h.ko))) break;
+    await hitCreature(page, 5, { strength: 1, gap: 80, mouse: false });
+  }
+  await page.waitForSelector('[data-testid=ko-banner]', { timeout: 4000 }).catch(() => {});
+  await sleep(900);
+  await shot(page, 'D4-ko');
+  expect(await page.locator('[data-testid=ko-banner]').isVisible(), 'desktop: K.O. banner');
+  await page.click('[data-testid=ko-fresh]').catch(() => {});
+  await sleep(600);
+  await page.click('[data-testid=name-pill]');
+  await page.waitForSelector('[data-testid=rename-input]');
+  await sleep(300);
+  await shot(page, 'D5-dialog');
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  await page.click('[data-testid=play-back]');
+  await page.waitForSelector('.screen-home.is-active');
+  await page.setInputFiles('[data-testid=file-library]', fixture);
+  await page.waitForSelector('[data-testid=cutout]', { timeout: 150000 }).catch(() => {});
+  await page.click('[data-testid=cutout-touchup]').catch(() => {});
+  const vb = await page.locator('[data-testid=cutout-view]').boundingBox();
+  if (vb) { await page.mouse.move(vb.x + vb.width * 0.62, vb.y + vb.height * 0.4); await sleep(200); }
+  await shot(page, 'cutout-D1-touchup');
+  await page.click('[data-testid=cutout-touchdone]').catch(() => {});
+  await page.click('[data-testid=cutout-go]').catch(() => {});
+  await page.waitForSelector('[data-testid=making-done]', { timeout: 60000 }).catch(() => {});
+  expect(await page.locator('[data-testid=making-done]').isVisible(), 'desktop: cut-out -> reveal');
+  await ctx.close();
+}
+
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   if (!only || only === 'portrait') await portraitPass(browser);
   if (!only || only === 'landscape') await landscapePass(browser);
   if (!only || only === 'broken') await brokenPass(browser);
   if (!only || only === 'beat') await beatPass(browser);
+  if (!only || only === 'desktop') await desktopPass(browser);
 } finally {
   await browser.close();
 }

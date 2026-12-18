@@ -5,6 +5,7 @@
 import type { VoxelModel } from '../core/contracts';
 import { createDemoModel } from '../voxel/demo';
 import { uid } from './dom';
+import { flattenModel } from './flatten';
 import { prefs } from './platform';
 import { portraitDataUrl } from './portrait';
 import { modelToRecord, openCreatureStore, recordToModel, type CreatureStore } from './storage';
@@ -81,6 +82,17 @@ export async function createCreatures(): Promise<Creatures> {
     async load() {
       try {
         const recs = await store.list();
+        // One-time 2D migration of creatures saved by the 3D version: flatten + fresh flat portrait.
+        for (const r of recs) {
+          if (r.size[2] <= 1) continue;
+          try {
+            const m = flattenModel(recordToModel(r));
+            const next = modelToRecord(m, r.id, portraitDataUrl(m, 192));
+            next.createdAt = r.createdAt;
+            Object.assign(r, next);
+            await store.put(r);
+          } catch (err) { console.warn('[ui] 2D migration failed for', r.id, err); }
+        }
         saved = recs.map((r) => ({
           id: r.id,
           name: r.meta.name,
@@ -100,13 +112,14 @@ export async function createCreatures(): Promise<Creatures> {
       if (id === BEAN_ID) return beanModel();
       const r = await store.get(id);
       if (!r) throw new Error('That creature has wandered off (not found).');
-      return recordToModel(r);
+      return flattenModel(recordToModel(r));
     },
     async add(model) {
       if (GENERIC.test(model.meta.name ?? '')) model.meta.name = NAMES[(Math.random() * NAMES.length) | 0];
       model.meta.name = cleanName(model.meta.name);
       if (model.meta.grudge) model.meta.grudge = cleanGrudge(model.meta.grudge);
       const id = uid();
+      model = flattenModel(model);
       const portrait = portraitDataUrl(model, 192);
       const rec = modelToRecord(model, id, portrait);
       const entry: CreatureEntry = { id, name: model.meta.name, portrait: portrait || model.meta.thumbnail || '', createdAt: rec.createdAt, demo: false, grudge: model.meta.grudge ?? '' };

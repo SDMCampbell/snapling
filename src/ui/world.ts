@@ -1,5 +1,5 @@
 /**
- * The 3D world, owned by the UI: one Game + Room for the app's lifetime, and the current Avatar.
+ * The 2D world (side-view room, orthographic camera fitted by the engine), owned by the UI: one Game + Room for the app's lifetime, and the current Avatar.
  * Every call into engine/room/avatar is guarded: failures become `status`/`avatarError`
  * the UI can render, never an uncaught exception or a white screen.
  * Heavy modules (three, Jolt, avatar) are imported lazily so the UI paints first.
@@ -25,12 +25,6 @@ export interface World {
   /** Swap in a creature. Resolves true when a live avatar is in the room. Never rejects. */
   setCreature(model: VoxelModel): Promise<boolean>;
   act(action: AvatarAction): boolean;
-  /**
-   * Keep the camera on the creature (soft follow with a dead zone; height fixed so hops don't bob the view).
-   * `drop` lowers the look target so the creature sits higher on screen (room for UI below). null stops following.
-   * `screenX` (NDC, -1..1) is where the creature should sit horizontally, e.g. -0.45 when a side panel covers the right.
-   */
-  follow(drop: number | null, screenX?: number): void;
   /** Screen position (CSS px, relative to the stage) of a point just above the creature's head. */
   headScreenPos(out: { x: number; y: number }): boolean;
   pause(): void;
@@ -74,44 +68,6 @@ export function createWorld(stage: HTMLElement): World {
   let unsubMood: (() => void) | null = null;
   let unsubHit: (() => void) | null = null;
   let tmp: ThreeNS.Vector3 | null = null;
-  let focusV: ThreeNS.Vector3 | null = null;
-  let followDrop: number | null = null;
-  let followScreenX = 0;
-  let shiftNow = 0;
-  let followRaf = 0;
-  const fx = { x: 0, z: 0, init: false };
-  const DEAD_ZONE = 0.3;
-
-  const followTick = () => {
-    followRaf = requestAnimationFrame(followTick);
-    if (!game || !focusV || followDrop === null || paused) return;
-    let x = 0, z = 0, half = 0.3;
-    if (avatar && model) {
-      try {
-        const p = avatar.position;
-        if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
-        x = p.x; z = p.z;
-        half = (model.size.y * model.voxelSize) / 2;
-      } catch { return; }
-    }
-    if (!fx.init) { fx.x = x; fx.z = z; fx.init = true; }
-    const dx = x - fx.x, dz = z - fx.z;
-    const d = Math.hypot(dx, dz);
-    if (d > DEAD_ZONE) { const k = (d - DEAD_ZONE) / d; fx.x += dx * k; fx.z += dz * k; }
-    // Lateral shift along the camera's right vector so the creature lands at `followScreenX`.
-    let tx = fx.x, tz = fx.z;
-    const cam = game.camera;
-    const e = cam.matrixWorld.elements;
-    const rx = e[0], rz = e[2];
-    const rl = Math.hypot(rx, rz) || 1;
-    const dist = Math.hypot(cam.position.x - fx.x, cam.position.z - fx.z) || 2.5;
-    const halfW = dist * Math.tan((cam.fov * Math.PI) / 360) * cam.aspect;
-    const want = -followScreenX * halfW;
-    shiftNow += (want - shiftNow) * 0.08;
-    tx += (rx / rl) * shiftNow;
-    tz += (rz / rl) * shiftNow;
-    try { game.focus(focusV.set(tx, half - followDrop, tz)); } catch { /* engine hiccup */ }
-  };
 
   const changeCbs = new Set<() => void>();
   const moodCbs = new Set<(m: Mood) => void>();
@@ -130,7 +86,6 @@ export function createWorld(stage: HTMLElement): World {
       const [three, engine, roomMod] = await Promise.all([import('three'), import('../engine'), import('../room')]);
       THREE = three;
       tmp = new three.Vector3();
-      focusV = new three.Vector3();
       game = await withTimeout(engine.createGame(stage), BOOT_TIMEOUT_MS, 'Starting the 3D engine');
       try {
         room = roomMod.createRoom(game);
@@ -176,11 +131,10 @@ export function createWorld(stage: HTMLElement): World {
       const a = createAvatar(game, next);
       game.add(a);
       avatar = a;
-      fx.init = false;
       // Drop in from a little height: lands with a squish (low enough not to count as a 'smash' hit).
       const h = next.size.y * next.voxelSize;
-      try { a.placeAt(new THREE.Vector3(0, h * 0.5 + 0.18, 0.2)); } catch (e) { console.warn('[ui] placeAt:', e); }
-      try { game.burst('sparkle', new THREE.Vector3(0, h * 0.6 + 0.4, 0.2)); } catch { /* cosmetic */ }
+      try { a.placeAt(new THREE.Vector3(0, h * 0.5 + 0.18, 0)); } catch (e) { console.warn('[ui] placeAt:', e); }
+      try { game.burst('sparkle', new THREE.Vector3(0, h * 0.6 + 0.3, 0)); } catch { /* cosmetic */ }
       try { unsubMood = a.onMoodChange(emitMood); } catch { unsubMood = null; }
       if (typeof a.onHit === 'function') {
         try { unsubHit = a.onHit(emitHit); } catch (e) { console.warn('[ui] onHit:', e); unsubHit = null; }
@@ -220,12 +174,6 @@ export function createWorld(stage: HTMLElement): World {
     act(action) {
       if (!avatar) return false;
       try { avatar.act(action); return true; } catch (e) { console.warn('[ui] act failed:', e); return false; }
-    },
-    follow(drop, screenX = 0) {
-      followDrop = drop;
-      followScreenX = screenX;
-      cancelAnimationFrame(followRaf);
-      if (drop !== null) followRaf = requestAnimationFrame(followTick);
     },
     headScreenPos(out) {
       if (!game || !avatar || !tmp || !model) return false;

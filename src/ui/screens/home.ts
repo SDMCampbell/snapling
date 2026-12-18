@@ -1,5 +1,6 @@
 /** Home: the creature lives in the room behind; chunky panel with snap / upload / play + gallery strip. */
 import type { App, Screen } from '../app';
+import { layoutBox, type StageLayout } from '../stagebox';
 import { createBubble } from '../bubble';
 import { button, toast } from '../components';
 import type { CreatureEntry } from '../creatures';
@@ -37,7 +38,7 @@ export function createHome(app: App): Screen {
   const playBtn = h('button', { type: 'button', class: 'btn btn--sky btn--md', 'data-testid': 'play-btn', onClick: () => app.go('play') },
     icon('play'), playLabel);
   const engineChip = h('button', { type: 'button', class: 'chip chip--warn', hidden: true, onClick: () => app.showEngineError(), 'data-testid': 'engine-chip' },
-    icon('alert', 20), h('span', null, '3D room is napping'));
+    icon('alert', 20), h('span', null, 'Playroom is napping'));
 
   const bubble = createBubble(app, { followMood: true, topFallback: 0.3, minTop: 128 });
 
@@ -93,19 +94,25 @@ export function createHome(app: App): Screen {
   app.world.onChange(render);
   render();
 
-  // Landscape docks the panel on the right: keep the creature in the visible left part.
-  const sideLayout = matchMedia('(orientation: landscape) and (max-height: 600px)');
-  const followForLayout = () => app.world.follow(0.3, sideLayout.matches ? -0.42 : 0);
-  sideLayout.addEventListener?.('change', () => { if (app.current === 'home') followForLayout(); });
+  // The room lives above the panel (portrait) or left of it (landscape / desktop, panel docked right).
+  const stage = (): StageLayout => {
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const p = layoutBox(panel);
+    if (!p.visible) return { top: 0, right: 0, bottom: 0, left: 0, framed: false };
+    const docked = p.top < vh * 0.4 && p.left > vw * 0.3;
+    if (docked) return { top: 0, right: Math.max(0, vw - p.left + 6), bottom: 0, left: 0, framed: false };
+    return { top: 0, right: 0, bottom: Math.max(0, vh - p.top + 6), left: 0, framed: false };
+  };
 
   let greeted = false;
   let memWarned = false;
   return {
     el,
+    stage,
+    stageWatch: [panel],
     enter() {
       render();
       app.world.resume();
-      followForLayout();
       bubble.start();
       if (!greeted) {
         greeted = true;
