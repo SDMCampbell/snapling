@@ -166,13 +166,36 @@ export interface GrabHandle {
 // Hits, damage, hand (the "beat it up" loop)
 // ---------------------------------------------------------------------------
 
-export type BurstKind = 'dust' | 'sparkle' | 'stars' | 'impact' | 'debris';
+export type BurstKind = 'dust' | 'sparkle' | 'stars' | 'impact' | 'debris'
+  | 'spark'   // electric sparks (taser)
+  | 'splash'  // water droplets (spray bottle, wet rag)
+  | 'feather';// floaty feathers (tickle)
 
 /**
  * 'punch' = click/tap jab, 'slap' = swiping hand passes through it,
  * 'smash' = the creature itself slammed into floor/wall/ceiling (after a throw).
  */
-export type HitKind = 'punch' | 'slap' | 'smash';
+export type HitKind =
+  | 'punch' | 'slap' | 'smash'
+  | 'whack'   // blunt swing/overhead: mallet (squash flat), bat (launch), frying pan (bonk)
+  | 'zap'     // taser: sent repeatedly (~10/s) while held on the creature; strength per tick is small
+  | 'splash'  // water: makes it wet (wet amplifies zaps), little/no damage
+  | 'whip'    // wet rag / towel snap: sharp sting at the tip
+  | 'tickle'; // feather: no damage, makes it giggle/squirm
+
+/**
+ * The toolbox. 'hand' is the default glove. Tools change the cursor art, the gestures and the
+ * HitInfo they produce; the creature reacts per kind and per tool.
+ */
+export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'water' | 'rag' | 'feather';
+
+export interface ToolInfo {
+  id: ToolId;
+  name: string;        // "Boxing gloves"
+  blurb: string;       // one line: "Big, bouncy haymakers"
+  /** How to use it, per input type, shown in the toolbox and help. */
+  howTo: { mouse: string; touch: string };
+}
 
 export interface HitInfo {
   kind: HitKind;
@@ -184,6 +207,8 @@ export interface HitInfo {
   speed: number;
   /** Normalised 0..1 (0.1 = light tap, 1 = hardest). Drives damage, juice and sound. */
   strength: number;
+  /** Which tool produced it ('hand' for the glove; smashes carry the tool that launched it, or 'hand'). */
+  tool: ToolId;
 }
 
 export interface HitResult extends HitInfo {
@@ -197,9 +222,12 @@ export interface HitResult extends HitInfo {
   voxelsLost: number;
 }
 
-export type HandEventType = 'grab' | 'release' | 'throw' | 'swing' | 'punch' | 'whiff';
+export type HandEventType = 'grab' | 'release' | 'throw' | 'swing' | 'punch' | 'whiff'
+  | 'tool-start' | 'tool-stop'  // continuous tools (taser buzzing, water spraying) start/stop
+  | 'equip';                    // tool changed
 export interface HandEvent {
   type: HandEventType;
+  tool: ToolId;
   /** Hand speed m/s at the moment of the event. */
   speed: number;
   point: THREE.Vector3;
@@ -230,6 +258,10 @@ export interface Game {
   hitStop(ms: number): void;
   /** Hand gestures (for sound/HUD). */
   onHand(cb: (e: HandEvent) => void): () => void;
+  /** The toolbox: all tools, in display order. */
+  readonly tools: readonly ToolInfo[];
+  readonly tool: ToolId;
+  setTool(id: ToolId): void;
   /** Subscribe to taps that did not start a grab. */
   onTap(cb: (e: TapEvent) => void): () => void;
   /** Where the player's finger currently is in world space (for "look at me"), or null. */
@@ -250,7 +282,10 @@ export type Mood =
   | 'idle' | 'curious' | 'happy' | 'dizzy' | 'scared' | 'sleepy'
   | 'hurt'   // just got hit
   | 'angry'  // hit repeatedly: glares, puffs up, taunts
-  | 'ko';    // damage reached 1: X eyes, limp, stars; still throwable
+  | 'ko'     // damage reached 1: X eyes, limp, stars; still throwable
+  | 'shocked'// being tased: rigid jitter, hair-on-end, teeth chattering
+  | 'giggly' // tickled with the feather
+  | 'soggy'; // soaking wet: sulky, shivering
 
 export interface Avatar extends Entity {
   readonly model: VoxelModel;
@@ -268,6 +303,15 @@ export interface Avatar extends Entity {
   onHit(cb: (r: HitResult) => void): () => void;
   /** Restore to a fresh, undamaged creature (rest shape, colors, voxels, mood). */
   heal(): void;
+  /** Lingering tool effects, each 0..1 and decaying over time. */
+  readonly status: Readonly<AvatarStatus>;
+}
+
+export interface AvatarStatus {
+  wet: number;       // from water/rag: drips, shivers, darker colours; amplifies zaps
+  charged: number;   // from the taser: jitters, sparks, frazzled
+  flattened: number; // from the mallet: squashed flat, slowly springs back
+  scorched: number;  // from big zaps: sooty pixels (heals with heal())
 }
 
 /** Implemented in src/avatar/index.ts */
