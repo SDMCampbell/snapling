@@ -10,12 +10,12 @@
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 2,
-  "strongest_version": 2,
+  "last_completed_version": 3,
+  "strongest_version": 3,
   "in_progress_round": null,
-  "next_round_brief": "Purpose: cathartic, funny stress relief: turn the object that wronged you into a creature and beat it up. Audience: casual phone players (and desktop mouse players) wanting a few satisfying minutes. Strongest: v2 = v1 (K.O. rounds, time vs best) + first-play coach (one move at a time in the room, pulsing target on the creature, Tools button pulses on the last step; ~10 s to complete; help card only via ?). Learned: both kept changes were about removing big cards from over the room and giving one clear thing to do. Protect: hit feel, status effects, KO->round loop, the coach. Next: visual style. The room is a plain pink polka-dot wall with a brick floor and a white rail; at 390x844 the tall empty wall is ~60% of the screen. Try room art that gives the space character (a window, a shelf, a framed grudge poster, a lamp) without stealing attention from the creature, and check it with a pulped creature and popups. Directions so far: core-interaction (v1), onboarding (v2). Still to try: visual style/room art, feel/juice, toolbox usability.",
+  "next_round_brief": "Purpose: cathartic, funny stress relief: turn the object that wronged you into a creature and beat it up. Audience: casual phone players (and desktop mouse players) wanting a few satisfying minutes. Strongest: v3 = v2 (K.O. rounds + first-play coach) + pixel-art room decor (window, WANTED poster drawn from the current creature’s own pixels; sized to the room so both fit on a 390 px phone). Learned: pixel-art decor must stay axis-aligned and at integer-ish scale or thin strokes vanish; decor reads well behind popups. Protect: hit feel, status effects, KO->round loop, coach, decor. Next: feel/juice. A punch currently gives popup + combo + edge flash only on strong hits; check what the hand already does (hit-stop, shake in src/hand/tuning.ts) and try making the room itself react to hits (e.g. the poster and window rattle, dust falls, a hard throw into the wall cracks/tilts the poster) so impacts feel heavier. Directions so far: core-interaction (v1), onboarding (v2), visual-style (v3). Still to try: feel/juice, toolbox usability.",
   "last_cycle_review": null,
   "unverified": [],
   "next_run_starting_brief": null,
-  "updated": "2026-12-18T18:28:59-05:00"
+  "updated": "2026-12-18T18:36:47-05:00"
 }

@@ -68,6 +68,7 @@ export function createWorld(stage: HTMLElement): World {
   let error: unknown = null;
   let game: Game | null = null;
   let room: Entity | null = null;
+  let setRoomPoster: ((m: VoxelModel | null) => void) | null = null;
   let avatar: Avatar | null = null;
   let avatarError: unknown = null;
   let model: VoxelModel | null = null;
@@ -112,6 +113,7 @@ export function createWorld(stage: HTMLElement): World {
       try {
         room = roomMod.createRoom(game);
         game.add(room);
+        setRoomPoster = roomMod.setRoomPoster;
       } catch (err) {
         // A missing room is survivable: the creature can still be shown.
         console.warn('[ui] room failed:', err);
@@ -167,6 +169,7 @@ export function createWorld(stage: HTMLElement): World {
       if (typeof a.onHit === 'function') {
         try { unsubHit = a.onHit(emitHit); } catch (e) { console.warn('[ui] onHit:', e); unsubHit = null; }
       }
+      try { setRoomPoster?.(next); } catch { /* cosmetic */ }
       emitMood(safeMood(a));
       emit();
       return true;

@@ -1,5 +1,5 @@
 {
-  "current_best": 2,
+  "current_best": 3,
   "versions": [
     {
       "version": 0,
@@ -35,6 +35,18 @@
       "featured": true,
       "note": "The How-to-vent card used to cover the top third of the room on a phone for 9 seconds, listing every gesture at once. Now a one-line coach at the top of the room and a pulsing target on the creature teach one move at a time, moving on as soon as you do it (about 10 seconds to finish). The ? button still has the full help.",
       "path": "versions/v2/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 3,
+      "cycle": 1,
+      "title": "Room decor: window and a WANTED poster",
+      "direction": "visual-style",
+      "hypothesis": "A player notices the room has character (a sunny window, a WANTED poster with their own creature on it) without the decor competing with the creature or the hit popups.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The room was a blank dotted wall. Now pixel-art decor drawn at the creature’s pixel scale gives it a story: a curtained window with sky and clouds, and a WANTED poster whose mugshot is the creature you are beating up (it updates for every new photo).",
+      "path": "versions/v3/index.html",
       "date": "2026-12-18"
     }
   ]

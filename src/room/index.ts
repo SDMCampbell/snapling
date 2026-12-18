@@ -5,6 +5,16 @@ import {
   getRoomBounds, getStageFrame, getStageView, onRoomBoundsChange, type RoomBounds,
 } from '../engine/bounds';
 import { ROOM_PALETTE, createRoomMaterial } from './material';
+import { createDecor, type Decor } from './decor';
+import type { VoxelModel } from '../core/contracts';
+
+/** The live room's decor and the creature to show on its WANTED poster (set by the UI). */
+let liveDecor: Decor | null = null;
+let posterModel: VoxelModel | null = null;
+export function setRoomPoster(model: VoxelModel | null): void {
+  posterModel = model;
+  try { liveDecor?.setPoster(model); } catch (e) { console.warn('[room] poster:', e); }
+}
 
 const COLLIDER_THICKNESS = 1; // thick so nothing tunnels through
 const COLLIDER_DEPTH = 2; // half-extent on Z: covers the z = 0 plane generously
@@ -37,6 +47,11 @@ export const createRoom: CreateRoom = (game) => {
   back.frustumCulled = false;
   back.renderOrder = -10;
   group.add(back);
+
+  const decor = createDecor();
+  group.add(decor.group);
+  liveDecor = decor;
+  if (posterModel) decor.setPoster(posterModel);
 
   const shadowMat = new THREE.ShadowMaterial({ color: 0x6e3448, opacity: 0.16, depthWrite: false });
   const catcher = new THREE.Mesh(quad, shadowMat);
@@ -120,6 +135,8 @@ export const createRoom: CreateRoom = (game) => {
     u.uBounds.value.set(b.left, b.right, b.floor, b.ceiling);
     u.uFrame.value.set(f.wall, f.floorBand, f.ceilingBand, CORNER_RADIUS);
     u.uPxPerM.value = b.pxPerMeter;
+    // same wainscot height as the backdrop shader
+    decor.layout(b, b.floor + Math.min(0.7, Math.max(0.42, (b.ceiling - b.floor) * 0.2)), BACKDROP_Z + 0.005);
 
     key.target.position.set(mx, my, 0);
     key.position.copy(key.target.position).addScaledVector(LIGHT_DIR, 10);
@@ -153,6 +170,8 @@ export const createRoom: CreateRoom = (game) => {
       clearColliders();
       quad.dispose();
       backMat.dispose();
+      decor.dispose();
+      if (liveDecor === decor) liveDecor = null;
       shadowMat.dispose();
       key.shadow.map?.dispose();
       key.dispose();
