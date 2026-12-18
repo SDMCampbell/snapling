@@ -1,5 +1,5 @@
 {
-  "current_best": 0,
+  "current_best": 1,
   "versions": [
     {
       "version": 0,
@@ -11,6 +11,18 @@
       "featured": true,
       "note": "The game before the refinement run: photo to 2D pixel creature, beat-up hand, toolbox of nine tools.",
       "path": "versions/v0/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 1,
+      "cycle": 1,
+      "title": "K.O. rounds: beat your best time",
+      "direction": "core-interaction",
+      "hypothesis": "After a K.O. a player sees their time against their best and starts Round 2 with one tap, so there is a reason to keep hitting after the first 7 seconds.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The K.O. card used to cover the whole room and end the fun. Now it sits above the pulped creature, shows your time against your best (NEW BEST!), and Round 2 brings the critter back with a ROUND 2 / FIGHT! call-out and a comeback line.",
+      "path": "versions/v1/index.html",
       "date": "2026-12-18"
     }
   ]

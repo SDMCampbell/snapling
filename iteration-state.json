@@ -1,18 +1,21 @@
 {
   "project": "Snapling",
   "goal": "Snapling is a mobile-first 2D browser game (PWA, also played with a mouse on desktop): you photograph a real object that has wronged you (a broken washer, a stubbed-toe table), the game cuts it out and turns it into a living, wobbly pixel creature in a blank room, and you vent by beating it up with a hand cursor and a toolbox (boxing gloves, mallet, bat, frying pan, taser, spray bottle, wet rag, feather). It is for anyone who wants a funny, cathartic, satisfying few minutes of stress relief. The experience must feel juicy and immediate (every hit lands with weight, sound and reaction), look charming and cohesive, and be effortless to pick up on a phone.",
-  "settings": { "rounds_per_cycle": 6, "cycles_per_run": 6 },
+  "settings": {
+    "rounds_per_cycle": 6,
+    "cycles_per_run": 6
+  },
   "snapshot_dir": "public/versions",
   "timeline_data": "public/versions/timeline.json",
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 0,
-  "strongest_version": 0,
+  "last_completed_version": 1,
+  "strongest_version": 1,
   "in_progress_round": null,
-  "next_round_brief": "Purpose: cathartic, funny stress relief: turn the object that wronged you into a creature and beat it up. Audience: casual phone players (and desktop mouse players) wanting a few satisfying minutes. Before round 1: build the in-game timeline viewer (open from home screen and from /?timeline=N). Round 1: play the current game at 1280x800 and 390x844 end to end (home, demo creature or photo, beat-up, toolbox) and pick the weakest part of the core loop. Protect: the hit feel and the toolbox's status effects (wet, charged, flattened, scorched).",
+  "next_round_brief": "Purpose: cathartic, funny stress relief: turn the object that wronged you into a creature and beat it up. Audience: casual phone players (and desktop mouse players) wanting a few satisfying minutes. Strongest: v1 (K.O. rounds: KO card above the pulped creature, time vs best, Round N with ROUND/FIGHT call-out). Learned in v1: a K.O. comes in ~7-9 s / ~35 taps, so the loop is short; a goal (beat your time) plus one-tap rounds makes it repeatable without blocking the creature. Protect: hit feel, status effects, the KO->round loop. Next: the first 30 seconds on a phone. In v0/v1 the How-to-vent card covers the top third of the room for 9 s on a 390x844 phone (and hides the combo counter); try teaching one move at a time, in the room, next to the creature (tap -> hold & throw -> toolbox), so a new phone player sees the room unobstructed. Directions so far this cycle: core-interaction. Still to try: onboarding, visual style/room art, feel/juice, toolbox usability.",
   "last_cycle_review": null,
   "unverified": [],
   "next_run_starting_brief": null,
-  "updated": "2026-12-18T16:00:00-05:00"
+  "updated": "2026-12-18T18:20:42-05:00"
 }

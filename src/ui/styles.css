@@ -661,44 +661,83 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
 @keyframes edge-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
 
 .ko-host:empty { display: none; }
+/* The K.O. result sits over the room only (top-aligned): the pulped creature stays visible on the floor,
+   and the HUD (Fresh, toolbox) stays usable. */
 .ko-host {
-  position: absolute; inset: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: calc(var(--st) + 16px) calc(var(--sr) + 16px) calc(var(--sb) + 16px) calc(var(--sl) + 16px);
-  background: radial-gradient(circle at 50% 40%, rgba(255, 210, 63, 0.35), rgba(42, 33, 64, 0.55));
+  position: absolute;
+  top: var(--stage-top, 0px); right: var(--stage-right, 0px); bottom: var(--stage-bottom, 0px); left: var(--stage-left, 0px);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  padding: 10px 12px;
+  border-radius: 26px;
+  background: radial-gradient(circle at 50% 30%, rgba(255, 210, 63, 0.3), rgba(42, 33, 64, 0.28) 70%);
   pointer-events: auto;
   animation: fade-in 0.3s ease-out both;
   z-index: 6;
+  overflow: hidden;
 }
 .screen-play.is-ko :is(.bubble, .combo, .controls-help) { visibility: hidden; }
 @keyframes fade-in { from { opacity: 0; } }
-.ko { display: flex; flex-direction: column; align-items: center; width: min(100%, 400px); max-height: 100%; }
+.ko { display: flex; flex-direction: column; align-items: center; width: min(100%, 420px); max-height: 100%; }
 .ko.is-out { animation: ko-out 0.25s ease-in forwards; }
 @keyframes ko-out { to { opacity: 0; transform: scale(0.9); } }
 .ko__title {
-  font: 700 clamp(84px, 30vw, 132px) / 1 var(--font);
+  font: 700 clamp(64px, 20vw, 104px) / 1 var(--font);
   color: var(--coral);
   -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill;
   text-shadow: 0 8px 0 var(--ink);
   rotate: -7deg;
-  margin-bottom: -18px;
+  margin-bottom: -16px;
   position: relative; z-index: 1;
   animation: ko-slam 0.6s var(--spring) both;
 }
 @keyframes ko-slam { 0% { transform: scale(3); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; } }
 .ko__card {
   width: 100%;
-  display: flex; flex-direction: column; gap: 14px;
-  padding: 30px 18px 18px;
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 24px 14px 14px;
   text-align: center;
   animation: pop-in 0.45s var(--spring) 0.25s both;
 }
-.ko__sub { font: 600 19px var(--font); }
-.ko__stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.ko__stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 4px; border-radius: 16px; background: var(--cream); border: 2px solid var(--ink-faint); }
-.ko__value { font: 700 28px / 1 var(--font); font-variant-numeric: tabular-nums; }
-.ko__label { font: 500 14px var(--font); color: var(--ink-soft); }
-.ko__actions { display: grid; gap: 10px; }
+.ko__sub { font: 600 17px var(--font); display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.ko__round { font-size: 13px; padding: 2px 9px; border-radius: 999px; background: var(--ink); color: var(--sun); letter-spacing: 0.04em; text-transform: uppercase; }
+.ko__record {
+  display: inline-flex; align-self: center; align-items: center; gap: 6px;
+  padding: 4px 12px; border-radius: 999px; border: 2px solid var(--ink-faint);
+  font: 600 15px var(--font); color: var(--ink-soft); background: var(--cream);
+}
+.ko__record--best { background: var(--sun); color: var(--ink); border-color: var(--ink); animation: record-pop 0.6s var(--spring) 0.5s both; }
+.ko__record--first { background: var(--mint-l); color: var(--ink); }
+@keyframes record-pop { 0% { transform: scale(0.4) rotate(-8deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.ko__stats { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 8px; }
+.ko__stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; border-radius: 16px; background: var(--cream); border: 2px solid var(--ink-faint); }
+.ko__stat--time { background: var(--sun-l); border-color: var(--ink); }
+.ko__value { font: 700 26px / 1 var(--font); font-variant-numeric: tabular-nums; }
+.ko__label { font: 500 13px var(--font); color: var(--ink-soft); }
+.ko__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ko__actions .ko__next { grid-column: 1 / -1; }
+.ko__actions .btn { min-height: 50px; font-size: 16px; padding: 0 8px; }
+.ko__actions .ko__next { min-height: 56px; font-size: 19px; }
+
+/* Round chip in the meter + the "ROUND 2 / FIGHT!" call-out over the room */
+.pulp.has-round .pulp__name { display: none; }
+.pulp.has-round .pulp__round { margin-left: auto; }
+.pulp__pct { flex: none; }
+.pulp__round { flex: none; font: 700 11px var(--font); padding: 2px 7px; border-radius: 999px; background: var(--ink); color: var(--sun); letter-spacing: 0.04em; text-transform: uppercase; align-self: center; }
+.round-call {
+  position: absolute;
+  top: var(--stage-top, 0px); right: var(--stage-right, 0px); bottom: var(--stage-bottom, 0px); left: var(--stage-left, 0px);
+  display: grid; place-items: center; align-content: center; gap: 4px;
+  pointer-events: none; opacity: 0;
+}
+.round-call.is-on { animation: round-call 1.5s ease-out both; }
+.round-call span {
+  font: 700 clamp(44px, 12vw, 84px) / 1 var(--font); color: var(--sun);
+  -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; text-shadow: 0 6px 0 var(--ink);
+}
+.round-call__b { color: var(--coral) !important; font-size: clamp(56px, 16vw, 110px) !important; rotate: -5deg; }
+.round-call.is-on .round-call__a { animation: ko-slam 0.45s var(--spring) both; }
+.round-call.is-on .round-call__b { animation: ko-slam 0.45s var(--spring) 0.45s both; }
+@keyframes round-call { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
 /* Controls help */
 .controls-help {
@@ -1362,13 +1401,14 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
   .controls-help__title { font-size: 16px; margin-bottom: 4px; }
   .controls-help ul { gap: 2px; }
   .controls-help li { font-size: 15px; }
-  .ko-host { flex-direction: row; gap: 10px; }
+  .ko-host { flex-direction: row; gap: 10px; justify-content: center; }
   .ko { flex-direction: row; width: min(100%, 780px); align-items: center; }
-  .ko__title { font-size: 84px; margin: 0 -14px 0 0; flex: none; }
-  .ko__value { font-size: 24px; }
+  .ko__title { font-size: 72px; margin: 0 -14px 0 0; flex: none; }
+  .ko__value { font-size: 22px; }
   .ko__actions .ico { display: none; }
-  .ko__card { padding: 16px; gap: 10px; }
+  .ko__card { padding: 12px; gap: 8px; }
   .ko__actions { grid-template-columns: 1fr 1fr 1fr; }
+  .ko__actions .ko__next { grid-column: auto; min-height: 50px; font-size: 16px; }
   .ko__actions .btn { font-size: 15px; padding: 0 8px; }
   .play-status { left: auto; right: calc(var(--sr) + 14px); bottom: calc(var(--sb) + 12px); width: min(400px, 50vw); }
   .play-status .error-card { max-height: calc(var(--app-h) - 100px); overflow-y: auto; }

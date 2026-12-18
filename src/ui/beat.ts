@@ -60,6 +60,15 @@ export interface BeatStats {
   hits: number;
   bestCombo: number;
   firstHitAt: number;
+  /** Round number for this creature this session (a heal after a K.O. starts the next round). */
+  round: number;
+}
+
+/** Best (fastest) K.O. time in seconds per creature, kept on this device. */
+const bestKoKey = (id: string) => `bestKo:${id}`;
+function readBestKo(id: string): number | null {
+  const v = parseFloat(prefs.get(bestKoKey(id)) ?? '');
+  return Number.isFinite(v) && v > 0 ? v : null;
 }
 
 export function isMouseDevice(): boolean {
@@ -114,17 +123,20 @@ export interface BeatHud {
   showHelp(auto: boolean): void;
   toggleHelp(): void;
   heal(): void;
+  /** Called when a new round starts (heal after a K.O.), with the new round number. */
+  onRound(fn: (round: number) => void): void;
 }
 
 export function createBeatHud(app: App): BeatHud {
   // ---- Pulp-o-meter --------------------------------------------------------
   const nameEl = h('span', { class: 'pulp__name' });
+  const roundEl = h('span', { class: 'pulp__round', hidden: true, 'data-testid': 'round-chip' });
   const pctEl = h('span', { class: 'pulp__pct' }, '0%');
   const fill = h('div', { class: 'pulp__fill' });
   const trail = h('div', { class: 'pulp__trail' });
   const grudgeEl = h('p', { class: 'pulp__grudge' });
   const meter = h('div', { class: 'pulp', 'data-testid': 'pulp-meter', role: 'meter', 'aria-label': 'Pulp-o-meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
-    h('div', { class: 'pulp__head' }, h('span', { class: 'pulp__label' }, 'PULP-O-METER'), nameEl, pctEl),
+    h('div', { class: 'pulp__head' }, h('span', { class: 'pulp__label' }, 'PULP-O-METER'), nameEl, roundEl, pctEl),
     h('div', { class: 'pulp__bar' }, trail, fill, h('div', { class: 'pulp__ticks', 'aria-hidden': 'true' })),
     grudgeEl,
   );
@@ -158,9 +170,10 @@ export function createBeatHud(app: App): BeatHud {
 
   // ---- Layer: popups, edge flash, KO banner ---------------------------------
   const popups = h('div', { class: 'popups', 'aria-hidden': 'true' });
+  const roundCall = h('div', { class: 'round-call', 'aria-hidden': 'true' });
   const flash = h('div', { class: 'edge-flash', 'aria-hidden': 'true' });
   const koHost = h('div', { class: 'ko-host' });
-  const layer = h('div', { class: 'beat-layer' }, flash, popups);
+  const layer = h('div', { class: 'beat-layer' }, flash, popups, roundCall);
   const setKoOpen = (open: boolean) => {
     koOpen = open;
     koHost.closest('.screen')?.classList.toggle('is-ko', open);
@@ -169,7 +182,9 @@ export function createBeatHud(app: App): BeatHud {
   // ---- Controls help ------------------------------------------------------
   const help = h('div', { class: 'controls-help', hidden: true, 'data-testid': 'controls-help', role: 'note' });
 
-  const stats: BeatStats = { hits: 0, bestCombo: 0, firstHitAt: 0 };
+  const stats: BeatStats = { hits: 0, bestCombo: 0, firstHitAt: 0, round: 1 };
+  let koThisRound = false;
+  const roundFns: ((n: number) => void)[] = [];
   let comboCount = 0;
   let comboTimer = 0;
   let shown = 0; // displayed damage (smoothed)
@@ -184,6 +199,10 @@ export function createBeatHud(app: App): BeatHud {
   const renderMeterText = () => {
     const e = app.creatures.active;
     nameEl.textContent = e.name;
+    roundEl.hidden = stats.round < 2;
+    roundEl.textContent = `Rd ${stats.round}`;
+    roundEl.title = `Round ${stats.round}`;
+    meter.classList.toggle('has-round', stats.round >= 2);
     grudgeEl.textContent = e.grudge ? `Crime: ${e.grudge}` : '';
     grudgeEl.hidden = !e.grudge;
   };
@@ -314,34 +333,56 @@ export function createBeatHud(app: App): BeatHud {
   const showKo = () => {
     if (koOpen || app.current !== 'play') return;
     setKoOpen(true);
+    koThisRound = true;
     help.hidden = true;
     const secs = stats.firstHitAt ? (performance.now() - stats.firstHitAt) / 1000 : 0;
     const name = app.creatures.active.name;
+    const id = app.creatures.activeId;
+    const prevBest = readBestKo(id);
+    const isBest = secs > 0 && (prevBest === null || secs < prevBest);
+    if (isBest) prefs.set(bestKoKey(id), secs.toFixed(2));
     const close = () => {
       setKoOpen(false);
       card.classList.add('is-out');
       setTimeout(() => clear(koHost), 250);
     };
-    const stat = (label: string, value: string, testid: string) =>
-      h('div', { class: 'ko__stat' }, h('span', { class: 'ko__value', 'data-testid': testid }, value), h('span', { class: 'ko__label' }, label));
+    const stat = (label: string, value: string, testid: string, cls = '') =>
+      h('div', { class: `ko__stat ${cls}`.trim() }, h('span', { class: 'ko__value', 'data-testid': testid }, value), h('span', { class: 'ko__label' }, label));
+    const record = prevBest === null
+      ? h('p', { class: 'ko__record ko__record--first', 'data-testid': 'ko-record' }, `First K.O. on ${name}! Beat ${secs.toFixed(1)}s next round.`)
+      : isBest
+        ? h('p', { class: 'ko__record ko__record--best', 'data-testid': 'ko-record' }, icon('star', 18), `NEW BEST! ${(prevBest - secs).toFixed(1)}s faster`)
+        : h('p', { class: 'ko__record', 'data-testid': 'ko-record' }, `Best: ${prevBest.toFixed(1)}s · ${(secs - prevBest).toFixed(1)}s off the pace`);
+    const next = stats.round + 1;
     const card = h('div', { class: 'ko', role: 'dialog', 'aria-label': 'Knock out', 'data-testid': 'ko-banner' },
       h('div', { class: 'ko__title', 'aria-hidden': 'true' }, 'K.O.!'),
       h('div', { class: 'card ko__card' },
-        h('p', { class: 'ko__sub' }, `${name} has been pulped.`),
+        h('p', { class: 'ko__sub' }, h('span', { class: 'ko__round' }, `Round ${stats.round}`), `${name} has been pulped.`),
+        record,
         h('div', { class: 'ko__stats' },
+          stat('time to K.O.', `${secs.toFixed(1)}s`, 'ko-time', 'ko__stat--time'),
           stat('total hits', String(stats.hits), 'ko-hits'),
           stat('best combo', String(stats.bestCombo), 'ko-combo'),
-          stat('time to K.O.', `${secs.toFixed(1)}s`, 'ko-time'),
         ),
         h('div', { class: 'ko__actions' },
-          button({ label: 'Fresh one', icon: 'heart', variant: 'primary', size: 'md', className: 'btn--block', testid: 'ko-fresh', onClick: () => { close(); hud.heal(); } }),
-          button({ label: 'Keep whacking', icon: 'fist', variant: 'pink', size: 'md', className: 'btn--block', testid: 'ko-keep', onClick: close }),
-          button({ label: 'Snap another', icon: 'camera', variant: 'ghost', size: 'md', className: 'btn--block', testid: 'ko-snap', onClick: () => { close(); app.go('capture'); } }),
+          button({ label: `Round ${next}`, icon: 'fist', variant: 'primary', size: 'md', className: 'btn--block ko__next', testid: 'ko-fresh', onClick: () => { close(); hud.heal(); } }),
+          button({ label: 'Keep whacking', variant: 'pink', size: 'md', className: 'btn--block', testid: 'ko-keep', onClick: close }),
+          button({ label: 'Snap another', variant: 'secondary', size: 'md', className: 'btn--block', testid: 'ko-snap', onClick: () => { close(); app.go('capture'); } }),
         ),
       ),
     );
     clear(koHost);
     koHost.appendChild(card);
+    requestAnimationFrame(() => card.querySelector<HTMLElement>('.ko__next')?.focus({ preventScroll: true }));
+  };
+
+  /** Fighting-game call-out over the room: "ROUND 2" then "FIGHT!". */
+  const callRound = (n: number) => {
+    clear(roundCall);
+    const a = h('span', { class: 'round-call__a' }, `ROUND ${n}`);
+    const b = h('span', { class: 'round-call__b' }, 'FIGHT!');
+    roundCall.append(a, b);
+    restart(roundCall, 'is-on');
   };
 
   // ---- Help ------------------------------------------------------------------
@@ -383,6 +424,8 @@ export function createBeatHud(app: App): BeatHud {
       setKoOpen(false);
     },
     reset() {
+      stats.round = 1;
+      koThisRound = false;
       stats.hits = 0; stats.bestCombo = 0; stats.firstHitAt = 0;
       comboCount = 0;
       combo.classList.remove('is-on');
@@ -399,14 +442,23 @@ export function createBeatHud(app: App): BeatHud {
       if (auto) helpTimer = window.setTimeout(() => { help.hidden = true; }, 9000);
       prefs.set('helpSeen', '1');
     },
+    onRound(fn) { roundFns.push(fn); },
     toggleHelp() {
       if (help.hidden) hud.showHelp(false); else help.hidden = true;
     },
     heal() {
+      const newRound = koThisRound;
+      const round = newRound ? stats.round + 1 : stats.round;
       if (app.world.heal()) {
         sfx.heal();
         hud.reset();
+        stats.round = round;
+        renderMeterText();
         buzz([10, 30, 10]);
+        if (newRound) {
+          callRound(round);
+          for (const fn of roundFns) fn(round);
+        }
       }
     },
   };
