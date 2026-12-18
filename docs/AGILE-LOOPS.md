@@ -1,0 +1,66 @@
+# Agile Loops run: how a cycle is run in this repo
+
+This is the working brief for whoever runs a cycle (6 rounds) of the Agile Loops refinement run on
+Snapling. The run's state lives in `iteration-state.json` (counters, strongest version, the brief for
+the next round); the version history lives in `public/versions/timeline.json`.
+
+The skill's own rules are in the Agile Loops skill folder (`SKILL.md`, `references/round-protocol.md`,
+`references/state-file.md`, `references/timeline.md`, `references/cycle-review-and-finish.md`).
+Read them first. This file only adds what is specific to Snapling.
+
+## The game
+
+- 2D only (three.js orthographic camera, Jolt physics locked to the XY plane). Never reintroduce 3D.
+- Read `README.md`, `docs/PLAN.md` and `docs/PLAN-2D.md` for the architecture. Shared interfaces are in
+  `src/core/contracts.ts`; change them only when an experiment truly needs it, and keep every module
+  compiling.
+- Modules: `src/engine`, `src/room`, `src/hand` (cursor hand and toolbox tools), `src/avatar` (soft-body
+  creature, brain, damage, status effects), `src/capture` and `src/voxel` (photo to pixel creature),
+  `src/ui` (screens, toolbox UI, sound, storage), `src/audio`.
+- Test hooks: `window.__snapling` is used by the e2e tests. Keep it working.
+
+## Snapshots and the timeline
+
+- `SNAPSHOT_DIR` is `public/versions/` (so snapshots deploy with the game), `TIMELINE_DATA` is
+  `public/versions/timeline.json`.
+- Snapshot the working tree with `npm run snapshot -- <N> "<short title>"`. It writes
+  `public/versions/v<N>/index.html` and adds changed chunks to the shared `public/versions/assets/` pool.
+  Never edit an old snapshot.
+- `npm run build && npm run test:versions` opens every timeline entry from a production build and checks
+  that it boots.
+- The in-game timeline viewer (built before round 1) reads `/versions/timeline.json`. The live game at `/`
+  is always the strongest version, so "return to best" means going to `/`.
+
+## Testing each round
+
+- Viewports: desktop 1280×800 (mouse) and phone 390×844 (touch, `hasTouch: true, isMobile: true`).
+- Use Playwright with the local Chrome: `chromium.launch({ channel: 'chrome' })`. Start Vite with the JS
+  API on a free port (see `tests/smoke.mjs`: `server.watch: null`, `hmr: false`), or use the built-in
+  browser. Put screenshots and scratch scripts in `tests/out/` (gitignored); look at the screenshots.
+- Play it: create the demo creature (or upload `tests/fixtures/real-synth/*.jpg`), hit it with the hand
+  and several tools, check sound and reactions, check the keyboard path through the menus.
+- Every round: `npm run typecheck` and `npm test` must pass. Run the e2e suites the change touches
+  (`npm run smoke`, `npm run test:beat`, `npm run test:tools`). At the end of the cycle all of them must
+  pass, plus `npm run build` and `npm run test:versions`. Update a test only when the experiment changed
+  the intended behaviour, never to hide a regression.
+
+## Git
+
+- Work on `main`, commit locally, never push (the lead pushes after checking the cycle; a push deploys
+  the live site).
+- Kept or combined round: one commit, `v<N>: <title>`, containing the source change, the snapshot, the
+  timeline entry and the state file.
+- Discarded round: snapshot the experiment first, then put the source back to the strongest version
+  (`git checkout <strongest commit> -- <changed source paths>`), and commit `v<N> (discarded): <title>`
+  with only the snapshot, timeline entry and state file. The live source must always be the strongest
+  version.
+- End every commit message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never put a
+  model name anywhere else in the repo.
+
+## Limits
+
+- No single built file over 20 MB (Cloudflare refuses files over 25 MiB).
+- Do not touch `C:\Users\samue\Desktop\Personal\UsefulRepos`.
+- Do not change the segmentation model choice or its licence situation (an open decision for the owner).
+- No new network services, accounts or paid APIs. New npm packages only if small and clearly worth it.
+- Sound must stay generated or bundled (no remote audio).
