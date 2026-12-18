@@ -1926,3 +1926,59 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
 .btn:disabled { opacity: 0.4; cursor: default; box-shadow: none; transform: translateY(4px); }
 a.btn { text-decoration: none; }
 .tl-best { gap: 8px; }
+
+/* --------------------------------------------------------------------------
+   First-play coach: one move at a time, in the room
+   -------------------------------------------------------------------------- */
+.coach { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.screen-play.is-ko .coach, .screen-play.has-status .coach, .toolbox-open .coach-ring { visibility: hidden; }
+.coach__pill {
+  position: absolute;
+  left: calc((var(--stage-left, 0px) + 100vw - var(--stage-right, 0px)) / 2);
+  top: calc(var(--stage-top, 160px) + 12px);
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(calc(100vw - var(--stage-left, 0px) - var(--stage-right, 0px) - 24px), 460px);
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 6px 6px 12px;
+  background: var(--paper); border: var(--bw) solid var(--ink); border-radius: 999px;
+  box-shadow: var(--lift-sm);
+  font: 600 16px/1.2 var(--font);
+  pointer-events: auto;
+}
+.coach__pill.is-in { animation: coach-in 0.45s var(--spring) both; }
+@keyframes coach-in { from { opacity: 0; transform: translateY(-10px) scale(0.9); } }
+.coach__glyph { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--sun); border: 2px solid var(--ink); }
+.coach__text { min-width: 0; }
+.coach__dots { flex: none; display: inline-flex; gap: 4px; margin-left: 2px; }
+.coach__dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-faint); }
+.coach__dots i.is-on { background: var(--grape-d); }
+.coach__skip {
+  flex: none; width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center; border: 0; background: var(--cream); cursor: pointer; color: var(--ink-soft);
+}
+.coach__skip:focus-visible { outline: 3px solid var(--grape-d); outline-offset: 2px; }
+.coach-ring { position: fixed; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.coach-ring__pulse {
+  position: absolute; left: -46px; top: -46px; width: 92px; height: 92px; border-radius: 50%;
+  border: 4px solid var(--sun); box-shadow: 0 0 0 3px var(--ink);
+  animation: coach-pulse 1.3s ease-out infinite;
+}
+@keyframes coach-pulse { 0% { transform: scale(0.55); opacity: 1; } 100% { transform: scale(1.35); opacity: 0; } }
+.coach-ring__glyph {
+  position: absolute; left: 18px; top: 4px;
+  width: 46px; height: 46px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--paper); border: var(--bw) solid var(--ink); box-shadow: var(--lift-sm);
+  animation: coach-tap 1.3s var(--ease) infinite;
+}
+.coach-ring[data-step='grab'] .coach-ring__glyph { animation-name: coach-fling; }
+.coach-ring[data-step='slap'] .coach-ring__glyph { animation-name: coach-swipe; }
+@keyframes coach-tap { 0%, 100% { translate: 14px -14px; } 40% { translate: 0 0; scale: 0.86; } 55% { translate: 0 0; scale: 1; } }
+@keyframes coach-fling { 0%, 25% { translate: 0 0; } 70% { translate: 40px -70px; } 100% { translate: 40px -70px; opacity: 0; } }
+@keyframes coach-swipe { 0% { translate: -90px 0; opacity: 0; } 20% { opacity: 1; } 80% { translate: 50px 0; opacity: 1; } 100% { translate: 60px 0; opacity: 0; } }
+.toolbox-btn.is-coach { animation: coach-btn 1.1s ease-in-out infinite; }
+@keyframes coach-btn { 0%, 100% { box-shadow: var(--lift), 0 0 0 0 rgba(255, 210, 63, 0.9); } 50% { box-shadow: var(--lift), 0 0 0 10px rgba(255, 210, 63, 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .coach-ring__pulse, .coach-ring__glyph, .toolbox-btn.is-coach { animation: none; }
+}

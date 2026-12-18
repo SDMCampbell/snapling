@@ -15,6 +15,7 @@ import { prefs } from '../platform';
 import { layoutBox, type StageLayout } from '../stagebox';
 import type { AvatarAction } from '../world';
 import { createToolbox } from '../toolbox';
+import { createCoach } from '../coach';
 
 const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
   { id: 'jump', label: 'Jump', icon: 'jump' },
@@ -41,6 +42,10 @@ export function createPlay(app: App): Screen {
   }, 1300));
   const toolbox = createToolbox(app);
   const statusBox = h('div', { class: 'play-status' });
+  const coach = createCoach(app, {
+    toolboxButton: toolbox.dock.querySelector<HTMLElement>('[data-testid=toolbox-btn]') ?? toolbox.dock,
+    toolboxOpen: () => toolbox.isOpen,
+  });
 
   const muteBtn = h('button', {
     type: 'button', class: 'btn btn--secondary btn--round', 'data-testid': 'mute-btn',
@@ -108,6 +113,7 @@ export function createPlay(app: App): Screen {
     hud.layer,
     top,
     hud.combo,
+    coach.el,
     bubble.el,
     hud.help,
     statusBox,
@@ -182,10 +188,15 @@ export function createPlay(app: App): Screen {
       const fresh = (params as { fresh?: boolean } | undefined)?.fresh;
       const grudge = app.creatures.active.grudge;
       if (fresh) setTimeout(() => bubble.say(grudge ? `What? "${grudge.slice(0, 30)}"? Prove it!` : `Hi! I'm ${app.creatures.active.name}!`, 3200), 500);
-      if (!prefs.get('helpSeen') && app.world.status !== 'failed') setTimeout(() => { if (app.current === 'play') hud.showHelp(true); }, 700);
+      // First play: the coach teaches one move at a time in the room (falls back to the help card).
+      if (app.world.status !== 'failed') setTimeout(() => {
+        if (app.current !== 'play' || coach.active) return;
+        if (!coach.maybeStart() && !prefs.get('helpSeen')) hud.showHelp(true);
+      }, 700);
     },
     leave() {
       toolbox.detach();
+      coach.stop();
       bubble.stop();
       hud.stop();
     },

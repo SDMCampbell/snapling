@@ -515,11 +515,16 @@ async function beatPass(browser) {
   await page.evaluate(() => { window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, ko: r.ko, d: r.totalDamage })); });
   await sleep(2600);
   console.log('  hits before any input:', JSON.stringify(await page.evaluate(() => window.__hits)));
-  expect(await page.locator('[data-testid=controls-help]').isVisible(), 'beat: controls help shown on first play');
+  // First play: the coach (one move at a time, in the room) replaces the auto-shown help card.
+  expect(await page.locator('[data-testid=coach]').isVisible(), 'beat: first-play coach shown');
+  expect(((await page.textContent('[data-testid=coach]')) ?? '').includes('Click Bean to punch'), 'beat: coach starts with the punch (mouse wording)');
+  expect(!(await page.locator('[data-testid=controls-help]').isVisible()), 'beat: no help card over the room on first play');
+  await page.click('[data-testid=help-btn]');
   const helpText = (await page.textContent('[data-testid=controls-help]')) ?? '';
   expect(helpText.includes('Click to punch') && !/look around|drag to look|two fingers/i.test(helpText), 'beat: mouse controls wording (punch/grab/slap only)');
   expect((await page.locator('[data-testid=controls-help] li').count()) === 3, 'beat: three gestures in the help');
   await shot(page, 'beat-01-help');
+  await page.click('[data-testid=help-btn]');
 
   // Nothing over the creature swallows the pointer; HUD buttons keep a normal pointer cursor.
   const hitTest = await page.evaluate(() => {
@@ -630,6 +635,8 @@ async function beatPass(browser) {
   await t.page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
   await t.page.evaluate(() => { window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, ko: r.ko })); });
   await sleep(2200);
+  expect(((await t.page.textContent('[data-testid=coach]')) ?? '').includes('Tap Bean to punch'), 'beat: touch coach wording');
+  await t.page.click('[data-testid=help-btn]');
   const tHelp = (await t.page.textContent('[data-testid=controls-help]')) ?? '';
   expect(tHelp.includes('Tap to punch') && !/two fingers|look around/i.test(tHelp), 'beat: touch controls wording (no look-around)');
   await shot(t.page, 'beat-06-landscape-help');

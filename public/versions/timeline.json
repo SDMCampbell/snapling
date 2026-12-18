@@ -1,5 +1,5 @@
 {
-  "current_best": 1,
+  "current_best": 2,
   "versions": [
     {
       "version": 0,
@@ -23,6 +23,18 @@
       "featured": true,
       "note": "The K.O. card used to cover the whole room and end the fun. Now it sits above the pulped creature, shows your time against your best (NEW BEST!), and Round 2 brings the critter back with a ROUND 2 / FIGHT! call-out and a comeback line.",
       "path": "versions/v1/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 2,
+      "cycle": 1,
+      "title": "First-play coach: one move at a time",
+      "direction": "onboarding",
+      "hypothesis": "A first-time phone player sees the room unobstructed and learns punch, grab & throw, slap and the toolbox one at a time, next to the creature, by doing each move.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The How-to-vent card used to cover the top third of the room on a phone for 9 seconds, listing every gesture at once. Now a one-line coach at the top of the room and a pulsing target on the creature teach one move at a time, moving on as soon as you do it (about 10 seconds to finish). The ? button still has the full help.",
+      "path": "versions/v2/index.html",
       "date": "2026-12-18"
     }
   ]
