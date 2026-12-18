@@ -2,6 +2,8 @@
 
 Snap a photo of the thing that wronged you and it becomes a living, squishy voxel creature you can punch, slap, grab, throw and beat to a pulp.
 
+**Toolbox** — glove, boxing gloves, mallet, baseball bat, frying pan, taser, spray bottle, wet rag, feather (keys 1–9 on desktop). Wet creatures short-circuit when tased.
+
 **Controls** — mouse: click = punch, drag the creature = grab & throw, hold button & swipe = slap.
 Touch: tap = punch, hold = grab & throw, swipe = slap.
 
@@ -26,6 +28,7 @@ npm test             # vitest: voxel grid/voxelizer/mesher + avatar lattice math
 npm run build
 npm run smoke        # boots the app in local Chrome at phone size and walks every screen
 npm run test:beat    # real-app mouse + touch check that punches, slaps and throws land
+npm run test:tools   # every toolbox tool used on the real creature (mouse + touch), status effects, wet+zap combo
 ```
 Module harnesses (run `npx vite` and open the page): `src/engine/dev/`, `src/capture/dev/`, `src/avatar/dev/`.
 

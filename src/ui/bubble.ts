@@ -16,6 +16,9 @@ export const MOOD_LINES: Record<Mood, string[] | null> = {
   hurt: ['Ow!', 'Not the face!', 'Hey!!', 'Owie...', 'Rude!'],
   angry: ['Is that all you got?!', 'My grandma hits harder!', 'Bring it!', 'You call that a punch?', "I'm not even dented!"],
   ko: ['@#%&...', 'Mommy...?', 'I see stars...', 'Tell my toaster I loved it...'],
+  shocked: ['BZZZT-OW!', 'M-m-my t-t-teeth!', 'I can taste colours!', 'Not the zappy thing!'],
+  giggly: ['Hee hee, stop!', 'Not the tickles!', 'Hahaha no fair!', "I'm not ticklish! Hee!"],
+  soggy: ['Ugh... soggy.', 'I am MOIST.', 'Brrr...', "I'm gonna get you for that."],
 };
 
 /** Taunts that reference the player's grudge ("what did it do to you?"). `$` = the grudge. */

@@ -85,6 +85,14 @@ export const LOOK = {
   bruiseTiers: [0.14, 0.4, 0.72],
   /** Angry flush color (sRGB). */
   flush: 0xd8231a,
+  /** Tool looks (sRGB): wet glint, rag welt [hot, fading], soot tiers [light, mid, dark], ember,
+   *  crawling spark pixels, the taser's x-ray flash. */
+  wetGlint: 0xe6f7ff,
+  welt: [0xff3b5c, 0xe0525e],
+  soot: [0x4a3f44, 0x33292d, 0x1c1719],
+  ember: 0xff8a2a,
+  spark: 0xfff27a,
+  xray: 0xc8f4ff,
 } as const;
 
 export const MOTION = {
@@ -104,6 +112,8 @@ export const MOTION = {
   landBrake: 9,
   /** Landing from a fall / throw: rebound speed as a fraction of the impact speed (min), over this window. */
   bounce: 0.22,
+  /** Room guard: a vertex may overshoot a wall plane by at most this much in one step (m). */
+  wallGuard: 0.012,
   absorbMinBounce: 0.35,
   absorbTime: 0.35,
   /** Breathing. */
@@ -162,7 +172,7 @@ export const BRAIN = {
 /** Hits: how a punch / slap / smash moves the jelly (velocities in m/s at strength 1). */
 export const HIT = {
   /** Whole-body shove (big punches knock it across the room). */
-  global: 5.2,
+  global: 2.6,
   /** Extra local dent velocity at the contact point (gaussian falloff). */
   local: 3.6,
   /** Upward pop per hit so a flurry juggles it. */
@@ -239,4 +249,79 @@ export const MOODS = {
   /** Angry puff (visual inflation) and red flush. */
   angryPuff: 0.07,
   angryFlush: 0.6,
+  /** 'shocked' lasts this long after the last taser tick. */
+  shockedLinger: 0.35,
+} as const;
+
+/**
+ * The toolbox: how each tool's hits hurt and how the creature reacts. Damage numbers are per hit at
+ * strength 1 (scaled like hand hits: per * (floor + (1 - floor) * strength)), except the taser,
+ * which is per second of contact (ticks are integrated over the time since the previous tick).
+ * Budget targets: mallet ~12 solid hits to KO, taser ~15 s dry / ~6 s wet, feather never.
+ */
+export const TOOLS = {
+  /** Boxing gloves: punches with extra damage and much bigger knockback. */
+  boxingDamage: 1.15,
+  boxingKnock: 2,
+  /** Whacks. */
+  malletDamage: 0.085,
+  batDamage: 0.07,
+  panDamage: 0.075,
+  whackFloor: 0.3,
+  /** Mallet: squash depth at flattened = 1 (fraction of height lost), widening cap. */
+  flatDepth: 0.68,
+  flatMaxWide: 1.9,
+  /** Flattened: hold, then spring back (exponential, tau), total ~3.5 s; a wobble kick on release. */
+  flatHold: 0.8,
+  /** How fast the pancake squashes in (flattened per second). */
+  flatRise: 12,
+  /** Mallet: downward slam speed (m/s) at full strength. */
+  malletSlam: 1.5,
+  flatTau: 0.8,
+  flatPopKick: 7,
+  /** Bat: launch multiplier on the hit shove, spin kick (rad/s), "home run": a wall/ceiling smash at least
+   *  this hard (collision dv, m/s) within batWindow seconds of the swing. */
+  batLaunch: 5,
+  batSpin: 13,
+  batWindow: 2.5,
+  homeRunSpeed: 5.5,
+  /** Pan: dizzy time and dent strength. */
+  panDizzy: 3.2,
+  panDent: 1.6,
+  /** Taser: damage per second of contact (dry), wet multiplier and threshold, charge per second. */
+  zapDps: 1 / 15,
+  zapWetMult: 2.5,
+  zapWetMin: 0.2,
+  zapMaxTick: 0.15,
+  chargeRate: 1.4,
+  /** Short circuit (wet + zap): cooldown, how much it dries. */
+  shortCooldown: 1.5,
+  shortDry: 0.08,
+  /** Charge decay per second, sparks crawl above this charge. */
+  chargeDecay: 0.55,
+  sparkCharge: 0.5,
+  /** Rigid jitter speed (m/s) at full charge while zapped / lingering. */
+  zapJitter: 0.9,
+  /** Scorch: seconds of contact before soot starts, soot per second, radius (pixels). */
+  scorchAfter: 1.2,
+  scorchRate: 0.9,
+  scorchRadius: 3.4,
+  /** Water: wet per splash tick at strength 1 (plus a floor), drying per second (~20 s from soaked). */
+  splashWet: 0.1,
+  splashWetFloor: 0.04,
+  dryRate: 0.05,
+  /** Wet: hop strength lost when soaked, soggy mood above this wetness. */
+  wetHopLoss: 0.35,
+  soggyWet: 0.55,
+  /** Rag whip: damage, wet added, welt radius (pixels), welt fade (s), yelp (upward shove strength). */
+  whipDamage: 0.03,
+  whipWet: 0.06,
+  weltRadius: 1.8,
+  weltFade: 3,
+  whipYelp: 0.3,
+  /** Feather: giggle time per tick, how much anger each tickle melts (s). */
+  giggleTime: 1.4,
+  tickleCalm: 0.6,
+  /** Scorched status decays very slowly (soot pixels stay until heal()). */
+  scorchDecay: 0.004,
 } as const;

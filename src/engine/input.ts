@@ -22,8 +22,10 @@ const eventTime = (e: Event, now: number) =>
  *   starting OFF entities:
  *     quick click/tap          -> whiff jab (+ onTap)
  *     drag                     -> swipe: slap whatever the hand passes through
+ * Tools change what these do (hand.tap / swipe hits); hold tools (taser, water, feather) skip
+ * all that: press = use, release = stop (a quick tap is a short use).
  */
-type Mode = 'idle' | 'pending' | 'grab' | 'swipe';
+type Mode = 'idle' | 'pending' | 'grab' | 'swipe' | 'use';
 
 interface SlapState {
   inside: boolean;
@@ -377,9 +379,19 @@ export class InputController {
     this.lastSweepTime = eventTime(e, now);
     const onEntity = this.pickAt(this.screenX, this.screenY);
     this.feedHand();
-    this.host.hand.setInside(true);
-    this.host.hand.setPressed(onEntity);
-    this.host.hand.setHover(onEntity);
+    const hand = this.host.hand;
+    hand.setInside(true);
+    hand.setDown(true);
+    hand.setHover(onEntity);
+    if (hand.holdUse) {
+      // taser / water / feather: pressing uses the tool right away
+      this.mode = 'use';
+      this.candidate = null;
+      hand.setPressed(false);
+      hand.useStart(this.toWorld(this.screenX, this.screenY, new THREE.Vector3()), this.candidateEntity);
+      return;
+    }
+    hand.setPressed(onEntity);
   };
 
   private readonly onMove = (e: PointerEvent) => {
@@ -406,15 +418,15 @@ export class InputController {
     if (this.mode === 'pending') {
       const moved = Math.hypot(this.screenX - this.downX, this.screenY - this.downY);
       if (moved > HAND.tapMaxPx) {
-        if (this.candidate) {
+        if (this.candidate && !this.host.hand.dragSwings) {
           this.beginGrab(now);
         } else {
           this.enterSwipe();
-          this.sweep(this.downX, this.downY, this.screenX, this.screenY, evt);
+          if (this.host.hand.sweeps) this.sweep(this.downX, this.downY, this.screenX, this.screenY, evt);
         }
       }
     } else if (this.mode === 'swipe') {
-      this.sweep(px, py, this.screenX, this.screenY, evt);
+      if (this.host.hand.sweeps) this.sweep(px, py, this.screenX, this.screenY, evt);
     } else if (this.mode === 'grab' && this.handle) {
       this.toGrabTarget(this.screenX, this.screenY);
       this.handle.move(this.grabTarget);
@@ -445,8 +457,17 @@ export class InputController {
       this.endGrab(now, cancelled);
     } else if (this.mode === 'swipe') {
       hand.setSwipe(false);
+    } else if (this.mode === 'use') {
+      hand.useEnd();
+      const moved = Math.hypot(this.screenX - this.downX, this.screenY - this.downY);
+      const target = this.candidateEntity;
+      if (!cancelled && moved <= HAND.tapMaxPx && now - this.downTime <= HAND.tapMaxMs && (!target || !target.receiveHit)) {
+        const ray = this.setRay(this.screenX, this.screenY).clone();
+        this.host.emitTap({ ray, screen: { x: this.screenX, y: this.screenY } });
+      }
     }
     hand.setPressed(false);
+    hand.setDown(false);
     this.candidate = null;
     this.candidateEntity = null;
     this.mode = 'idle';
@@ -472,10 +493,33 @@ export class InputController {
     }
   };
 
+  /**
+   * End the current gesture (drop a grab, stop a hold tool, end a swipe) but keep the cursor:
+   * used when the tool changes mid-gesture.
+   */
+  cancelGesture() {
+    const now = performance.now();
+    const hand = this.host.hand;
+    if (this.mode === 'grab') this.endGrab(now, true);
+    else if (this.mode === 'use') hand.useEnd();
+    else if (this.mode === 'swipe') hand.setSwipe(false);
+    if (this.activeId !== -1) {
+      try { this.host.canvas.releasePointerCapture(this.activeId); } catch { /* ignore */ }
+    }
+    this.activeId = -1;
+    this.candidate = null;
+    this.candidateEntity = null;
+    this.mode = 'idle';
+    this.slapStates.clear();
+    hand.setPressed(false);
+    hand.setDown(false);
+  }
+
   /** Force-release anything held (e.g. on pause / visibility change). */
   cancelAll() {
     const now = performance.now();
     if (this.mode === 'grab') this.endGrab(now, true);
+    else if (this.mode === 'use') this.host.hand.useEnd();
     if (this.activeId !== -1) {
       try { this.host.canvas.releasePointerCapture(this.activeId); } catch { /* ignore */ }
     }

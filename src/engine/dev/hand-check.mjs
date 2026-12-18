@@ -249,6 +249,67 @@ for (const vp of VIEWPORTS.slice(0, 2)) {
   await context.close();
 }
 
+// ------------------------------------------------------------------ tool swipes (bat / rag)
+// A normal swipe through the body must land a bat 'whack' / rag 'whip' (>= 5/6), whether the
+// swipe starts on the creature or beside it.
+const SWIPE_TOOLS = [['bat', 'whack'], ['rag', 'whip']];
+for (const [vp, touchMode] of [[VIEWPORTS[0], false], [VIEWPORTS[0], true], [VIEWPORTS[2], false]]) {
+  const label = `${vp.name} ${touchMode ? 'touch' : 'mouse'}`;
+  console.log(`\n=== tool swipes: ${label}`);
+  const { context, page, errors } = await open(vp, touchMode);
+  const cdp = touchMode ? await context.newCDPSession(page) : null;
+  const down = async (x, y) => (cdp ? cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }) : (page.mouse.move(x, y).then(() => page.mouse.down())));
+  const move = async (x, y) => (cdp ? cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] }) : page.mouse.move(x, y));
+  const up = async () => (cdp ? cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) : page.mouse.up());
+  const half = await H(page, () => 0.2 * window.__harness.bounds().pxPerMeter);
+  const cv = await H(page, () => { const r = document.querySelector('canvas.snapling-canvas').getBoundingClientRect(); return [r.left + 4, r.right - 4]; });
+  for (const [tool, kind] of SWIPE_TOOLS) {
+    await H(page, (t) => window.__harness.setTool(t), tool);
+    let landed = 0;
+    const log = [];
+    for (let i = 0; i < 6; i++) {
+      await H(page, () => window.__harness.healAvatar());
+      await resetAvatar(page);
+      const [x, y] = await avatarScreen(page);
+      const dir = i % 2 ? -1 : 1;
+      const onBody = i < 3;
+      const span = Math.min(half * 5, (cv[1] - cv[0]) * 0.8);
+      const x0 = Math.min(cv[1], Math.max(cv[0], onBody ? x - dir * half * 0.3 : x - dir * span * 0.5));
+      const x1 = Math.min(cv[1], Math.max(cv[0], x0 + dir * span));
+      const y0 = y - half * (onBody ? 0.1 : 0.4);
+      if (!touchMode) { await page.mouse.move(x0, y0, { steps: 2 }); await sleep(250); }
+      const n0 = (await hitsOf(page)).length;
+      await down(x0, y0);
+      await sleep(40);
+      for (let k = 1; k <= 10; k++) { await move(x0 + (x1 - x0) * k / 10, y0 + half * 0.2 * Math.sin(k / 10 * Math.PI)); await sleep(16); }
+      await sleep(60);
+      await up();
+      await sleep(350);
+      const hs = (await hitsOf(page)).slice(n0).filter((h) => h.who === 'avatar' && h.kind === kind && h.tool === tool);
+      if (hs.length) landed++;
+      log.push(hs.length ? hs.reduce((m, h) => Math.max(m, h.strength), 0).toFixed(2) : '-');
+    }
+    expect(landed >= 5, `${label}: ${tool} swipes through the body land '${kind}' ${landed}/6 (strengths ${log.join(' ')})`);
+  }
+  // a still long-press on the creature still grabs it with the bat
+  await H(page, () => window.__harness.setTool('bat'));
+  await resetAvatar(page);
+  const [gx, gy] = await avatarScreen(page);
+  const before = await H(page, () => window.__harness.avatarPosition());
+  const e0 = await H(page, () => window.__harness.handEvents.length);
+  await down(gx, gy);
+  await sleep(380);
+  for (let i = 1; i <= 10; i++) { await move(gx, gy - i * 10); await sleep(16); }
+  await sleep(200);
+  const lifted = await H(page, () => window.__harness.avatarPosition());
+  const grabbed = await H(page, (n) => window.__harness.handEvents.slice(n).some((e) => e.type === 'grab'), e0);
+  await up();
+  expect(grabbed && lifted[1] - before[1] > 0.08, `${label}: bat long-press still grabs (grab=${grabbed}, dy=${(lifted[1] - before[1]).toFixed(2)})`);
+  await H(page, () => window.__harness.setTool('hand'));
+  expect(errors.length === 0, `no console errors (tool swipes ${label}) ${errors.slice(0, 3)}`);
+  await context.close();
+}
+
 await browser.close();
 console.log(failures.length ? `\n${failures.length} FAILURES` : '\nALL OK');
 process.exitCode = failures.length ? 1 : 0;

@@ -1,4 +1,4 @@
-/** Maps world events (hits, hand gestures, moods) to sound effects. Installed once, works on every screen. */
+/** Maps world events (hits, hand gestures, tools, moods) to sound effects. Installed once, works on every screen. */
 import type { HitResult } from '../core/contracts';
 import { installAudioUnlock, sfx } from '../audio';
 import type { App } from './app';
@@ -7,39 +7,84 @@ export function installSound(app: App): void {
   installAudioUnlock();
   const pitch = () => sfx.pitchFor(app.creatures.active.name);
   let lastVoice = 0;
+  let lastGiggle = 0;
+  let lastShortCircuit = 0;
 
-  app.world.onHit((r: HitResult) => {
-    const s = Math.max(0, Math.min(1, r.strength || 0));
-    if (r.kind === 'punch') sfx.punch(s);
-    else if (r.kind === 'slap') sfx.slap(s);
-    else sfx.smash(s);
-    setTimeout(() => sfx.squish(s), 45);
-    if (r.voxelsLost > 0) setTimeout(() => sfx.clatter(r.voxelsLost), 30);
-    if (r.ko) {
-      sfx.ko();
-      return;
-    }
+  const ouch = (s: number) => {
     const now = performance.now();
     if (s > 0.25 && now - lastVoice > 380) {
       lastVoice = now;
       const kind = s > 0.65 ? (Math.random() < 0.5 ? 'ow' : 'oof') : Math.random() < 0.5 ? 'oof' : 'eep';
       setTimeout(() => sfx.voice(kind, pitch()), 70);
     }
+  };
+
+  app.world.onHit((r: HitResult) => {
+    const s = Math.max(0, Math.min(1, r.strength || 0));
+    const tool = r.tool || 'hand';
+    // Tick tools: small, throttled sounds; no squish/voice spam.
+    if (r.kind === 'zap') {
+      const wet = app.world.effects.wet || 0;
+      sfx.zapTick(s, wet);
+      const now = performance.now();
+      if (wet > 0.4 && now - lastShortCircuit > 1400) { lastShortCircuit = now; sfx.shortCircuit(wet); }
+      if (r.ko) sfx.ko();
+      return;
+    }
+    if (r.kind === 'splash') { sfx.splashTick(s); if (r.ko) sfx.ko(); return; }
+    if (r.kind === 'tickle') {
+      sfx.tickle();
+      const now = performance.now();
+      if (now - lastGiggle > 650) { lastGiggle = now; sfx.voice('giggle', pitch()); }
+      return;
+    }
+    if (r.kind === 'smash') sfx.smash(s);
+    else if (tool === 'boxing') sfx.boxing(s);
+    else if (tool === 'mallet') sfx.boing(s);
+    else if (tool === 'bat') sfx.crack(s, s > 0.8);
+    else if (tool === 'pan') sfx.bong(s);
+    else if (tool === 'rag' || r.kind === 'whip') sfx.snap(s);
+    else if (r.kind === 'punch') sfx.punch(s);
+    else if (r.kind === 'slap') sfx.slap(s);
+    else sfx.punch(s);
+    setTimeout(() => sfx.squish(s), 45);
+    if (r.voxelsLost > 0) setTimeout(() => sfx.clatter(r.voxelsLost), 30);
+    if (r.ko) {
+      sfx.ko();
+      return;
+    }
+    ouch(s);
   });
 
   app.world.onHand((e) => {
+    const tool = e.tool || 'hand';
     switch (e.type) {
-      case 'swing': sfx.whoosh(e.speed); break;
-      case 'whiff': sfx.whoosh(Math.max(3, e.speed)); break;
+      case 'swing': if (tool === 'hand') sfx.whoosh(e.speed); else sfx.toolWhoosh(tool, e.speed); break;
+      case 'whiff': if (tool === 'hand') sfx.whoosh(Math.max(3, e.speed)); else sfx.toolWhoosh(tool, Math.max(3, e.speed)); break;
       case 'grab': sfx.grab(); setTimeout(() => sfx.voice('eep', pitch()), 60); break;
       case 'throw': sfx.throwSwoosh(e.speed); break;
+      case 'tool-start':
+        if (tool === 'taser') sfx.startLoop('taser');
+        else if (tool === 'water') sfx.startLoop('spray');
+        break;
+      case 'tool-stop':
+        if (tool === 'taser') sfx.stopLoop('taser');
+        else if (tool === 'water') sfx.stopLoop('spray');
+        else sfx.stopAllLoops();
+        break;
+      case 'equip': sfx.stopAllLoops(); break;
       default: break;
     }
   });
 
+  // Leaving play (or hiding the tab) never leaves a buzz running.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sfx.stopAllLoops(); });
+
   app.world.onMood((m) => {
     if (m === 'angry') sfx.voice('grumble', pitch());
-    else if (m === 'happy') sfx.voice('giggle', pitch());
+    else if (m === 'happy' || m === 'giggly') sfx.voice('giggle', pitch());
+    else if (m === 'shocked') sfx.voice('eep', pitch() * 1.2);
+    else if (m === 'soggy') sfx.voice('grumble', pitch() * 1.1);
     else if (m === 'curious' && Math.random() < 0.4) sfx.voice('hey', pitch());
   });
 }

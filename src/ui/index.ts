@@ -3,6 +3,7 @@
  *   Home -> Capture -> Making -> Play   (+ Gallery sheet, rename/delete dialogs)
  * Engine/room/avatar/capture failures are caught and rendered as friendly cards; never a white screen.
  */
+import { sfx } from '../audio';
 import type { App, Screen, ScreenName } from './app';
 import { button, confirmDialog, creatureDialog, errorCard, setModalLayer, setToastHost, sheet, toast } from './components';
 import { BEAN_ID, createCreatures } from './creatures';
@@ -222,6 +223,7 @@ export async function mountApp(root: HTMLElement): Promise<void> {
     if (current === 'home') return;
     const s = screens[current];
     if (!(s.back?.() ?? false)) go('home');
+    else { try { history.pushState({ snap: 'deep' }, ''); } catch { /* ignore */ } }
   });
 
   // Async errors escaping other modules shouldn't kill the UI.
@@ -230,7 +232,7 @@ export async function mountApp(root: HTMLElement): Promise<void> {
   });
 
   installSound(app);
-  if (import.meta.env.DEV) (window as unknown as { __snapling: unknown }).__snapling = { app };
+  if (import.meta.env.DEV) (window as unknown as { __snapling: unknown }).__snapling = { app, sfx };
 
   // --- Boot -----------------------------------------------------------------
   go('home');

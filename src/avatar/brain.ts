@@ -2,10 +2,13 @@
  * The avatar's brain (2D): a small mood state machine with utility-style priorities.
  *
  *   ko      (damage reached 1: limp, X eyes; until healed)       highest
+ *   shocked (being tased: rigid jitter, wide spinning eyes; a moment after the last zap)
  *   hurt    (just got hit: squeezed eyes, flinch)
  *   angry   (several hits in a short window: glares at the hand, puffs up, stomps, hops at it)
  *   scared  (grabbed and shaken; lingers after release)
- *   dizzy   (hard landing after a fling, or a fast spin in the air)
+ *   dizzy   (hard landing after a fling, a fast spin in the air, or a frying-pan BONK: spiral eyes)
+ *   giggly  (tickled with the feather: ^^ eyes, squirms, little hops; melts anger)
+ *   soggy   (soaking wet: droopy eyes, slumped, shivering)
  *   happy   (gentle pokes: bounces + sparkles; not while sulking after a beating)
  *   sleepy  (30 s without input; tap/grab wakes it)
  *   curious (finger nearby: lean toward it, approach, stare)
@@ -19,7 +22,8 @@ import type { Game, Mood } from '../core/contracts';
 import type { EyeMode } from './eyes';
 import type { Motor } from './motor';
 import type { RoomBounds } from './room';
-import { BRAIN, DAMAGE, MOODS, MOTION } from './tuning';
+import { BRAIN, DAMAGE, MOODS, MOTION, TOOLS } from './tuning';
+import type { StatusFx } from './status';
 
 export class Brain {
   mood: Mood = 'idle';
@@ -48,6 +52,12 @@ export class Brain {
   private sulkUntil = -1;
   private hitTimes: number[] = [];
   private stompT = 0;
+  private shockedUntil = -1;
+  private giggleUntil = -1;
+  private spiralUntil = -1;
+  private giggleHopT = 0;
+  /** Lingering tool effects (set by the avatar). */
+  status: StatusFx | null = null;
   /** Knocked out (set by the avatar when damage reaches 1, cleared by heal). */
   ko = false;
   /** Current damage 0..1 (set by the avatar). */
@@ -134,14 +144,44 @@ export class Brain {
     // while angry, hits just make it madder (no hurt interruption)
     if (t >= this.angryUntil) this.hurtUntil = Math.max(this.hurtUntil, t + MOODS.hurtTime * (0.6 + strength));
   }
+  /** A taser tick: shocked for a moment (refreshed by every tick). */
+  noteZap(): void {
+    this.lastInput = this.t;
+    this.sleeping = false;
+    this.happyUntil = this.giggleUntil = -1;
+    this.shockedUntil = this.t + MOODS.shockedLinger;
+  }
+  /** A feather tickle: giggles, and melts anger a little (no damage, not a "hit"). */
+  noteTickle(): void {
+    const wasAsleep = this.sleeping;
+    this.noteInput();
+    if (wasAsleep || this.ko) return;
+    this.giggleUntil = this.t + TOOLS.giggleTime;
+    if (this.angryUntil > this.t) this.angryUntil -= TOOLS.tickleCalm;
+    this.hitTimes.shift();
+    this.hurtUntil = Math.min(this.hurtUntil, this.t);
+  }
+  /** Frying pan BONK: spiral-eyed dizziness. */
+  noteBonk(): void {
+    this.hurtUntil = Math.min(this.hurtUntil, this.t); // straight to the spirals
+    this.spiralUntil = this.t + TOOLS.panDizzy;
+    this.dizzyUntil = Math.max(this.dizzyUntil, this.t + TOOLS.panDizzy);
+  }
+  /** Mallet pancake: skip the squeezed 'hurt' eyes (squished googly eyes read better). */
+  noteSquash(): void { this.hurtUntil = Math.min(this.hurtUntil, this.t); }
   setKO(on: boolean): void {
     this.ko = on;
-    if (on) { this.sleeping = false; this.angryUntil = this.hurtUntil = this.happyUntil = this.dizzyUntil = this.scaredUntil = -1; }
+    if (on) {
+      this.sleeping = false;
+      this.angryUntil = this.hurtUntil = this.happyUntil = this.dizzyUntil = this.scaredUntil = -1;
+      this.shockedUntil = this.giggleUntil = this.spiralUntil = -1;
+    }
   }
   /** Fresh start (heal). */
   reset(): void {
     this.setKO(false);
     this.angryUntil = this.hurtUntil = this.happyUntil = this.dizzyUntil = this.scaredUntil = -1;
+    this.shockedUntil = this.giggleUntil = this.spiralUntil = -1;
     this.sulkUntil = -1;
     this.hitTimes.length = 0;
     this.damage = 0;
@@ -177,12 +217,16 @@ export class Brain {
     // --- mood resolution ---
     if (m.grabbed && this.shake > BRAIN.scaredShake) this.scaredUntil = t + BRAIN.scaredLinger;
     if (this.sleeping && m.grabbed) this.wake();
+    const wet = this.status?.wet ?? 0;
     let next: Mood;
     if (this.ko) next = 'ko';
+    else if (t < this.shockedUntil) next = 'shocked';
     else if (t < this.hurtUntil) next = 'hurt';
     else if (t < this.angryUntil) next = 'angry';
     else if (t < this.scaredUntil) next = 'scared';
     else if (t < this.dizzyUntil && !m.grabbed) next = 'dizzy';
+    else if (t < this.giggleUntil) next = 'giggly';
+    else if (wet >= TOOLS.soggyWet && !m.grabbed) next = 'soggy';
     else if (t < this.happyUntil) next = 'happy';
     else if (this.sleeping) next = 'sleepy';
     else if (t - this.lastInput > BRAIN.sleepAfter && !m.grabbed) { this.sleeping = true; next = 'sleepy'; }
@@ -194,6 +238,7 @@ export class Brain {
     m.tone = 1; m.shiver = 0; m.wobble = 0; m.squashBias = 0; m.lean = 0;
     m.breathAmp = MOTION.breathAmp; m.breathPeriod = MOTION.breathPeriod;
     m.walking = false;
+    m.rigid = 0;
     this.eyeMode = t < this.waveUntil ? 'happy' : 'normal';
     this.hasLook = false;
     this.hopCooldown -= dt;
@@ -208,6 +253,28 @@ export class Brain {
         this.eyeMode = 'ko';
         m.tone = DAMAGE.koTone;
         m.breathAmp = 0;
+        break;
+      case 'shocked':
+        this.eyeMode = 'shocked';
+        m.rigid = 1;
+        m.breathAmp = 0;
+        puff = 0.04 * (0.5 + 0.5 * Math.sin(t * 47)); // hair on end
+        break;
+      case 'giggly':
+        this.eyeMode = 'giggle';
+        m.wobble = 0.09; m.shiver = 0.35; // squirming
+        m.breathAmp = 0.05; m.breathPeriod = 0.35; // tee-hee-hee
+        this.giggleHopT -= dt;
+        if (!busy && this.giggleHopT <= 0 && m.groundedTime > 0.15) {
+          m.hop((Math.random() - 0.5) * 0.6, MOTION.hopUp * 0.5, 0.2);
+          this.giggleHopT = 0.45 + Math.random() * 0.3;
+        }
+        break;
+      case 'soggy':
+        this.eyeMode = 'soggy';
+        m.squashBias = -0.06; m.tone = 0.85;
+        m.breathAmp = 0.02; m.breathPeriod = 3.2;
+        m.lean = 0;
         break;
       case 'hurt':
         this.eyeMode = 'hurt';
@@ -237,7 +304,7 @@ export class Brain {
         if (!m.grabbed && !busy && this.hopCooldown <= 0 && pw) this.hopAway(pw);
         break;
       case 'dizzy':
-        this.eyeMode = 'dizzy';
+        this.eyeMode = t < this.spiralUntil ? 'spiral' : 'dizzy';
         m.wobble = 0.1 * Math.min(1, (this.dizzyUntil - t) / 1.5);
         if (this.fxT <= 0) { this.fxT = 0.9; this.burst('stars', this.head()); }
         break;
@@ -291,7 +358,11 @@ export class Brain {
         }
       }
     }
-    this.puff += (puff - this.puff) * Math.min(1, dt * 6);
+    // a pancake stares out wide-eyed
+    if ((this.status?.flattened ?? 0) > 0.3 && !this.ko && next !== 'shocked') this.eyeMode = 'scared';
+    // wet things shiver whatever their mood (not when knocked out)
+    if (wet > 0.15 && !this.ko) m.shiver = Math.max(m.shiver, 0.3 * wet);
+    this.puff += (puff - this.puff) * Math.min(1, dt * (next === 'shocked' ? 30 : 6));
     this.flush += (flush - this.flush) * Math.min(1, dt * 6);
     if (next !== 'idle') { this.wanderX = null; this.lookAround = null; }
   }

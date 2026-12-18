@@ -32,6 +32,11 @@ export interface SoftBody {
   writePositions(): void;
   /** Teleport: vertices = com + offsets (stride 3), velocities zero. */
   teleport(com: { x: number; y: number }, offsets: Float32Array): void;
+  /**
+   * Scale the rest shape (sx, sy in the body frame): rewrites every edge's rest length
+   * so the sheet itself wants the new shape (the mallet pancake). (1, 1) restores it exactly.
+   */
+  setRestScale(sx: number, sy: number): void;
   dispose(): void;
 }
 
@@ -73,6 +78,28 @@ export function createSoftBody(
   }
   shared.CalculateEdgeLengths();
   shared.Optimize(); // reorders constraints only; vertex indices are unchanged
+
+  // Edge constraints live in the shared settings (Jolt Edge: uint32 mVertex[2], float mRestLength,
+  // float mCompliance = 16 bytes); keep their rest vectors to rescale them (verified at runtime).
+  const edgeArr = shared.mEdgeConstraints;
+  const nEdge = edgeArr.size();
+  let edgePtr = 0;
+  const edgeRest = new Float32Array(nEdge * 2);
+  if (nEdge > 1) {
+    const e0 = edgeArr.at(0), e1 = edgeArr.at(1);
+    const p0 = Jolt.getPointer(e0), p1 = Jolt.getPointer(e1);
+    const U = Jolt.HEAPU32, F = Jolt.HEAPF32;
+    if (p1 - p0 === 16 && U[p0 >> 2] === e0.get_mVertex(0) && U[(p0 >> 2) + 1] === e0.get_mVertex(1)
+      && Math.abs(F[(p0 >> 2) + 2] - e0.get_mRestLength()) < 1e-6) {
+      edgePtr = p0;
+      for (let e = 0; e < nEdge; e++) {
+        const a = U[(p0 >> 2) + e * 4], b = U[(p0 >> 2) + e * 4 + 1];
+        edgeRest[e * 2] = rest[b * 3] - rest[a * 3];
+        edgeRest[e * 2 + 1] = rest[b * 3 + 1] - rest[a * 3 + 1];
+      }
+    } else console.warn('[avatar] unexpected Jolt edge layout; flattening is visual only');
+  }
+  let scaleX = 1, scaleY = 1;
 
   const pos0 = new Jolt.RVec3(spawn.x, spawn.y, 0);
   const rot0 = new Jolt.Quat(0, 0, 0, 1);
@@ -170,6 +197,16 @@ export function createSoftBody(
         H[a] = offsets[i * 3]; H[a + 1] = offsets[i * 3 + 1]; H[a + 2] = 0;
         H[c] = offsets[i * 3]; H[c + 1] = offsets[i * 3 + 1]; H[c + 2] = 0;
         H[b] = 0; H[b + 1] = 0; H[b + 2] = 0;
+      }
+    },
+    setRestScale(sx, sy) {
+      if (!edgePtr || disposed) return;
+      if (Math.abs(sx - scaleX) < 0.002 && Math.abs(sy - scaleY) < 0.002 && !(sx === 1 && sy === 1 && (scaleX !== 1 || scaleY !== 1))) return;
+      scaleX = sx; scaleY = sy;
+      const F = Jolt.HEAPF32;
+      const b0 = edgePtr >> 2;
+      for (let e = 0; e < nEdge; e++) {
+        F[b0 + e * 4 + 2] = Math.hypot(edgeRest[e * 2] * sx, edgeRest[e * 2 + 1] * sy);
       }
     },
     dispose() {

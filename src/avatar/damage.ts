@@ -8,9 +8,9 @@
  *
  * Coordinates are pixel-space (see lattice.ts): pixel (x,y) spans [x,x+1]^2, center at +0.5.
  */
-import type { HitKind } from '../core/contracts';
+import type { HitKind, ToolId } from '../core/contracts';
 import type { Lattice, Pixels } from './lattice';
-import { DAMAGE } from './tuning';
+import { DAMAGE, TOOLS } from './tuning';
 
 /** Damage a hit adds (0..1 scale) before clamping to the remaining health. */
 export function hitDamage(kind: HitKind, strength: number): number {
@@ -19,6 +19,34 @@ export function hitDamage(kind: HitKind, strength: number): number {
   if (kind === 'smash') return DAMAGE.smash * s;
   const per = kind === 'punch' ? DAMAGE.punch : DAMAGE.slap;
   return per * (DAMAGE.handFloor + (1 - DAMAGE.handFloor) * s);
+}
+
+/**
+ * Damage for any hit, by kind and tool. Zaps are per second of contact: `zapDt` is the time since
+ * the previous zap tick (clamped), so the tick rate doesn't change the damage rate; wet creatures
+ * take TOOLS.zapWetMult. Splashes and tickles never hurt.
+ */
+export function toolDamage(kind: HitKind, tool: ToolId, strength: number, wet = 0, zapDt = 0.1): number {
+  const s = Math.max(0, Math.min(1, strength));
+  switch (kind) {
+    case 'zap': {
+      const dt = Math.max(0, Math.min(TOOLS.zapMaxTick, zapDt));
+      return TOOLS.zapDps * dt * (wet >= TOOLS.zapWetMin ? TOOLS.zapWetMult : 1);
+    }
+    case 'splash':
+    case 'tickle':
+      return 0;
+    case 'whack': {
+      if (s < DAMAGE.minStrength) return 0;
+      const per = tool === 'bat' ? TOOLS.batDamage : tool === 'pan' ? TOOLS.panDamage : TOOLS.malletDamage;
+      return per * (TOOLS.whackFloor + (1 - TOOLS.whackFloor) * s);
+    }
+    case 'whip':
+      if (s < DAMAGE.minStrength) return 0;
+      return TOOLS.whipDamage * (TOOLS.whackFloor + (1 - TOOLS.whackFloor) * s);
+    default:
+      return hitDamage(kind, s) * (tool === 'boxing' && kind !== 'smash' ? TOOLS.boxingDamage : 1);
+  }
 }
 
 /** How many pixels a hit knocks off (0 if it doesn't qualify). rnd in [0,1). */
@@ -50,7 +78,10 @@ export class PixelWear {
   readonly bruise: Float32Array;
   readonly bruisePeak: Float32Array;
   readonly fresh: Float32Array;
-  /** RG8 texture bytes (R = amount, G = freshness), x-fastest like the picture. */
+  /** Soot from long zaps (0..1, stays until reset) and stinging welts from the rag (0..1, fade fast). */
+  readonly soot: Float32Array;
+  readonly welt: Float32Array;
+  /** RGBA8 texture bytes (R = bruise, G = freshness, B = soot, A = welt), x-fastest like the picture. */
   readonly tex: Uint8Array;
   private active: number[] = [];
   private readonly isActive: Uint8Array;
@@ -86,7 +117,9 @@ export class PixelWear {
     this.bruisePeak = new Float32Array(n);
     this.fresh = new Float32Array(n);
     this.isActive = new Uint8Array(n);
-    this.tex = new Uint8Array(n * 2);
+    this.soot = new Float32Array(n);
+    this.welt = new Float32Array(n);
+    this.tex = new Uint8Array(n * 4);
   }
 
   /** Lattice cell index of a pixel. */
@@ -177,7 +210,39 @@ export class PixelWear {
     this.texDirty = true;
   }
 
-  /** Age bruises: fresh red -> purple, and fade toward a permanent floor. */
+  /** Blacken pixels around (cx,cy) with soot (scorch). */
+  addSoot(cx: number, cy: number, radius: number, amount: number, rnd: () => number): void {
+    this.splat(cx, cy, radius, (i, f) => {
+      this.soot[i] = Math.min(1, this.soot[i] + amount * f * (0.7 + 0.6 * rnd()));
+      this.writeTex(i);
+    });
+  }
+
+  /** A stinging welt (bright, fades in a few seconds) around (cx,cy). */
+  addWelt(cx: number, cy: number, radius: number, rnd: () => number): void {
+    this.splat(cx, cy, radius, (i, f) => {
+      this.welt[i] = Math.min(1, Math.max(this.welt[i], f * (0.8 + 0.4 * rnd())));
+      if (!this.isActive[i]) { this.isActive[i] = 1; this.active.push(i); }
+      this.writeTex(i);
+    });
+  }
+
+  private splat(cx: number, cy: number, radius: number, fn: (i: number, f: number) => void): void {
+    const r = Math.ceil(radius);
+    const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(this.w - 1, Math.floor(cx + r));
+    const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(this.h - 1, Math.floor(cy + r));
+    const data = this.pixels.data;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = x + y * this.w;
+      if (data[i] === 0) continue;
+      const dd = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / radius;
+      if (dd > 1) continue;
+      fn(i, Math.exp(-dd * dd * 1.2));
+    }
+    this.texDirty = true;
+  }
+
+  /** Age bruises: fresh red -> purple, and fade toward a permanent floor. Welts fade out. */
   ageBruises(dt: number): void {
     if (this.active.length === 0) return;
     const ageK = Math.exp(-dt / (DAMAGE.bruiseAge / 3));
@@ -186,8 +251,9 @@ export class PixelWear {
       const floor = this.bruisePeak[i] * DAMAGE.bruiseFloor;
       this.bruise[i] = Math.max(floor, this.bruise[i] - DAMAGE.bruiseFade * dt);
       this.fresh[i] *= ageK;
+      this.welt[i] = Math.max(0, this.welt[i] - dt / TOOLS.weltFade);
       this.writeTex(i);
-      if (this.bruise[i] > floor + 1e-3 || this.fresh[i] > 0.02) keep.push(i);
+      if (this.bruise[i] > floor + 1e-3 || this.fresh[i] > 0.02 || this.welt[i] > 0) keep.push(i);
       else { this.isActive[i] = 0; this.fresh[i] = 0; this.writeTex(i); }
     }
     this.active = keep;
@@ -195,8 +261,10 @@ export class PixelWear {
   }
 
   private writeTex(i: number): void {
-    this.tex[i * 2] = Math.round(this.bruise[i] * 255);
-    this.tex[i * 2 + 1] = Math.round(this.fresh[i] * 255);
+    this.tex[i * 4] = Math.round(this.bruise[i] * 255);
+    this.tex[i * 4 + 1] = Math.round(this.fresh[i] * 255);
+    this.tex[i * 4 + 2] = Math.round(this.soot[i] * 255);
+    this.tex[i * 4 + 3] = Math.round(this.welt[i] * 255);
   }
 
   /** Back to the pristine picture: all pixels, no bruises. */
@@ -204,7 +272,7 @@ export class PixelWear {
     this.pixels.data.set(this.orig);
     this.cellCount.set(this.cellOrig);
     this.removed = 0;
-    this.bruise.fill(0); this.bruisePeak.fill(0); this.fresh.fill(0); this.tex.fill(0);
+    this.bruise.fill(0); this.bruisePeak.fill(0); this.fresh.fill(0); this.soot.fill(0); this.welt.fill(0); this.tex.fill(0);
     this.isActive.fill(0);
     this.active = [];
     this.texDirty = true;

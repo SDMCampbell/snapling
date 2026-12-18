@@ -88,7 +88,7 @@ describe('PixelWear', () => {
     for (let t = 0; t < 120; t++) wear.ageBruises(0.5);
     expect(wear.fresh[i]).toBeLessThan(f0 * 0.1);
     expect(wear.bruise[i]).toBeGreaterThanOrEqual(wear.bruisePeak[i] * DAMAGE.bruiseFloor - 1e-6);
-    expect(wear.tex[i * 2]).toBeGreaterThan(0);
+    expect(wear.tex[i * 4]).toBeGreaterThan(0);
     wear.remove([i]);
     wear.reset();
     expect(wear.bruise[i]).toBe(0);

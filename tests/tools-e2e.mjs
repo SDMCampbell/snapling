@@ -1,0 +1,110 @@
+// Integration check for the toolbox in the real app: equips every tool, uses it on the real creature
+// with mouse (desktop) and touch (phone), and checks the hits and status effects that land.
+//   node tests/tools-e2e.mjs
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), server: { port: 5192, strictPort: true, host: '127.0.0.1', watch: null, hmr: false }, logLevel: 'warn' });
+await server.listen();
+const browser = await chromium.launch({ channel: 'chrome' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const errors = [];
+let failed = false;
+
+// tool -> gesture and what must land
+const PLAN = [
+  { tool: 'boxing', gesture: 'tap', kind: 'punch', min: 3 },
+  { tool: 'mallet', gesture: 'tap', kind: 'whack', min: 3, status: 'flattened' },
+  { tool: 'bat', gesture: 'swipe', kind: 'whack', min: 3 },
+  { tool: 'pan', gesture: 'tap', kind: 'whack', min: 3 },
+  { tool: 'taser', gesture: 'hold', kind: 'zap', min: 6, status: 'charged' },
+  { tool: 'water', gesture: 'hold', kind: 'splash', min: 3, status: 'wet' },
+  { tool: 'rag', gesture: 'swipe', kind: 'whip', min: 3 },
+  { tool: 'feather', gesture: 'wiggle', kind: 'tickle', min: 3 },
+];
+
+async function run(label, ctxOpts, touch) {
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(`${label} console: ${m.text()}`); });
+  await page.goto('http://127.0.0.1:5192/');
+  await page.waitForFunction(() => window.__snapling?.app?.world?.avatar, null, { timeout: 30000 });
+  await page.getByRole('button', { name: /play with/i }).first().click();
+  await sleep(2500);
+  await page.evaluate(() => {
+    window.__hits = [];
+    window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, tool: r.tool }));
+  });
+  const cdp = touch ? await ctx.newCDPSession(page) : null;
+  const body = () => page.evaluate(() => { const o = { x: 0, y: 0 }; window.__snapling.app.world.bodyScreenPos(o); return o; });
+  const vw = ctxOpts.viewport.width;
+  const clampX = (x) => Math.max(20, Math.min(vw - 20, x));
+  const down = async (x, y) => touch ? cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }) : (await page.mouse.move(x, y), page.mouse.down());
+  const move = async (x, y) => touch ? cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] }) : page.mouse.move(x, y);
+  const up = async () => touch ? cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) : page.mouse.up();
+
+  for (const p of PLAN) {
+    await page.evaluate((t) => { window.__snapling.app.world.heal(); window.__snapling.app.world.game.setTool(t); window.__hits = []; }, p.tool);
+    await sleep(2200);
+    let peak = 0;
+    const sampleStatus = async () => { if (p.status) peak = Math.max(peak, await page.evaluate((k) => window.__snapling.app.world.avatar?.status?.[k] ?? 0, p.status)); };
+    for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : 5); i++) {
+      const b = await body();
+      if (p.gesture === 'tap') {
+        if (touch) await page.touchscreen.tap(b.x, b.y); else await page.mouse.click(b.x, b.y);
+        await sleep(p.tool === 'mallet' ? 250 : 450);
+        await sampleStatus();
+        await sleep(p.tool === 'mallet' ? 500 : 0);
+      } else if (p.gesture === 'swipe') {
+        const dir = i % 2 ? -1 : 1, x0 = clampX(b.x - dir * 140), x1 = clampX(b.x + dir * 140);
+        await down(x0, b.y);
+        for (let s = 1; s <= 8; s++) { await move(x0 + (x1 - x0) * s / 8, b.y); await sleep(16); }
+        await up(); await sleep(900);
+      } else {
+        await down(b.x, b.y);
+        for (let s = 0; s < 30; s++) {
+          const w = p.gesture === 'wiggle' ? Math.sin(s * 1.3) * 30 : 0;
+          await move(b.x + w, b.y + (p.gesture === 'wiggle' ? Math.cos(s * 1.7) * 12 : 0)); await sleep(50);
+          if (s % 6 === 0) await sampleStatus();
+        }
+        await up(); await sampleStatus();
+      }
+    }
+    await sleep(300);
+    const hits = await page.evaluate(() => window.__hits);
+    const n = hits.filter((h) => h.kind === p.kind && h.tool === p.tool).length;
+    const ok = n >= p.min && (!p.status || peak > 0.15);
+    if (!ok) failed = true;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} ${p.tool}: ${n} ${p.kind}${p.status ? `, peak ${p.status} ${peak.toFixed(2)}` : ''}`);
+    await page.screenshot({ path: resolve(root, `tests/out/tools-e2e-${label}-${p.tool}.png`) });
+  }
+  // wet + zap short circuit must deal more damage than dry zapping
+  const dmg = await page.evaluate(async () => {
+    const w = window.__snapling.app.world, a = w.avatar, g = w.game;
+    const zap = () => { const p = a.position.clone(); return a.receiveHit({ kind: 'zap', point: p, direction: p.clone().set(0, 1, 0), speed: 0, strength: 0.07, tool: 'taser' }); };
+    w.heal(); await new Promise((r) => setTimeout(r, 1700));
+    let dry = 0; for (let i = 0; i < 10; i++) dry += zap()?.damageDealt ?? 0;
+    w.heal(); await new Promise((r) => setTimeout(r, 1700));
+    const p = a.position.clone();
+    for (let i = 0; i < 20; i++) a.receiveHit({ kind: 'splash', point: p, direction: p.clone().set(0, -1, 0), speed: 2, strength: 0.1, tool: 'water' });
+    let wet = 0; for (let i = 0; i < 10; i++) wet += zap()?.damageDealt ?? 0;
+    g.setTool('hand');
+    return { dry, wet };
+  });
+  const sc = dmg.wet > dmg.dry * 1.5;
+  if (!sc) failed = true;
+  console.log(`${sc ? 'ok  ' : 'FAIL'} ${label} short circuit: dry ${dmg.dry.toFixed(3)} vs wet ${dmg.wet.toFixed(3)}`);
+  await ctx.close();
+}
+
+try {
+  await run('mouse', { viewport: { width: 1280, height: 800 } }, false);
+  await run('touch', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }, true);
+} finally { await browser.close(); await server.close(); }
+if (errors.length) { failed = true; console.log('ERRORS\n' + [...new Set(errors)].slice(0, 15).join('\n')); }
+console.log(failed ? 'TOOLS E2E FAIL' : 'TOOLS E2E PASS');
+process.exit(failed ? 1 : 0);

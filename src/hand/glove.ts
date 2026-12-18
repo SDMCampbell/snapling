@@ -29,7 +29,16 @@ export const POSES = {
   grip: makePose([0.66, 0.62, 0.64, 0.7], 0.2, 0.7, 0),
   fist: makePose([1, 1, 1, 1], 0, 1, 0),
   flat: makePose([0, 0, 0, 0.02], 0.08, 0.12, 1),
+  /** Wrapped around a tool handle. */
+  hold: makePose([0.86, 0.84, 0.86, 0.9], 0, 0.82, 0),
 } as const;
+
+/** A glove-like sprite that is redrawn from a pose (the glove, the boxing mitt). */
+export interface PoseSprite {
+  render(pose: GlovePose, unitPx: number): void;
+  /** The canvas with the palm centre as its origin. */
+  readonly ref: { readonly canvas: HTMLCanvasElement; readonly ox: number; readonly oy: number };
+}
 
 export function copyPose(out: GlovePose, a: GlovePose): GlovePose {
   for (let i = 0; i < 4; i++) out.curl[i] = a.curl[i];
@@ -65,7 +74,7 @@ const HALF_EXTENT = 0.78;
 
 interface Seg { x0: number; y0: number; x1: number; y1: number; r: number }
 
-export class GloveSprite {
+export class GloveSprite implements PoseSprite {
   readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly last: GlovePose = makePose([9, 9, 9, 9], 9, 9, 9);
@@ -82,6 +91,11 @@ export class GloveSprite {
   /** Half the sprite's size in device px (draw it centred on the palm). */
   get halfPx() {
     return this.canvas.width / 2;
+  }
+
+  get ref() {
+    const h = this.canvas.width / 2;
+    return { canvas: this.canvas, ox: h, oy: h };
   }
 
   /** Redraw if the pose or size changed. unitPx = glove unit in device pixels. */
@@ -144,7 +158,7 @@ const FINGER_FAN = [-0.24, -0.08, 0.07, 0.22];
 const FINGER_R = 0.074;
 
 /** Draw the glove at the current transform (1 unit = glove unit). */
-function drawGlove(g: CanvasRenderingContext2D, p: GlovePose, unitPx: number) {
+export function drawGlove(g: CanvasRenderingContext2D, p: GlovePose, unitPx: number) {
   const ow = Math.max(1.6 / unitPx, 0.034); // outline width (units), at least ~1.6 device px
   const OUT = hex(HAND.outlineColor);
   const flat = p.flat;

@@ -14,6 +14,7 @@ import { icon, type IconName } from '../icons';
 import { prefs } from '../platform';
 import { layoutBox, type StageLayout } from '../stagebox';
 import type { AvatarAction } from '../world';
+import { createToolbox } from '../toolbox';
 
 const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
   { id: 'jump', label: 'Jump', icon: 'jump' },
@@ -34,6 +35,7 @@ export function createPlay(app: App): Screen {
     minTop: () => app.stageBox.top + 6,
   });
   const hud = createBeatHud(app);
+  const toolbox = createToolbox(app);
   const statusBox = h('div', { class: 'play-status' });
 
   const muteBtn = h('button', {
@@ -69,7 +71,7 @@ export function createPlay(app: App): Screen {
   }, icon('heart', 24), h('span', { class: 'btn__label' }, 'Fresh'));
 
   const tricks = h('nav', { class: 'tricks', 'aria-label': 'Tricks' }, trickBtns);
-  const bottom = h('div', { class: 'play-bottom' }, tricks, healBtn);
+  const bottom = h('div', { class: 'play-bottom' }, toolbox.dock, tricks, healBtn);
   const top = h('header', { class: 'play-top' },
     h('div', { class: 'play-top__row' },
       button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back' }),
@@ -106,6 +108,8 @@ export function createPlay(app: App): Screen {
     hud.help,
     statusBox,
     bottom,
+    toolbox.tag,
+    toolbox.el,
     hud.ko,
   );
 
@@ -161,17 +165,23 @@ export function createPlay(app: App): Screen {
     el,
     stage,
     stageWatch: [top, bottom],
+    back() {
+      if (toolbox.isOpen) { toolbox.close(); return true; }
+      return false;
+    },
     enter(params) {
       app.world.resume();
       renderStatus();
       hud.start();
       bubble.start();
+      toolbox.attach();
       const fresh = (params as { fresh?: boolean } | undefined)?.fresh;
       const grudge = app.creatures.active.grudge;
       if (fresh) setTimeout(() => bubble.say(grudge ? `What? "${grudge.slice(0, 30)}"? Prove it!` : `Hi! I'm ${app.creatures.active.name}!`, 3200), 500);
       if (!prefs.get('helpSeen') && app.world.status !== 'failed') setTimeout(() => { if (app.current === 'play') hud.showHelp(true); }, 700);
     },
     leave() {
+      toolbox.detach();
       bubble.stop();
       hud.stop();
     },

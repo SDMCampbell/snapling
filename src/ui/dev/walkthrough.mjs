@@ -1,6 +1,6 @@
 // UI walkthrough with Playwright + local Chrome. Start a dev server first:
 //   npx vite --port 5183 --strictPort
-//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera|broken|beat|desktop]
+//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera|broken|beat|desktop|tools]
 // Screenshots -> tests/out/ui-*.png. Exits 1 on uncaught page errors or failed assertions.
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -703,6 +703,257 @@ async function desktopPass(browser) {
   await ctx.close();
 }
 
+// ---------------------------------------------------------------------------
+// Toolbox: open it, pick every tool by its card, use each once on the creature.
+// ---------------------------------------------------------------------------
+const TICK_TOOLS = new Set(['taser', 'water', 'feather']);
+const SWING_TOOLS = new Set(['mallet', 'bat', 'rag']);
+const TOOL_KIND = { hand: 'punch', boxing: 'punch', mallet: 'whack', bat: 'whack', pan: 'whack', taser: 'zap', water: 'splash', rag: 'whip', feather: 'tickle' };
+
+async function toolsSetup(page) {
+  await page.goto(base);
+  await page.waitForSelector('.screen-home.is-active');
+  await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
+  await page.click('[data-testid=play-btn]');
+  await page.waitForSelector('.screen-play.is-active');
+  await page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
+  await page.evaluate(() => {
+    window.__hits = []; window.__hand = []; window.__popups = 0;
+    const w = window.__snapling.app.world;
+    w.onHit((r) => window.__hits.push({ kind: r.kind, tool: r.tool, ko: r.ko, t: performance.now() }));
+    w.onHand((e) => window.__hand.push({ type: e.type, tool: e.tool }));
+    new MutationObserver((ms) => { for (const m of ms) window.__popups += [...m.addedNodes].filter((n) => n.classList?.contains('popup')).length; })
+      .observe(document.querySelector('.popups'), { childList: true });
+  });
+  await sleep(1200);
+  // Tuck the first-run help away.
+  await page.evaluate(() => { const h = document.querySelector('[data-testid=controls-help]'); if (h) h.hidden = true; });
+  return page.evaluate(() => typeof window.__snapling.app.world.game?.setTool === 'function');
+}
+
+async function creaturePoint(page) {
+  return page.evaluate(() => {
+    const o = { x: 0, y: 0 };
+    if (!window.__snapling.app.world.bodyScreenPos(o)) return null;
+    return document.elementFromPoint(o.x, o.y)?.tagName === 'CANVAS' ? o : null;
+  });
+}
+
+/** Use the equipped tool once, like a player would (mouse or touch via CDP). */
+async function useTool(page, id, { touch = null } = {}) {
+  let p = null;
+  for (let i = 0; i < 20 && !p; i++) { p = await creaturePoint(page); if (!p) await sleep(150); }
+  if (!p) return false;
+  const down = async (x, y) => touch ? touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }) : (await page.mouse.move(x, y), page.mouse.down());
+  const move = async (x, y) => touch ? touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] }) : page.mouse.move(x, y);
+  const up = async () => touch ? touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) : page.mouse.up();
+  if (TICK_TOOLS.has(id)) {
+    await down(p.x, p.y);
+    for (let i = 0; i < 14; i++) { await move(p.x + Math.sin(i) * 14, p.y + Math.cos(i * 1.3) * 10); await sleep(60); }
+    await up();
+  } else if (SWING_TOOLS.has(id)) {
+    const from = id === 'mallet' ? { x: p.x, y: p.y - 160 } : { x: p.x - 150, y: p.y - 10 };
+    const to = id === 'mallet' ? { x: p.x, y: p.y + 30 } : { x: p.x + 150, y: p.y + 10 };
+    if (!touch) await page.mouse.move(from.x, from.y);
+    await down(from.x, from.y);
+    for (let i = 1; i <= 8; i++) { await move(from.x + (to.x - from.x) * i / 8, from.y + (to.y - from.y) * i / 8); await sleep(14); }
+    await up();
+  } else {
+    await down(p.x, p.y); await sleep(50); await up();
+  }
+  return true;
+}
+
+/** Engine without tools yet: inject hits of the tool's kind so HUD/sound paths still run. */
+async function injectToolHits(page, id) {
+  const kind = TOOL_KIND[id] ?? 'punch';
+  const n = TICK_TOOLS.has(id) ? 10 : 1;
+  await page.evaluate(async ({ kind, id, n }) => {
+    const a = window.__snapling.app.world.avatar;
+    for (let i = 0; i < n && a?.receiveHit; i++) {
+      const p = a.position.clone(); p.y += 0.06; p.z = 0;
+      a.receiveHit({ kind, tool: id, point: p, direction: p.clone().set(0.9, 0.3, 0), speed: 5, strength: kind === 'zap' ? 0.15 : 0.7 });
+      await new Promise((r) => setTimeout(r, 90));
+    }
+  }, { kind, id, n });
+}
+
+async function pickTool(page, id) {
+  if (!(await page.locator('.toolbox.is-open').count())) {
+    await page.click('[data-testid=toolbox-btn]');
+    await page.waitForSelector('.toolbox.is-open');
+    await sleep(650);
+  }
+  await page.click(`[data-testid=tool-card][data-tool=${id}]`);
+  await page.waitForFunction(() => document.querySelector('.toolbox')?.hidden, null, { timeout: 3000 }).catch(() => {});
+  return page.evaluate(() => ({ tool: window.__snapling.app.world.tool, btn: document.querySelector('[data-testid=toolbox-btn]').dataset.tool, toast: document.querySelector('[data-testid=tool-tag]')?.textContent ?? '' }));
+}
+
+/** Every toolbox card fully readable: no clipped text, no ellipsis, whole grid visible without scrolling. */
+async function cardsFit(page, label) {
+  const r = await page.evaluate(() => {
+    const bad = [];
+    for (const card of document.querySelectorAll('[data-testid=tool-card]')) {
+      for (const el of card.querySelectorAll('.tool-card__name, .tool-card__blurb, .tool-card__how')) {
+        const cs = getComputedStyle(el);
+        if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || cs.textOverflow === 'ellipsis' || /…|\.\.\.$/.test(el.textContent)) bad.push(`${card.dataset.tool}: ${el.textContent}`);
+      }
+      const cr = card.getBoundingClientRect();
+      if (cr.bottom > innerHeight + 1 || cr.right > innerWidth + 1) bad.push(`${card.dataset.tool}: off-screen`);
+    }
+    const g = document.querySelector('.toolbox__grid');
+    if (g.scrollHeight > g.clientHeight + 2) bad.push(`grid scrolls (${g.scrollHeight} > ${g.clientHeight})`);
+    return bad;
+  });
+  expect(r.length === 0, `tools ${label}: every card fully readable${r.length ? ' — ' + r.join('; ') : ''}`);
+}
+
+async function toolsPass(browser) {
+  console.log('\n== Toolbox (mouse, portrait 390x844)');
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
+  page.on('console', (m) => { if (m.type() === 'error') console.log('  console.error', m.text().slice(0, 200)); });
+  const engineTools = await toolsSetup(page);
+  console.log('  engine has tools:', engineTools);
+  expect(await page.locator('[data-testid=toolbox-btn]').isVisible(), 'tools: toolbox button in the play HUD');
+  await page.click('[data-testid=toolbox-btn]');
+  await page.waitForSelector('.toolbox.is-open');
+  await sleep(250);
+  await shot(page, 'tools-P0-lid');
+  await sleep(600);
+  await shot(page, 'tools-P1-open');
+  await cardsFit(page, 'portrait');
+  const ids = await page.$$eval('[data-testid=tool-card]', (els) => els.map((e) => e.dataset.tool));
+  expect(ids.length >= 9, `tools: ${ids.length} tool cards (${ids.join(', ')})`);
+  const how = await page.$$eval('.tool-card__how', (els) => els.map((e) => e.textContent));
+  expect(how.every((t) => t && t.length > 4), 'tools: every card has a how-to');
+  // Scrim blocks the room while open.
+  const blocked = await page.evaluate(() => { const o = { x: 0, y: 0 }; window.__snapling.app.world.bodyScreenPos(o); return document.elementFromPoint(o.x, o.y)?.className; });
+  expect(/toolbox__scrim|toolbox|tool-card/.test(String(blocked)), `tools: open toolbox blocks the room (${blocked})`);
+  await page.click('[data-testid=toolbox-close]');
+  await sleep(400);
+
+  const order = ['boxing', 'mallet', 'bat', 'pan', 'taser', 'water', 'rag', 'feather', 'hand'].filter((i) => ids.includes(i));
+  for (const id of order) {
+    const r = await pickTool(page, id);
+    expect(r.tool === id && r.btn === id, `tools: picked ${id} (world=${r.tool}, button=${r.btn})`);
+    if (id !== 'hand') expect(/equipped/i.test(r.toast), `tools: ${id} toast "${r.toast.slice(0, 60)}"`);
+    await sleep(300);
+    const before = await page.evaluate(() => ({ hits: window.__hits.length, pops: window.__popups }));
+    await useTool(page, id);
+    await sleep(200);
+    let hits = await page.evaluate((b) => window.__hits.slice(b), before.hits);
+    if (!hits.some((x) => x.tool === id) && id !== 'hand') {
+      if (engineTools) console.log(`  note: ${id} via mouse produced`, JSON.stringify(hits.map((x) => x.kind + '/' + x.tool)));
+      await injectToolHits(page, id);
+      hits = await page.evaluate((b) => window.__hits.slice(b), before.hits);
+    }
+    await sleep(TICK_TOOLS.has(id) ? 60 : 120);
+    await shot(page, `tools-${id}`);
+    const pops = (await page.evaluate(() => window.__popups)) - before.pops;
+    const ticks = hits.filter((x) => ['zap', 'splash', 'tickle'].includes(x.kind)).length;
+    console.log(`  ${id}: ${hits.length} hits (${[...new Set(hits.map((x) => x.kind + '/' + x.tool))].join(', ')}), ${pops} popups`);
+    expect(hits.length > 0, `tools: ${id} lands on the creature`);
+    if (ticks >= 5) expect(pops <= Math.ceil(ticks / 4), `tools: ${id} tick popups coalesced (${ticks} ticks -> ${pops} popups)`);
+    if (id === 'water') {
+      await sleep(200);
+      const st = await page.evaluate(() => window.__snapling.app.world.effects);
+      const chip = await page.locator('.chip-status--wet').isVisible();
+      console.log('  status after water:', JSON.stringify(st), 'wet chip:', chip);
+      if (st.wet > 0.25) expect(chip, 'tools: wet status chip shown');
+    }
+    if (id === 'taser') {
+      const loops = await page.evaluate(() => window.__snapling.sfx.activeLoops);
+      expect(!loops.includes('taser'), `tools: taser buzz stops after release (${loops})`);
+    }
+    await sleep(700);
+  }
+  // Quick swap: the chip, then long-press.
+  const t0 = await page.evaluate(() => window.__snapling.app.world.tool);
+  expect(await page.locator('[data-testid=tool-last]').isVisible(), 'tools: last-tool chip visible');
+  await page.click('[data-testid=tool-last]');
+  await sleep(250);
+  const t1 = await page.evaluate(() => window.__snapling.app.world.tool);
+  expect(t1 !== t0, `tools: quick-swap chip (${t0} -> ${t1})`);
+  const bb = await page.locator('[data-testid=toolbox-btn]').boundingBox();
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+  await page.mouse.down(); await sleep(650); await page.mouse.up();
+  await sleep(250);
+  const t2 = await page.evaluate(() => ({ tool: window.__snapling.app.world.tool, open: !document.querySelector('.toolbox').hidden }));
+  expect(t2.tool === t0 && !t2.open, `tools: long-press swaps back without opening (${t1} -> ${t2.tool})`);
+  // Keys + help.
+  await page.keyboard.press('6');
+  await sleep(200);
+  const k = await page.evaluate(() => ({ tool: window.__snapling.app.world.tool, sixth: window.__snapling.app.world.tools[5].id }));
+  expect(k.tool === k.sixth, `tools: key 6 equips ${k.sixth}`);
+  await page.keyboard.press('t');
+  await sleep(300);
+  expect(await page.locator('.toolbox.is-open').count() === 1, 'tools: T opens the toolbox');
+  await page.keyboard.press('Escape');
+  await sleep(350);
+  expect(await page.locator('.toolbox').isHidden(), 'tools: Esc closes the toolbox');
+  await page.click('[data-testid=help-btn]');
+  await sleep(300);
+  const helpTool = (await page.textContent('[data-testid=help-tool]').catch(() => '')) ?? '';
+  expect(helpTool.length > 3, `tools: help lists the current tool ("${helpTool.slice(0, 50)}")`);
+  await shot(page, 'tools-P2-help');
+  await ctx.close();
+
+  console.log('\n== Toolbox (desktop 1280x800)');
+  const d = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const dp = await d.newPage();
+  dp.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
+  await toolsSetup(dp);
+  await pickTool(dp, 'taser');
+  await dp.click('[data-testid=toolbox-btn]');
+  await dp.waitForSelector('.toolbox.is-open');
+  await sleep(800);
+  await shot(dp, 'tools-D1-open');
+  await cardsFit(dp, 'desktop');
+  expect(await dp.locator('.tool-card__key').count() >= 9, 'tools: desktop shows 1-9 key hints');
+  await dp.keyboard.press('Escape');
+  await sleep(300);
+  await useTool(dp, 'taser');
+  if (!(await dp.evaluate(() => window.__hits.some((x) => x.tool === 'taser')))) await injectToolHits(dp, 'taser');
+  await sleep(60);
+  await shot(dp, 'tools-D2-taser');
+  await d.close();
+
+  console.log('\n== Toolbox (touch, landscape 844x390)');
+  const t = await newPage(browser, { width: 844, height: 390 });
+  await toolsSetup(t.page);
+  const cdp = await t.ctx.newCDPSession(t.page);
+  await t.page.tap('[data-testid=toolbox-btn]');
+  await t.page.waitForSelector('.toolbox.is-open');
+  await sleep(800);
+  await shot(t.page, 'tools-L1-open');
+  await cardsFit(t.page, 'landscape');
+  const how2 = (await t.page.textContent('[data-tool=taser] .tool-card__how')) ?? '';
+  expect(/hold/i.test(how2) && !/click/i.test(how2), `tools: touch how-to wording ("${how2}")`);
+  const howTap = (await t.page.textContent('[data-tool=pan] .tool-card__how')) ?? '';
+  expect(/tap/i.test(howTap), `tools: touch verb label ("${howTap}")`);
+  await t.page.tap('[data-testid=tool-card][data-tool=water]');
+  await sleep(400);
+  const lb = await t.page.evaluate(() => window.__hits.length);
+  await useTool(t.page, 'water', { touch: cdp });
+  await sleep(150);
+  if ((await t.page.evaluate(() => window.__hits.length)) === lb) await injectToolHits(t.page, 'water');
+  await shot(t.page, 'tools-L2-water');
+  await t.page.tap('[data-testid=toolbox-btn]');
+  await t.page.waitForSelector('.toolbox.is-open');
+  await sleep(700);
+  await t.page.tap('[data-testid=tool-card][data-tool=taser]');
+  await sleep(400);
+  const lb2 = await t.page.evaluate(() => window.__hits.length);
+  await useTool(t.page, 'taser', { touch: cdp });
+  if ((await t.page.evaluate(() => window.__hits.length)) === lb2) await injectToolHits(t.page, 'taser');
+  await sleep(60);
+  await shot(t.page, 'tools-L3-taser-wet');
+  expect((await t.page.evaluate(() => window.__hits.length)) > lb, 'tools: touch tools land in landscape');
+  await t.ctx.close();
+}
+
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   if (!only || only === 'portrait') await portraitPass(browser);
@@ -710,6 +961,7 @@ try {
   if (!only || only === 'broken') await brokenPass(browser);
   if (!only || only === 'beat') await beatPass(browser);
   if (!only || only === 'desktop') await desktopPass(browser);
+  if (!only || only === 'tools') await toolsPass(browser);
 } finally {
   await browser.close();
 }

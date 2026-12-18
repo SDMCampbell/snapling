@@ -4,7 +4,8 @@
  * the UI can render, never an uncaught exception or a white screen.
  * Heavy modules (three, Jolt, avatar) are imported lazily so the UI paints first.
  */
-import type { Avatar, Entity, Game, HandEvent, HitResult, Mood, VoxelModel } from '../core/contracts';
+import type { Avatar, AvatarStatus, Entity, Game, HandEvent, HitResult, Mood, ToolId, ToolInfo, VoxelModel } from '../core/contracts';
+import { FALLBACK_TOOLS } from './tools';
 import type * as ThreeNS from 'three';
 
 export type WorldStatus = 'booting' | 'ready' | 'failed';
@@ -37,6 +38,16 @@ export interface World {
   onHand(cb: (e: HandEvent) => void): () => void;
   /** Restore the creature to fresh. Returns false if the avatar can't heal. */
   heal(): boolean;
+  /** The toolbox (engine list when available, else the UI's fallback list). */
+  readonly tools: readonly ToolInfo[];
+  /** Equipped tool. */
+  readonly tool: ToolId;
+  /** Equip a tool. Returns false if the engine refused (unknown id / no engine). */
+  setTool(id: ToolId): boolean;
+  /** Tool changed (from setTool or an engine 'equip' event). */
+  onTool(cb: (id: ToolId) => void): () => void;
+  /** Lingering status effects 0..1 (zeros when the avatar doesn't report them). */
+  readonly effects: Readonly<AvatarStatus>;
   /** Project a world point to screen CSS px. */
   screenPos(p: { x: number; y: number; z: number }, out: { x: number; y: number }): boolean;
   /** Screen position of the creature's body center. */
@@ -69,13 +80,24 @@ export function createWorld(stage: HTMLElement): World {
   let unsubHit: (() => void) | null = null;
   let tmp: ThreeNS.Vector3 | null = null;
 
+  let tool: ToolId = 'hand';
+  const toolCbs = new Set<(id: ToolId) => void>();
+  const setToolLocal = (id: ToolId) => {
+    if (id === tool) return;
+    tool = id;
+    toolCbs.forEach((cb) => { try { cb(id); } catch (e) { console.error(e); } });
+  };
+  const ZERO: AvatarStatus = { wet: 0, charged: 0, flattened: 0, scorched: 0 };
   const changeCbs = new Set<() => void>();
   const moodCbs = new Set<(m: Mood) => void>();
   const emit = () => changeCbs.forEach((cb) => { try { cb(); } catch (e) { console.error(e); } });
   const hitCbs = new Set<(r: HitResult) => void>();
   const handCbs = new Set<(e: HandEvent) => void>();
   const emitHit = (r: HitResult) => hitCbs.forEach((cb) => { try { cb(r); } catch (e) { console.error(e); } });
-  const emitHand = (e: HandEvent) => handCbs.forEach((cb) => { try { cb(e); } catch (er) { console.error(er); } });
+  const emitHand = (e: HandEvent) => {
+    if (e.type === 'equip' && e.tool) setToolLocal(e.tool);
+    handCbs.forEach((cb) => { try { cb(e); } catch (er) { console.error(er); } });
+  };
   const emitMood = (m: Mood) => {
     mood = m;
     moodCbs.forEach((cb) => { try { cb(m); } catch (e) { console.error(e); } });
@@ -95,6 +117,12 @@ export function createWorld(stage: HTMLElement): World {
         console.warn('[ui] room failed:', err);
       }
       if (paused) game.pause();
+      // Re-apply a tool picked while the engine was still booting.
+      if (tool !== 'hand' && typeof game.setTool === 'function') {
+        try { game.setTool(tool); } catch (e) { console.warn('[ui] setTool:', e); }
+      } else {
+        try { if (typeof game.tool === 'string') setToolLocal(game.tool); } catch { /* older engine */ }
+      }
       // Hand events arrive once the hand/input module lands; guard for older engines.
       if (typeof game.onHand === 'function') {
         try { game.onHand(emitHand); } catch (e) { console.warn('[ui] onHand:', e); }
@@ -159,6 +187,29 @@ export function createWorld(stage: HTMLElement): World {
     get avatarError() { return avatarError; },
     get model() { return model; },
     get mood() { return mood; },
+    get tools() {
+      try {
+        const t = game?.tools;
+        return Array.isArray(t) && t.length ? t : FALLBACK_TOOLS;
+      } catch { return FALLBACK_TOOLS; }
+    },
+    get tool() { return tool; },
+    setTool(id) {
+      if (game && typeof game.setTool === 'function') {
+        try { game.setTool(id); } catch (e) { console.warn('[ui] setTool failed:', e); return false; }
+        try { if (typeof game.tool === 'string') { setToolLocal(game.tool); return game.tool === id; } } catch { /* ignore */ }
+      }
+      setToolLocal(id);
+      return true;
+    },
+    onTool(cb) { toolCbs.add(cb); return () => toolCbs.delete(cb); },
+    get effects() {
+      try {
+        const st = avatar?.status;
+        if (!st) return ZERO;
+        return st;
+      } catch { return ZERO; }
+    },
     get damage() {
       try {
         const d = avatar?.damage;

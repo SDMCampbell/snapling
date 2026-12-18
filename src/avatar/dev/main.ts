@@ -5,7 +5,7 @@
  *   &lattice  draw the soft-body lattice
  */
 import * as THREE from 'three';
-import type { Entity, Game, HitKind, HitResult, VoxelModel } from '../../core/contracts';
+import type { Entity, Game, HitKind, HitResult, ToolId, VoxelModel } from '../../core/contracts';
 import { getRoomBounds } from '../../engine/bounds';
 import { createDemoModel } from '../../voxel/demo';
 import { createAvatar, type DebuggableAvatar } from '../index';
@@ -94,6 +94,8 @@ async function makeGame(app: HTMLElement): Promise<{ game: Game; engine: string 
 async function main() {
   const app = document.getElementById('app')!;
   const { game, engine } = await makeGame(app);
+  // ?nofx: drop particle bursts (to look at the creature itself in screenshots)
+  if (params.has('nofx')) (game as { burst: Game['burst'] }).burst = () => { /* muted */ };
 
   const perf = createPerf(game);
   perf.hookBefore();
@@ -140,12 +142,25 @@ async function main() {
     return null;
   };
   /** Punch / slap avatar i from `side` (default: the side facing the room's center), PLAN-2D style. */
-  const hitAvatar = (i: number, kind: HitKind, strength: number, side = 0, lift = 0.2, dy = 0) => {
+  const hitAvatar = (i: number, kind: HitKind, strength: number, side = 0, lift = 0.2, dy = 0, tool: ToolId = 'hand') => {
     const a = avatars[i];
+    if (tool === 'mallet') {
+      // overhead: the top of the creature, straight down
+      const point = topPoint(a) ?? a.position.clone();
+      return a.receiveHit!({ kind, point, direction: new THREE.Vector3(0, -1, 0), speed: 2 + strength * 10, strength, tool });
+    }
     const s = side || (a.position.x > 0 ? 1 : -1) * (Math.random() < 0.8 ? 1 : -1);
     const point = edgePoint(a, s, dy) ?? edgePoint(a, s, 0) ?? a.position.clone();
     const dir = new THREE.Vector3(-s, lift, 0).normalize();
-    return a.receiveHit!({ kind, point, direction: dir, speed: 2 + strength * 10, strength });
+    return a.receiveHit!({ kind, point, direction: dir, speed: 2 + strength * 10, strength, tool });
+  };
+  /** The top of the creature above its COM. */
+  const topPoint = (a: DebuggableAvatar): THREE.Vector3 | null => {
+    const B = getRoomBounds();
+    for (let y = Math.min(B.ceiling, a.position.y + a.debug.motor.size * 3); y > a.position.y - 0.5; y -= 0.01) {
+      if (a.pick!(rayAt(a.position.x, y))) return new THREE.Vector3(a.position.x, y, 0);
+    }
+    return null;
   };
   document.querySelectorAll<HTMLButtonElement>('button[data-hit]').forEach((b) => {
     b.addEventListener('click', () => avatars.forEach((_, i) => hitAvatar(i, b.dataset.hit as HitKind, 0.8)));
@@ -188,6 +203,7 @@ async function main() {
         damage: a.damage, debris: a.debug.debris.alive, debrisSpawned: a.debug.debris.spawned,
         pixelsRemoved: a.debug.wear.removed, pixelTotal: a.debug.wear.total, impacts: m.impacts,
         stats: { ...a.debug.stats }, meshVerts: a.debug.meshVertexCount,
+        status: { ...a.status }, flatX: m.flatX, flatY: m.flatY,
       };
     },
     /** Programmatic grab-and-throw through the public pick()/GrabHandle API. */
@@ -213,9 +229,25 @@ async function main() {
       const r = hitAvatar(i, kind, strength, side, lift, dy);
       return r && { kind: r.kind, dealt: r.damageDealt, total: r.totalDamage, ko: r.ko, lost: r.voxelsLost };
     },
-    hits: (since = 0) => hitLog.slice(since).map((r) => ({ kind: r.kind, s: +r.strength.toFixed(2), speed: +r.speed.toFixed(1), dealt: +r.damageDealt.toFixed(3), total: +r.totalDamage.toFixed(3), ko: r.ko, lost: r.voxelsLost, x: +r.point.x.toFixed(2), y: +r.point.y.toFixed(2) })),
+    /** A tool hit (mallet comes from above). */
+    tool: (i: number, kind: HitKind, tool: ToolId, strength: number, side = 0, lift = 0.2, dy = 0) => {
+      const r = hitAvatar(i, kind, strength, side, lift, dy, tool);
+      return r && { kind: r.kind, tool: r.tool, dealt: r.damageDealt, total: r.totalDamage, ko: r.ko, lost: r.voxelsLost };
+    },
+    /** Hold a continuous tool on avatar i for ms at ~rate ticks/s (taser / water / feather). Resolves with the tick count. */
+    hold: (i: number, kind: HitKind, tool: ToolId, ms: number, strength = 0.5, rate = 10, side = 0) => new Promise<number>((res) => {
+      const t0 = performance.now();
+      let ticks = 0;
+      const id = setInterval(() => {
+        if (performance.now() - t0 >= ms) { clearInterval(id); res(ticks); return; }
+        hitAvatar(i, kind, strength, side, 0, 0.02, tool);
+        ticks++;
+      }, 1000 / rate);
+    }),
+    hits: (since = 0) => hitLog.slice(since).map((r) => ({ kind: r.kind, tool: r.tool, s: +r.strength.toFixed(2), speed: +r.speed.toFixed(1), dealt: +r.damageDealt.toFixed(3), total: +r.totalDamage.toFixed(3), ko: r.ko, lost: r.voxelsLost, x: +r.point.x.toFixed(2), y: +r.point.y.toFixed(2) })),
     hitCount: () => hitLog.length,
     heal: (i = 0) => avatars[i].heal(),
+    placeAt: (i: number, x: number) => avatars[i].placeAt(new THREE.Vector3(x, 0, 0)),
     pickAt: (i: number, x: number, y: number) => !!avatars[i].pick!(rayAt(x, y)),
     pointerTo: (x: number, y: number) => { const pw = game.pointerWorld; return pw ? [pw.x, pw.y, x, y] : null; },
   };

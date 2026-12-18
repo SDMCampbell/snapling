@@ -1,22 +1,23 @@
 /**
  * Throwaway dev harness for the 2D engine + room + hand (not part of the app).
  * Open /src/engine/dev/index.html  (?debug = stats overlay, ?avatar = the real creature,
- * ?insets = fake HUD insets).
+ * ?insets = fake HUD insets, ?tool=<id> = start with that tool, ?icons = tool icon sheet).
  */
 import * as THREE from 'three';
 import type JoltNS from 'jolt-physics';
 import {
   LAYER_MOVING, type Entity, type GrabCandidate, type GrabHandle, type Game, type HitInfo, type HitResult, type HandEvent,
+  type ToolId,
 } from '../../core/contracts';
-import { createGame, type EngineGame } from '../index';
+import { createGame, drawToolIcon, type EngineGame } from '../index';
 import { createRoom } from '../../room/index';
 import { createAvatar } from '../../avatar/index';
 import { createDemoModel } from '../../voxel/demo';
 
 const params = new URLSearchParams(location.search);
 const WITH_AVATAR = params.has('avatar');
-const hits: Array<{ kind: string; strength: number; who: string; dx: number; dy: number }> = [];
-const handEvents: Array<{ type: string; speed: number }> = [];
+const hits: Array<{ kind: string; strength: number; who: string; dx: number; dy: number; tool: string }> = [];
+const handEvents: Array<{ type: string; speed: number; tool: string }> = [];
 
 const COLORS = [0xff8fa3, 0x7cc6fe, 0xffd166, 0x95e1a8, 0xc3a6ff];
 
@@ -131,7 +132,7 @@ function createTestBox(game: Game, size: number, at: THREE.Vector3, color: numbe
       vTmp.Set(h.direction.x * k, h.direction.y * k, 0);
       rTmp.Set(h.point.x, h.point.y, 0);
       bodyInterface.AddImpulse(id, vTmp, rTmp);
-      hits.push({ kind: h.kind, strength: h.strength, who: 'box', dx: h.direction.x, dy: h.direction.y });
+      hits.push({ kind: h.kind, strength: h.strength, who: 'box', dx: h.direction.x, dy: h.direction.y, tool: h.tool });
       return { ...h, damageDealt: 0, totalDamage: 0, ko: false, voxelsLost: 0 };
     },
     dispose() {
@@ -178,9 +179,12 @@ async function main() {
     avatar = createAvatar(game, createDemoModel());
     avatar.placeAt(new THREE.Vector3(0, 0, 0));
     game.add(avatar);
-    avatar.onHit((r) => hits.push({ kind: r.kind, strength: r.strength, who: 'avatar', dx: r.direction.x, dy: r.direction.y }));
+    avatar.onHit((r) => hits.push({ kind: r.kind, strength: r.strength, who: 'avatar', dx: r.direction.x, dy: r.direction.y, tool: r.tool }));
   }
-  game.onHand((e: HandEvent) => handEvents.push({ type: e.type, speed: +e.speed.toFixed(2) }));
+  game.onHand((e: HandEvent) => handEvents.push({ type: e.type, speed: +e.speed.toFixed(2), tool: e.tool }));
+  const startTool = params.get('tool');
+  if (startTool) game.setTool(startTool as ToolId);
+  if (params.has('icons')) showIconSheet(game);
   game.onTap((e) => game.burst('dust', new THREE.Vector3(e.ray.origin.x, e.ray.origin.y, 0)));
 
   const v2 = new THREE.Vector2();
@@ -204,7 +208,23 @@ async function main() {
     avatarScreen: () => (avatar ? toScreen(avatar.position) : null),
     avatarState: () => (avatar ? { mood: avatar.mood, damage: avatar.damage } : null),
     handVisible: () => game.hand.visible,
+    setTool: (id: ToolId) => game.setTool(id),
+    tool: () => game.tool,
+    tools: () => game.tools.map((t) => t.id),
+    avatarStatus: () => (avatar ? { ...(avatar as unknown as { status?: object }).status } : null),
     resetAvatar: () => { avatar?.placeAt(new THREE.Vector3(0, 0, 0)); },
+    healAvatar: () => { avatar?.heal(); },
+    /** Non-transparent pixel fraction of each tool's icon (drawToolIcon smoke test). */
+    iconCoverage: () => game.tools.map((t) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d')!;
+      drawToolIcon(t.id, g, 64);
+      const d = g.getImageData(0, 0, 64, 64).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++;
+      return [t.id, +(n / (64 * 64)).toFixed(3)];
+    }),
     resetBox: (i: number, x: number, y: number) => {
       const { Jolt, bodyInterface } = game.physics;
       const p = new Jolt.RVec3(x, y, 0);
@@ -249,6 +269,30 @@ async function main() {
     },
   };
   (window as unknown as Record<string, unknown>).__ready = true;
+}
+
+/** All tool icons in a row (drawToolIcon), at two sizes, on a card. */
+function showIconSheet(game: Game) {
+  const sheet = document.createElement('div');
+  Object.assign(sheet.style, {
+    position: 'absolute', left: '8px', right: '8px', top: '8px', zIndex: '5', display: 'flex', flexWrap: 'wrap',
+    gap: '8px', padding: '10px', background: 'rgba(255,248,240,0.95)', borderRadius: '16px',
+    boxShadow: '0 4px 14px rgba(74,44,58,0.25)', justifyContent: 'center',
+  } as Partial<CSSStyleDeclaration>);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  for (const size of [64, 40]) {
+    for (const t of game.tools) {
+      const c = document.createElement('canvas');
+      c.width = c.height = Math.round(size * dpr);
+      c.style.width = c.style.height = `${size}px`;
+      c.style.background = size === 64 ? '#ffe9de' : 'transparent';
+      c.style.borderRadius = '12px';
+      c.title = t.name;
+      drawToolIcon(t.id, c.getContext('2d')!, c.width);
+      sheet.appendChild(c);
+    }
+  }
+  document.getElementById('app')!.appendChild(sheet);
 }
 
 main().catch((err) => {

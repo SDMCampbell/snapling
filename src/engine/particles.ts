@@ -12,7 +12,20 @@ const CELL_RING = 3;
 const CELL_POW = 4;
 const CELL_CHUNK = 5;
 const CELL_STREAK = 6;
-const CELLS = 7;
+const CELL_BOLT = 7;
+const CELL_DROP = 8;
+const CELL_FEATHER = 9;
+const CELL_PUDDLE = 10;
+const CELLS = 11;
+
+/** Per-particle behaviour. */
+const MODE_NORMAL = 0;
+/** Rotated along the velocity; dies when it reaches its landing height (droplets, sparks). */
+const MODE_ALIGN = 1;
+/** Drifts and rocks like a falling feather. */
+const MODE_SWAY = 2;
+/** Spreads quickly, then lies still and fades (floor puddles). */
+const MODE_PUDDLE = 3;
 /** Particles draw a little in front of the z = 0 plane (in front of creatures, behind the hand overlay). */
 const FRONT_Z = 0.3;
 
@@ -126,6 +139,83 @@ function makeAtlas(): THREE.Texture {
     g.fill();
   }
 
+  // 7: zig-zag electric bit (along +X), outlined
+  {
+    const cx = cell * 7.5, cy = cell * 0.5;
+    const pts = [[-0.44, 0.06], [-0.14, -0.16], [-0.02, 0.1], [0.2, -0.12], [0.44, 0.04]];
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(cx + x * cell, cy + y * cell) : g.moveTo(cx + x * cell, cy + y * cell)));
+    g.lineWidth = cell * 0.2;
+    g.strokeStyle = LINE;
+    g.stroke();
+    g.lineWidth = cell * 0.1;
+    g.strokeStyle = FILL;
+    g.stroke();
+  }
+  // 8: water droplet: round head at +X, pointed tail at -X, outlined, with a glint
+  {
+    const cx = cell * 8.5, cy = cell * 0.5;
+    const drop = () => {
+      g.beginPath();
+      g.moveTo(cx - cell * 0.42, cy);
+      g.quadraticCurveTo(cx - cell * 0.05, cy - cell * 0.2, cx + cell * 0.12, cy - cell * 0.2);
+      g.arc(cx + cell * 0.12, cy, cell * 0.2, -Math.PI / 2, Math.PI / 2);
+      g.quadraticCurveTo(cx - cell * 0.05, cy + cell * 0.2, cx - cell * 0.42, cy);
+      g.closePath();
+    };
+    drop();
+    g.lineWidth = cell * 0.1;
+    g.strokeStyle = LINE;
+    g.stroke();
+    drop();
+    g.fillStyle = 'rgba(255,0,0,0.85)';
+    g.fill();
+    g.beginPath();
+    g.arc(cx + cell * 0.16, cy - cell * 0.07, cell * 0.06, 0, Math.PI * 2);
+    g.fillStyle = FILL;
+    g.fill();
+  }
+  // 9: feather (vane along +X with a quill), outlined
+  {
+    const cx = cell * 9.5, cy = cell * 0.5;
+    const vane = () => {
+      g.beginPath();
+      g.moveTo(cx + cell * 0.42, cy);
+      g.bezierCurveTo(cx + cell * 0.2, cy - cell * 0.2, cx - cell * 0.2, cy - cell * 0.18, cx - cell * 0.3, cy - cell * 0.02);
+      g.lineTo(cx - cell * 0.3, cy + cell * 0.02);
+      g.bezierCurveTo(cx - cell * 0.2, cy + cell * 0.16, cx + cell * 0.2, cy + cell * 0.18, cx + cell * 0.42, cy);
+      g.closePath();
+    };
+    vane();
+    g.lineWidth = cell * 0.09;
+    g.strokeStyle = LINE;
+    g.stroke();
+    vane();
+    g.fillStyle = 'rgba(255,0,0,0.9)';
+    g.fill();
+    g.beginPath();
+    g.moveTo(cx - cell * 0.44, cy);
+    g.lineTo(cx + cell * 0.36, cy);
+    g.lineWidth = cell * 0.035;
+    g.strokeStyle = LINE;
+    g.stroke();
+  }
+  // 10: puddle: a flat outlined ellipse with a lighter glint
+  {
+    const cx = cell * 10.5, cy = cell * 0.5;
+    g.beginPath();
+    g.ellipse(cx, cy, cell * 0.44, cell * 0.12, 0, 0, Math.PI * 2);
+    g.lineWidth = cell * 0.05;
+    g.strokeStyle = LINE;
+    g.stroke();
+    g.fillStyle = 'rgba(255,0,0,0.7)';
+    g.fill();
+    g.beginPath();
+    g.ellipse(cx - cell * 0.12, cy - cell * 0.03, cell * 0.14, cell * 0.035, 0, 0, Math.PI * 2);
+    g.fillStyle = FILL;
+    g.fill();
+  }
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.NoColorSpace; // masks only
   tex.generateMipmaps = true;
@@ -211,6 +301,9 @@ export class Particles {
   private readonly twinkle = new Float32Array(CAPACITY);
   private readonly alpha0 = new Float32Array(CAPACITY);
   private readonly bounce = new Uint8Array(CAPACITY);
+  private readonly mode = new Uint8Array(CAPACITY);
+  /** MODE_ALIGN: landing height; MODE_SWAY: base rotation. */
+  private readonly param = new Float32Array(CAPACITY);
   private readonly kind = new Uint8Array(CAPACITY); // 0 dead, 1 alive
   private cursor = 0;
   private aliveCount = 0;
@@ -268,7 +361,7 @@ export class Particles {
     vx: number, vy: number,
     color: number, life: number, s0: number, s1: number, cell: number,
     gravity: number, drag: number, spin: number, twinkle: number, alpha: number,
-    rot = Math.random() * Math.PI * 2, bounce = 0, z = FRONT_Z,
+    rot = Math.random() * Math.PI * 2, bounce = 0, z = FRONT_Z, mode = MODE_NORMAL, param = 0,
   ) {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % CAPACITY;
@@ -293,7 +386,17 @@ export class Particles {
     this.alpha0[i] = alpha;
     this.alpha[i] = alpha;
     this.bounce[i] = bounce;
+    this.mode[i] = mode;
+    this.param[i] = param;
     this.dirty = true;
+  }
+
+  /** A little water puddle on the floor band at (x, y), `size` m wide (cosmetic, behind creatures). */
+  puddle(x: number, y: number, size: number) {
+    if (!Number.isFinite(x + y + size)) return;
+    const R = Math.random;
+    const tint = R() < 0.5 ? 0x8fd3ff : 0x7cc8f5;
+    this.spawn(x, y, 0, 0, tint, 5 + R() * 3, size * 0.3, size, CELL_PUDDLE, 0, 0, 0, 0, 0.7, 0, 0, -0.12 - R() * 0.02, MODE_PUDDLE);
   }
 
   burst(kind: BurstKind, at: THREE.Vector3) {
@@ -356,6 +459,55 @@ export class Particles {
           -9.8, 0.4, (R() - 0.5) * 14, 0, 1, undefined, 1,
         );
       }
+    } else if (kind === 'spark') {
+      // electric: a white flash, zig-zag bits flying out fast, a couple of twinkles
+      this.spawn(x, y, 0, 0, 0xfffbe0, 0.1, 0.34, 0.12, CELL_SPARKLE, 0, 0, 0, 0, 1, R() * 6.28, 0, FRONT_Z + 0.05);
+      const colors = [0xfff27a, 0xffffff, 0x9ff3ff, 0xffe04a];
+      const n = 9;
+      const phase = R() * Math.PI * 2;
+      const b = getRoomBounds();
+      for (let k = 0; k < n; k++) {
+        const a = phase + (k / n) * Math.PI * 2 + (R() - 0.5) * 0.5;
+        const sp = 2 + R() * 2.6;
+        this.spawn(
+          x + Math.cos(a) * 0.03, y + Math.sin(a) * 0.03,
+          Math.cos(a) * sp, Math.sin(a) * sp,
+          colors[k % colors.length], 0.16 + R() * 0.16, 0.13 + R() * 0.05, 0.05, CELL_BOLT,
+          -3, 3.5, 0, 0, 1, a, 0, FRONT_Z + 0.04, MODE_ALIGN, b.floor - 0.05,
+        );
+      }
+      for (let k = 0; k < 2; k++) {
+        this.spawn(x + (R() - 0.5) * 0.12, y + (R() - 0.5) * 0.12, 0, 0.3, 0xffffff, 0.25 + R() * 0.15, 0.1, 0.02, CELL_SPARKLE, 0, 1, 0, 1, 1);
+      }
+    } else if (kind === 'splash') {
+      // water: droplets thrown up and out, a splash ring
+      this.spawn(x, y, 0, 0, 0xc9ecff, 0.2, 0.1, 0.36, CELL_RING, 0, 0, 0, 0, 0.8, 0, 0, FRONT_Z + 0.04);
+      const colors = [0x6cc6ff, 0x9fdcff, 0xd6f2ff, 0x4fb3f5];
+      const n = 10;
+      const b = getRoomBounds();
+      for (let k = 0; k < n; k++) {
+        const a = Math.PI * (0.12 + 0.76 * R());
+        const sp = 1.2 + R() * 1.8;
+        this.spawn(
+          x, y,
+          Math.cos(a) * sp, Math.sin(a) * sp,
+          colors[k % colors.length], 0.5 + R() * 0.35, 0.06 + R() * 0.04, 0.05, CELL_DROP,
+          -9.8, 0.3, 0, 0, 1, a, 0, FRONT_Z + 0.03, MODE_ALIGN, b.floor - 0.03 - R() * 0.1,
+        );
+      }
+    } else if (kind === 'feather') {
+      // floaty feathers drifting down, rocking side to side
+      const colors = [0xffffff, 0xf3d9ff, 0xffd1ea, 0xe3c8ff];
+      const n = 4;
+      for (let k = 0; k < n; k++) {
+        const base = (R() - 0.5) * 1.4;
+        this.spawn(
+          x + (R() - 0.5) * 0.08, y + (R() - 0.5) * 0.08,
+          (R() - 0.5) * 1.4, 0.5 + R() * 0.7,
+          colors[k % colors.length], 1.6 + R() * 0.9, 0.11 + R() * 0.04, 0.1, CELL_FEATHER,
+          -1.2, 2.4, 0, 0, 1, base, 0, FRONT_Z + 0.02, MODE_SWAY, base,
+        );
+      }
     } else {
       // dizzy stars: pop out in a ring and drift up while spinning
       const colors = [0xffd84a, 0xffe98a, 0xffc23d];
@@ -398,8 +550,18 @@ export class Particles {
       v[i2 + 1] = v[i2 + 1] * dragK + this.gravity[i] * dt;
       p[i3] += v[i2] * dt;
       p[i3 + 1] += v[i2 + 1] * dt;
+      const md = this.mode[i];
+      if (md === MODE_SWAY) {
+        v[i2] += Math.cos(age * 3.1 + i) * 2.2 * dt;
+        this.rot[i] = this.param[i] + Math.sin(age * 4.2 + i) * 0.7;
+      } else if (md === MODE_ALIGN) {
+        this.rot[i] = Math.atan2(v[i2 + 1], v[i2]);
+        if (p[i3 + 1] < this.param[i] && v[i2 + 1] < 0) {
+          this.age[i] = life; // landed: gone next frame
+        }
+      }
       const r = this.size[i] * 0.3;
-      if (p[i3 + 1] < b.floor + r && v[i2 + 1] < 0) {
+      if (md !== MODE_ALIGN && md !== MODE_PUDDLE && p[i3 + 1] < b.floor + r && v[i2 + 1] < 0) {
         p[i3 + 1] = b.floor + r;
         v[i2 + 1] = this.bounce[i] ? Math.abs(v[i2 + 1]) * 0.38 : 0;
         v[i2] *= 0.65;
@@ -412,6 +574,11 @@ export class Particles {
 
       const t = age / life;
       const c = this.cell[i];
+      if (md === MODE_PUDDLE) {
+        this.size[i] = this.size0[i] + (this.size1[i] - this.size0[i]) * Math.min(1, age / 0.3);
+        this.alpha[i] = this.alpha0[i] * (t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3);
+        continue;
+      }
       const instant = c === CELL_RING || c === CELL_POW || c === CELL_STREAK;
       const popIn = instant ? 1 : Math.min(1, age / 0.08);
       const ease = 1 - (1 - t) * (1 - t);
@@ -421,7 +588,7 @@ export class Particles {
       this.size[i] = s;
       const fadeOut = c === CELL_RING ? 1 - t : t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
       this.alpha[i] = this.alpha0[i] * fadeOut * (c === CELL_RING ? 1 : fadeOut);
-      if (c !== CELL_STREAK) this.rot[i] += this.spin[i] * dt;
+      if (c !== CELL_STREAK && md === MODE_NORMAL) this.rot[i] += this.spin[i] * dt;
     }
     this.flush();
   }

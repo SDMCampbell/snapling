@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { CreateGame, Entity, Game, HandEvent, TapEvent } from '../core/contracts';
-import { Hand } from '../hand';
+import type { CreateGame, Entity, Game, HandEvent, TapEvent, ToolId } from '../core/contracts';
+import { Hand, TOOLS, isToolId } from '../hand';
 import {
   fitStage, getRoomBounds, getStageView, onRoomBoundsChange, type RoomBounds, type ViewInsets,
 } from './bounds';
@@ -13,6 +13,23 @@ import { DebugStats } from './stats';
 export * from './constants';
 export * from './bounds';
 export { loadJolt } from './physics';
+export { TOOLS, drawToolIcon } from '../hand';
+
+/** localStorage key for the equipped tool. */
+const TOOL_KEY = 'snapling.tool';
+
+function loadTool(): ToolId | null {
+  try {
+    const v = localStorage.getItem(TOOL_KEY);
+    return isToolId(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveTool(id: ToolId) {
+  try { localStorage.setItem(TOOL_KEY, id); } catch { /* private mode */ }
+}
 
 /**
  * The Game, plus a few engine extras other modules may use (optional; everything in
@@ -139,10 +156,12 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   const hand = new Hand({
     container,
     stage,
+    entities,
     viewport,
     burst,
     shake,
     hitStop,
+    puddle: (x, y, size) => particles.puddle(x, y, size),
     emitHand(e) {
       for (const cb of handListeners.slice()) {
         try { cb(e); } catch (err) { console.error('[engine] hand listener failed', err); }
@@ -162,6 +181,26 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
       }
     },
   });
+
+  // --- Tools ------------------------------------------------------------------------
+  const setTool = (id: ToolId) => {
+    if (!isToolId(id) || id === hand.tool) return;
+    input.cancelGesture(); // let go of anything held with the old tool
+    hand.setTool(id);
+    saveTool(id);
+  };
+  {
+    const saved = loadTool();
+    if (saved) hand.setTool(saved);
+  }
+  // Desktop: number keys 1-9 pick tools (in toolbox order).
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || disposed) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    const n = e.key.length === 1 ? e.key.charCodeAt(0) - 48 : -1;
+    if (n >= 1 && n <= 9 && n <= TOOLS.length) setTool(TOOLS[n - 1].id);
+  }, { signal });
 
   // --- Loop state (declared before sizing, which may render once) -----------------
   let running = false;
@@ -328,6 +367,9 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     hand,
     stage,
     debug,
+    tools: TOOLS,
+    get tool() { return hand.tool; },
+    setTool,
     get roomBounds() { return getRoomBounds(); },
     onRoomBounds: (cb) => onRoomBoundsChange(cb),
     setViewInsets(next) {

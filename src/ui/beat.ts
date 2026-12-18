@@ -3,21 +3,57 @@
  * and the per-device controls help. Pure DOM over the 2D room; nothing here swallows pointer
  * events except real buttons, so the hand keeps working everywhere else.
  */
-import type { HitResult } from '../core/contracts';
+import type { AvatarStatus, HitResult, ToolId, ToolInfo } from '../core/contracts';
 import { sfx } from '../audio';
 import type { App } from './app';
 import { button } from './components';
 import { clear, h, reducedMotion } from './dom';
 import { icon, type IconName } from './icons';
 import { buzz, prefs } from './platform';
+import { howParts, STATUS_KEYS, TICK_KINDS } from './tools';
+import { toolIcon } from './toolart';
 
 const COMBO_WINDOW_MS = 1500;
 const MAX_POPUPS = 9;
 
-const WORDS: Record<HitResult['kind'], { soft: string[]; hard: string[] }> = {
+type Words = { soft: string[]; hard: string[] };
+const WORDS: Record<HitResult['kind'], Words> = {
   punch: { soft: ['BOP!', 'BONK!', 'POP!', 'BIFF!'], hard: ['POW!', 'BAM!', 'WHAM!', 'KAPOW!'] },
   slap: { soft: ['WHAP!', 'SLAP!', 'SMACK!'], hard: ['THWACK!', 'KER-SLAP!', 'WHAP!!'] },
   smash: { soft: ['THUD!', 'SPLAT!', 'KLONK!'], hard: ['CRUNCH!', 'SPLAT!!', 'KRAKOOM!'] },
+  whack: { soft: ['WHACK!', 'BONK!'], hard: ['WHAM!!', 'KER-WHACK!'] },
+  zap: { soft: ['ZAP!', 'BZZT!'], hard: ['BZZZZT!', 'ZAAAP!'] },
+  splash: { soft: ['SPRITZ!', 'PSST!'], hard: ['SPLOOSH!', 'SPLASH!'] },
+  whip: { soft: ['SNAP!', 'THWIP!'], hard: ['KRA-SNAP!', 'SNAP!!'] },
+  tickle: { soft: ['hee hee!', 'tee hee!'], hard: ['HAHAHA!', 'hee hee hee!'] },
+};
+/** Tool flavour wins over the kind for these tools (a mallet 'whack' says BOING!). */
+const TOOL_WORDS: Partial<Record<ToolId, Words>> = {
+  boxing: { soft: ['POW!', 'BOP!', 'THUMP!'], hard: ['KA-POW!', 'HAYMAKER!', 'DING DING!'] },
+  mallet: { soft: ['BOING!', 'BONK!'], hard: ['SPLAT!', 'BOI-OING!', 'FLATTENED!'] },
+  bat: { soft: ['CRACK!', 'THWOCK!'], hard: ['CRACK!!', 'HOME RUN!'] },
+  pan: { soft: ['BONK!', 'CLANG!'], hard: ['BONG!!', 'CLAAANG!'] },
+  rag: WORDS.whip,
+  feather: WORDS.tickle,
+};
+const wordsFor = (r: HitResult): Words =>
+  (r.kind !== 'smash' && r.tool && TOOL_WORDS[r.tool]) || WORDS[r.kind] || WORDS.punch;
+
+/** Growing word for a coalesced tick burst (n = ticks so far). */
+function burstWord(kind: HitResult['kind'], n: number, wet: boolean): string {
+  if (kind === 'zap') {
+    if (wet && n >= 4) return 'SHORT CIRCUIT!';
+    return n < 3 ? 'ZAP!' : `B${'Z'.repeat(Math.min(7, 1 + Math.floor(n / 2)))}T!`;
+  }
+  if (kind === 'splash') return n < 4 ? 'SPRITZ!' : n < 10 ? 'SPLOOSH!' : 'SPLOOOSH!';
+  if (kind === 'tickle') return n < 3 ? 'hee hee!' : n < 7 ? 'hee hee hee!' : 'HAHAHA!';
+  return wordsFor({ kind } as HitResult).soft[0];
+}
+
+const STATUS_ART: Record<string, { icon: IconName; label: string }> = {
+  wet: { icon: 'drop', label: 'Soggy' },
+  charged: { icon: 'bolt', label: 'Charged' },
+  flattened: { icon: 'flat', label: 'Flat' },
 };
 
 export interface BeatStats {
@@ -93,6 +129,29 @@ export function createBeatHud(app: App): BeatHud {
     grudgeEl,
   );
 
+  // ---- Status chips (wet / charged / flattened, shown when > 0.2) --------------
+  const chips = h('div', { class: 'status-chips', 'data-testid': 'status-chips', 'aria-live': 'off' });
+  const chipEls = new Map<string, HTMLElement>();
+  for (const k of STATUS_KEYS) {
+    const art = STATUS_ART[k];
+    const el = h('span', { class: `chip-status chip-status--${k}`, hidden: true, 'data-status': k, title: art.label },
+      icon(art.icon, 16), h('span', null, art.label), h('span', { class: 'chip-status__bar' }, h('i')));
+    chipEls.set(k, el);
+    chips.appendChild(el);
+  }
+  meter.querySelector('.pulp__head')?.after(chips);
+  const renderChips = (st: Readonly<AvatarStatus>) => {
+    let any = false;
+    for (const k of STATUS_KEYS) {
+      const v = Number(st[k]) || 0;
+      const el = chipEls.get(k)!;
+      const on = v > 0.2;
+      if (el.hidden === on) el.hidden = !on;
+      if (on) { any = true; (el.lastElementChild!.firstElementChild as HTMLElement).style.width = `${Math.round(Math.min(1, v) * 100)}%`; }
+    }
+    chips.classList.toggle('is-on', any);
+  };
+
   // ---- Combo -----------------------------------------------------------------
   const comboN = h('span', { class: 'combo__n' });
   const combo = h('div', { class: 'combo', 'aria-live': 'off', 'data-testid': 'combo' }, comboN, h('span', { class: 'combo__label' }, 'HIT COMBO!'));
@@ -139,6 +198,7 @@ export function createBeatHud(app: App): BeatHud {
     fill.style.width = `${(shown * 100).toFixed(1)}%`;
     trail.style.width = `${(Math.max(trailV, shown) * 100).toFixed(1)}%`;
     fill.style.background = damageColor(shown);
+    renderChips(app.world.effects);
     const pct = Math.round(target * 100);
     if (pctEl.textContent !== `${pct}%`) {
       pctEl.textContent = `${pct}%`;
@@ -153,30 +213,74 @@ export function createBeatHud(app: App): BeatHud {
     el.classList.add(cls);
   };
 
-  const popup = (r: HitResult) => {
+  /** One growing popup per tick burst (zap / splash / tickle) instead of 10 a second. */
+  let burst: { kind: HitResult['kind']; el: HTMLElement; word: HTMLElement; n: number; timer: number; x: number; y: number } | null = null;
+  const endBurst = () => {
+    if (!burst) return;
+    const el = burst.el;
+    el.classList.add('is-out');
+    setTimeout(() => el.remove(), 400);
+    clearTimeout(burst.timer);
+    burst = null;
+  };
+  const tickPopup = (r: HitResult): boolean => {
+    if (burst && burst.kind === r.kind) {
+      burst.n++;
+      const wet = (app.world.effects.wet || 0) > 0.4;
+      burst.word.textContent = burstWord(r.kind, burst.n, wet);
+      const size = Math.min(70, 30 + burst.n * 3.2);
+      burst.el.style.setProperty('--size', `${size.toFixed(0)}px`);
+      burst.el.classList.toggle('popup--huge', burst.n >= 8);
+      burst.el.classList.toggle('popup--wet', wet && r.kind === 'zap');
+      restart(burst.el, 'is-tick');
+      clearTimeout(burst.timer);
+      burst.timer = window.setTimeout(endBurst, 520);
+      return false; // coalesced
+    }
+    endBurst();
+    popup(r, true);
+    return true;
+  };
+
+  const popup = (r: HitResult, hold = false) => {
     const s = Math.max(0, Math.min(1, r.strength || 0));
-    const pool = s > 0.55 ? WORDS[r.kind].hard : WORDS[r.kind].soft;
-    const word = pool[(Math.random() * pool.length) | 0];
+    const words = wordsFor(r);
+    const pool = s > 0.55 ? words.hard : words.soft;
+    let word = pool[(Math.random() * pool.length) | 0];
+    if (hold) word = burstWord(r.kind, 1, false);
+    else if (r.tool === 'bat' && s > 0.8) word = 'HOME RUN!';
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos(r.point, pos)) { x = pos.x; y = pos.y; }
     x += (Math.random() - 0.5) * 50;
     y += (Math.random() - 0.5) * 30 - 30;
-    const size = 26 + s * 46;
-    // Keep the starburst inside the room so it never sits on top of the HUD.
+    const size = hold ? 30 : 26 + s * 46;
+    // Keep the starburst inside the room so it never sits on top of the HUD (bursts grow, so clamp
+    // them for their biggest size).
     const sb = app.stageBox;
-    x = Math.max(sb.left + size * 1.5, Math.min(sb.right - size * 1.5, x));
-    y = Math.max(sb.top + size * 1.1, Math.min(sb.bottom - size * 1.1, y));
+    const room = hold ? 64 : size;
+    const halfW = Math.min(room * 1.55, (sb.right - sb.left) / 2), halfH = Math.min(room * 1.1, (sb.bottom - sb.top) / 2);
+    x = Math.max(sb.left + halfW, Math.min(sb.right - halfW, x));
+    y = Math.max(sb.top + halfH, Math.min(sb.bottom - halfH, y));
     const tilt = (Math.random() - 0.5) * 36;
+    const wordEl = h('span', { class: 'popup__word' }, word);
     const el = h('div', {
-      class: `popup popup--${r.kind}${s > 0.75 ? ' popup--huge' : ''}`,
+      class: `popup popup--${r.kind} popup--t-${r.tool || 'hand'}${s > 0.75 && !hold ? ' popup--huge' : ''}${hold ? ' popup--hold' : ''}`,
       style: `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;--size:${size.toFixed(0)}px;--tilt:${tilt.toFixed(1)}deg;--burst:${STARBURST}`,
-    }, h('span', { class: 'popup__burst' }), h('span', { class: 'popup__word' }, word));
+      'data-word': word,
+    }, h('span', { class: 'popup__burst' }), wordEl);
     popups.appendChild(el);
     while (popups.childElementCount > MAX_POPUPS) popups.firstElementChild?.remove();
-    setTimeout(() => el.remove(), 1000);
+    if (hold) burst = { kind: r.kind, el, word: wordEl, n: 1, timer: window.setTimeout(endBurst, 520), x, y };
+    else setTimeout(() => el.remove(), 1000);
   };
 
   const onHit = (r: HitResult) => {
+    // Tick tools (taser, spray, feather) count once per burst for combo/hits and share one popup.
+    if (TICK_KINDS.has(r.kind)) {
+      const fresh = tickPopup(r);
+      if (r.ko) { restart(flash, 'is-on'); buzz([40, 60, 80]); setTimeout(() => showKo(), reducedMotion() ? 200 : 900); }
+      if (!fresh) return;
+    }
     const now = performance.now();
     if (!stats.firstHitAt) stats.firstHitAt = now;
     stats.hits++;
@@ -196,6 +300,7 @@ export function createBeatHud(app: App): BeatHud {
     }
     trailHold = now + 450;
     restart(meter, 'is-hit');
+    if (TICK_KINDS.has(r.kind)) { buzz(8); return; }
     popup(r);
     const s = r.strength || 0;
     if (s > 0.75 || r.ko) {
@@ -242,8 +347,17 @@ export function createBeatHud(app: App): BeatHud {
   // ---- Help ------------------------------------------------------------------
   const renderHelp = () => {
     clear(help);
+    const id = app.world.tool;
+    const info: ToolInfo | undefined = app.world.tools.find((t) => t.id === id);
     help.appendChild(h('p', { class: 'controls-help__title' }, 'How to vent'));
+    if (info && id !== 'hand') {
+      help.appendChild(h('div', { class: 'controls-help__tool', 'data-testid': 'help-tool' },
+        toolIcon(id, 34),
+        h('div', null, h('strong', null, info.name),
+          howParts(isMouseDevice() ? info.howTo.mouse : info.howTo.touch).map((line) => h('span', null, line)))));
+    }
     help.appendChild(h('ul', null, controlsLines().map((l) => h('li', null, icon(l.icon, 24), h('span', null, l.text)))));
+    help.appendChild(h('p', { class: 'controls-help__foot' }, isMouseDevice() ? 'Toolbox: T  ·  tools: 1–9' : 'Open the toolbox for more ways to vent'));
   };
 
   const hud: BeatHud = {
@@ -260,6 +374,7 @@ export function createBeatHud(app: App): BeatHud {
     },
     stop() {
       cancelAnimationFrame(raf);
+      endBurst();
       unsubs.splice(0).forEach((u) => u());
       clearTimeout(helpTimer);
       help.hidden = true;
@@ -295,6 +410,8 @@ export function createBeatHud(app: App): BeatHud {
       }
     },
   };
+
+  app.world.onTool(() => { if (!help.hidden) renderHelp(); });
 
   // The player's first punch/slap tucks the help away (they've got it).
   app.world.onHit((r) => {

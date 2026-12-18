@@ -1,0 +1,268 @@
+/**
+ * The toolbox: a chunky button in the play HUD (showing the equipped tool), a quick-swap chip for
+ * the previous tool (long-press the button does the same), and the toolbox itself: a bottom sheet in
+ * portrait, a side panel on landscape/desktop, whose lid flips open onto a grid of tool cards.
+ *
+ * While open, a scrim sits over the room so the hand can't hit anything, but the room keeps
+ * animating behind it. Desktop: T toggles, 1-9 equip directly, Esc closes.
+ */
+import type { ToolId, ToolInfo } from '../core/contracts';
+import { sfx } from '../audio';
+import type { App } from './app';
+import { isMouseDevice } from './beat';
+import { clear, h, reducedMotion } from './dom';
+import { icon } from './icons';
+import { buzz } from './platform';
+import { CARD_COPY, howParts, TOOL_TINT } from './tools';
+import { setToolIcon, toolIcon } from './toolart';
+
+const LONG_PRESS_MS = 450;
+
+export interface Toolbox {
+  /** The HUD button + quick-swap chip (place in the play bottom bar). */
+  readonly dock: HTMLElement;
+  /** The overlay (scrim + panel); place it in the play screen. */
+  readonly el: HTMLElement;
+  /** "Taser equipped" tag that pops up at the bottom of the room. */
+  readonly tag: HTMLElement;
+  readonly isOpen: boolean;
+  open(): void;
+  close(): void;
+  toggle(): void;
+  /** Swap to the previously used tool. */
+  swap(): void;
+  pick(id: ToolId): void;
+  /** Start/stop listening to keys + world (play enter/leave). */
+  attach(): void;
+  detach(): void;
+}
+
+export function createToolbox(app: App): Toolbox {
+  let isOpen = false;
+  let last: ToolId | null = null;
+  let current: ToolId = app.world.tool;
+  let closeTimer = 0;
+  let attached = false;
+  let returnFocus: HTMLElement | null = null;
+
+  const info = (id: ToolId): ToolInfo | undefined => app.world.tools.find((t) => t.id === id);
+  const howTo = (t: ToolInfo) => (isMouseDevice() ? t.howTo.mouse : t.howTo.touch);
+
+  // ---- HUD button ------------------------------------------------------------
+  const btnIco = toolIcon(current, 34, 'toolbox-btn__tool');
+  const keyHint = h('kbd', { class: 'toolbox-btn__key', 'aria-hidden': 'true' }, 'T');
+  const btn = h('button', {
+    type: 'button', class: 'toolbox-btn', 'data-testid': 'toolbox-btn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+  },
+  h('span', { class: 'toolbox-btn__handle', 'aria-hidden': 'true' }),
+  h('span', { class: 'toolbox-btn__window' }, btnIco),
+  h('span', { class: 'toolbox-btn__label' }, 'Tools'),
+  keyHint);
+  const lastIco = toolIcon('hand', 26);
+  const lastChip = h('button', {
+    type: 'button', class: 'tool-last', hidden: true, 'data-testid': 'tool-last',
+    onClick: () => api.swap(),
+  }, lastIco, h('span', { class: 'tool-last__swap', 'aria-hidden': 'true' }, icon('swap', 14)));
+  const dock = h('div', { class: 'toolbox-dock' }, btn, lastChip);
+
+  let pressTimer = 0;
+  let longPressed = false;
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    longPressed = false;
+    clearTimeout(pressTimer);
+    if (!last) return;
+    pressTimer = window.setTimeout(() => {
+      longPressed = true;
+      btn.classList.add('is-swapping');
+      setTimeout(() => btn.classList.remove('is-swapping'), 350);
+      api.swap();
+    }, LONG_PRESS_MS);
+  });
+  const cancelPress = () => clearTimeout(pressTimer);
+  btn.addEventListener('pointerup', cancelPress);
+  btn.addEventListener('pointerleave', cancelPress);
+  btn.addEventListener('pointercancel', cancelPress);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  btn.addEventListener('click', () => {
+    if (longPressed) { longPressed = false; return; }
+    api.toggle();
+  });
+
+  const renderDock = () => {
+    const t = info(current);
+    setToolIcon(btnIco, current, 34);
+    btn.dataset.tool = current;
+    btn.setAttribute('aria-label', `Toolbox. Equipped: ${t?.name ?? current}${last ? '. Long-press to swap back' : ''}`);
+    btn.title = `Toolbox (T)${last ? ' · long-press to swap' : ''}`;
+    if (last) {
+      setToolIcon(lastIco, last, 26);
+      lastChip.hidden = false;
+      lastChip.setAttribute('aria-label', `Swap back to ${info(last)?.name ?? last}`);
+      lastChip.title = `Swap back to ${info(last)?.name ?? last}`;
+    } else lastChip.hidden = true;
+  };
+
+  // ---- Overlay ---------------------------------------------------------------
+  const grid = h('div', { class: 'toolbox__grid', role: 'list' });
+  const closeBtn = h('button', { type: 'button', class: 'btn btn--secondary btn--icon btn--round toolbox__close', 'aria-label': 'Close toolbox', 'data-testid': 'toolbox-close', onClick: () => api.close() }, icon('close', 24));
+  const tray = h('div', { class: 'toolbox__tray' },
+    h('header', { class: 'toolbox__head' },
+      h('span', { class: 'toolbox__badge', 'aria-hidden': 'true' }, icon('toolbox', 26)),
+      h('div', { class: 'toolbox__titles' },
+        h('h2', { class: 'toolbox__title', id: 'toolbox-title' }, 'Toolbox'),
+        h('p', { class: 'toolbox__sub' }, 'Pick your weapon of mass venting')),
+      closeBtn),
+    grid);
+  const lid = h('div', { class: 'toolbox__lid', 'aria-hidden': 'true' }, h('span', { class: 'toolbox__lid-handle' }), h('span', { class: 'toolbox__lid-latch' }));
+  const panel = h('div', { class: 'toolbox__panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'toolbox-title', 'data-testid': 'toolbox' }, tray, lid);
+  const scrim = h('div', { class: 'toolbox__scrim', 'data-testid': 'toolbox-scrim', onClick: () => api.close() });
+  const el = h('div', { class: 'toolbox', hidden: true }, scrim, panel);
+
+  const renderGrid = () => {
+    clear(grid);
+    const mouse = isMouseDevice();
+    app.world.tools.forEach((t, i) => {
+      const on = t.id === current;
+      const parts = howParts(howTo(t));
+      const copy = CARD_COPY[t.id];
+      const verb = copy ? (mouse ? copy.mouse : copy.touch) : parts[0] ?? '';
+      grid.appendChild(h('button', {
+        type: 'button', role: 'listitem', class: `tool-card${on ? ' is-on' : ''}`, 'aria-pressed': String(on),
+        title: `${t.name}: ${t.blurb}\n${parts.join('\n')}`,
+        'data-testid': 'tool-card', 'data-tool': t.id, style: `--tint:${TOOL_TINT[t.id] ?? 'var(--paper)'};--i:${i}`,
+        onClick: () => api.pick(t.id),
+      },
+      h('span', { class: 'tool-card__art' }, toolIcon(t.id, 48)),
+      mouse && i < 9 ? h('kbd', { class: 'tool-card__key', 'aria-label': `key ${i + 1}` }, String(i + 1)) : null,
+      on ? h('span', { class: 'tool-card__on' }, icon('check', 14), 'On') : null,
+      h('span', { class: 'tool-card__name' }, t.name),
+      h('span', { class: 'tool-card__blurb' }, copy?.blurb ?? t.blurb),
+      h('span', { class: 'tool-card__how' }, verb)));
+    });
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (app.current !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.closest('input, textarea, [contenteditable]') || (tgt.closest('[role=dialog]') && !panel.contains(tgt)))) return;
+    if (document.querySelector('.modal-root, .ko-host:not(:empty)') && !isOpen) return;
+    if (e.key === 'Escape' && isOpen) { e.preventDefault(); api.close(); return; }
+    if (e.key === 't' || e.key === 'T') { e.preventDefault(); api.toggle(); return; }
+    if (/^[1-9]$/.test(e.key)) {
+      const t = app.world.tools[Number(e.key) - 1];
+      if (t) { e.preventDefault(); api.pick(t.id); }
+      return;
+    }
+    if (isOpen && e.key === 'Tab') {
+      // Keep focus in the panel.
+      const items = [...panel.querySelectorAll<HTMLElement>('button')];
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1]?.focus(); }
+      else if (!e.shiftKey && i === items.length - 1) { e.preventDefault(); items[0]?.focus(); }
+    }
+  };
+
+  const tagIco = toolIcon('hand', 30);
+  const tagText = h('span', { class: 'tool-tag__text' });
+  const tag = h('div', { class: 'tool-tag', role: 'status', 'aria-live': 'polite', 'data-testid': 'tool-tag', hidden: true }, tagIco, tagText);
+  let tagTimer = 0;
+  const showTag = (id: ToolId, text: string) => {
+    // The help card (same spot) already shows the new tool's how-to.
+    if (el.closest('.screen')?.querySelector('.controls-help:not([hidden])')) return;
+    setToolIcon(tagIco, id, 30);
+    tagText.replaceChildren(...text.split('\n').map((line, i) => h(i ? 'span' : 'strong', null, line)));
+    tag.hidden = false;
+    tag.classList.remove('is-in');
+    void tag.offsetWidth;
+    tag.classList.add('is-in');
+    clearTimeout(tagTimer);
+    tagTimer = window.setTimeout(() => { tag.classList.remove('is-in'); tagTimer = window.setTimeout(() => { tag.hidden = true; }, 250); }, 2600);
+  };
+  let lastToastFor: ToolId | null = null;
+  const onTool = (id: ToolId) => {
+    if (id === current) return;
+    last = current;
+    current = id;
+    renderDock();
+    if (isOpen) renderGrid();
+    sfx.equip(id);
+    btn.classList.remove('is-equip');
+    void btn.offsetWidth;
+    btn.classList.add('is-equip');
+    if (app.current === 'play' && lastToastFor !== id) {
+      lastToastFor = id;
+      setTimeout(() => { if (lastToastFor === id) lastToastFor = null; }, 600);
+      const t = info(id);
+      if (t) showTag(id, `${t.name}${id === 'hand' ? ' — back to basics' : ' equipped'}\n${howParts(howTo(t))[0] ?? ''}`);
+    }
+  };
+  let unsubTool: (() => void) | null = null;
+
+  const api: Toolbox = {
+    dock,
+    el,
+    tag,
+    get isOpen() { return isOpen; },
+    open() {
+      if (isOpen) return;
+      isOpen = true;
+      clearTimeout(closeTimer);
+      returnFocus = document.activeElement as HTMLElement | null;
+      renderGrid();
+      el.hidden = false;
+      el.classList.remove('is-open', 'is-closing');
+      void el.offsetWidth;
+      el.classList.add('is-open');
+      el.closest('.screen')?.classList.add('toolbox-open');
+      btn.setAttribute('aria-expanded', 'true');
+      sfx.stopAllLoops();
+      sfx.toolbox(true);
+      buzz(10);
+      const sel = grid.querySelector<HTMLElement>('.tool-card.is-on') ?? grid.querySelector<HTMLElement>('.tool-card');
+      setTimeout(() => sel?.focus({ preventScroll: true }), reducedMotion() ? 0 : 260);
+    },
+    close() {
+      if (!isOpen) return;
+      isOpen = false;
+      el.classList.remove('is-open');
+      el.classList.add('is-closing');
+      el.closest('.screen')?.classList.remove('toolbox-open');
+      btn.setAttribute('aria-expanded', 'false');
+      sfx.toolbox(false);
+      closeTimer = window.setTimeout(() => { el.hidden = true; el.classList.remove('is-closing'); }, reducedMotion() ? 0 : 240);
+      if (returnFocus && panel.contains(document.activeElement)) btn.focus({ preventScroll: true });
+      returnFocus = null;
+    },
+    toggle() { if (isOpen) api.close(); else api.open(); },
+    swap() {
+      if (!last) return;
+      api.pick(last);
+    },
+    pick(id) {
+      api.close();
+      buzz([8, 30, 14]);
+      if (id === current) return;
+      app.world.setTool(id);
+    },
+    attach() {
+      if (attached) return;
+      attached = true;
+      current = app.world.tool;
+      renderDock();
+      window.addEventListener('keydown', onKey);
+      unsubTool = app.world.onTool(onTool);
+    },
+    detach() {
+      if (!attached) return;
+      attached = false;
+      api.close();
+      sfx.stopAllLoops();
+      window.removeEventListener('keydown', onKey);
+      unsubTool?.();
+      unsubTool = null;
+    },
+  };
+  renderDock();
+  return api;
+}

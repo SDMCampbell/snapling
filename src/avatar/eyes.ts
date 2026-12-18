@@ -2,7 +2,8 @@
  * 2D googly eyes: flat discs (dark rim, white sclera, black pupil, catch-light) whose pupils roll
  * around with spring physics (they lag behind body acceleration, so the eyes jiggle when the
  * creature moves), blinking lids, and per-mood looks (dizzy swirl, scared jitter, happy squint,
- * sleep, hurt squeeze, angry glare + brows, KO X-eyes). Beating wear: one eye swells half shut at
+ * sleep, hurt squeeze, angry glare + brows, KO X-eyes, tased wide-eyed, pan-bonk spirals, tickled ^^,
+ * soggy droop). Beating wear: one eye swells half shut at
  * mid damage, and the eyes go crooked at high damage.
  * The eyes ride the deforming lattice: every frame the avatar hands each eye a world position, a
  * local rotation and a local scale taken from the bilinear skin at the eye's pixel.
@@ -11,7 +12,11 @@ import * as THREE from 'three';
 import type { VoxelModel } from '../core/contracts';
 import { pixelAt, pixelBounds, type Pixels } from './lattice';
 
-export type EyeMode = 'normal' | 'dizzy' | 'scared' | 'happy' | 'sleep' | 'hurt' | 'angry' | 'ko';
+export type EyeMode = 'normal' | 'dizzy' | 'scared' | 'happy' | 'sleep' | 'hurt' | 'angry' | 'ko'
+  | 'shocked'  // tased: wide open, tiny pupils whizzing round
+  | 'spiral'   // bonked with the pan: hypno spirals
+  | 'giggle'   // tickled: happy ^^ eyes
+  | 'soggy';   // soaked: droopy, sulky, looking down
 
 export interface EyeAnchors {
   /** Pixel-space eye centers; left = the creature's left = viewer's right (+X). */
@@ -51,6 +56,21 @@ export function computeEyeAnchors(model: VoxelModel, p: Pixels): EyeAnchors {
 
 const DISC = new THREE.CircleGeometry(1, 28);
 const BAR = new THREE.PlaneGeometry(1, 1);
+/** A flat Archimedean spiral ribbon (unit radius), for the bonked hypno eyes. */
+const SPIRAL = (() => {
+  const turns = 2.4, seg = 90, w = 0.075;
+  const pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg, a = t * turns * Math.PI * 2, rr = 0.08 + 0.82 * t;
+    const c = Math.cos(a), sn = Math.sin(a);
+    pos.push(c * (rr - w), sn * (rr - w), 0, c * (rr + w), sn * (rr + w), 0);
+    if (i < seg) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+})();
 
 // layer depths inside an eye (meters toward the viewer)
 const Z_RIM = 0, Z_SCLERA = 0.0005, Z_PUPIL = 0.001, Z_SHINE = 0.0015, Z_INK = 0.002;
@@ -66,6 +86,9 @@ class Eye {
   /** KO "X" (two crossed bars) and the angry brow. */
   readonly x = new THREE.Group();
   readonly brow: THREE.Mesh;
+  /** Pan-bonk hypno spiral and the tickled ^^ caret. */
+  readonly spiral: THREE.Mesh;
+  readonly caret = new THREE.Group();
   p = new THREE.Vector2();     // pupil offset (units of radius)
   pv = new THREE.Vector2();
   constructor(r: number, pupilMat: THREE.Material, shineMat: THREE.Material, inkMat: THREE.Material) {
@@ -93,7 +116,21 @@ class Eye {
     this.brow = new THREE.Mesh(BAR, inkMat);
     this.brow.scale.set(r * 1.6, r * 0.36, 1);
     this.brow.visible = false;
-    this.root.add(this.x, this.brow);
+    this.spiral = new THREE.Mesh(SPIRAL, inkMat);
+    this.spiral.scale.setScalar(r * 0.95);
+    this.spiral.position.z = Z_INK;
+    this.spiral.visible = false;
+    this.lid.add(this.spiral);
+    for (const sgn of [-1, 1]) {
+      const bar = new THREE.Mesh(BAR, inkMat);
+      bar.scale.set(r * 1.0, r * 0.32, 1);
+      bar.rotation.z = -sgn * 0.78;
+      bar.position.set(sgn * r * 0.34, 0, 0);
+      this.caret.add(bar);
+    }
+    this.caret.position.z = Z_INK;
+    this.caret.visible = false;
+    this.root.add(this.x, this.brow, this.caret);
   }
 }
 
@@ -154,6 +191,9 @@ export class GooglyEyes {
     let lidTarget = 0;
     if (this.blinkT > 0) { this.blinkT -= dt; lidTarget = 1; }
     if (this.squeezeT > 0) { this.squeezeT -= dt; lidTarget = 1; }
+    const mode = this.mode;
+    if (mode === 'shocked') lidTarget = 0; // can't blink while being tased
+    else if (mode === 'soggy') lidTarget = Math.max(lidTarget, 0.5);
     if (this.mode === 'sleep' || this.mode === 'hurt') lidTarget = 1;
     else if (this.mode === 'happy') lidTarget = Math.max(lidTarget, 0.45);
     else if (this.mode === 'dizzy') lidTarget = Math.max(lidTarget, 0.2);
@@ -175,7 +215,9 @@ export class GooglyEyes {
       const cs = Math.cos(f.angle), sn = Math.sin(f.angle);
       eye.root.position.set(f.pos.x, f.pos.y, 0.012 + e * 0.004);
       eye.root.rotation.z = f.angle;
-      eye.root.scale.set(f.sx, f.sy, 1);
+      const wide = mode === 'shocked' ? 1.22 : 1;
+      eye.root.scale.set(f.sx * wide, f.sy * wide, 1);
+      if (mode === 'shocked') { eye.root.position.x += this.jitter.x * r * 0.25; eye.root.position.y += this.jitter.y * r * 0.25; }
       // crooked at high damage: the creature's left eye slides down and tilts
       if (e === 0 && crook > 0) {
         eye.root.position.x += (sn * 0.35 + cs * 0.15) * r * crook;
@@ -189,6 +231,11 @@ export class GooglyEyes {
       if (this.mode === 'dizzy') {
         const a = time * 9 * (e === 0 ? 1 : -1);
         tx = Math.cos(a) * maxR * 0.85; ty = Math.sin(a) * maxR * 0.85;
+      } else if (mode === 'shocked') {
+        const a = time * 26 * (e === 0 ? 1 : -1);
+        tx = Math.cos(a) * maxR * 0.9; ty = Math.sin(a) * maxR * 0.9;
+      } else if (mode === 'soggy') {
+        tx = (e === 0 ? -0.1 : 0.1); ty = -maxR * 0.9;
       } else if (look) {
         const d = this.tmp.set(look.x - eye.root.position.x, look.y - eye.root.position.y, 0);
         const lx = cs * d.x + sn * d.y, ly = -sn * d.x + cs * d.y;
@@ -201,7 +248,7 @@ export class GooglyEyes {
       // body acceleration in eye space (pupils lag behind = googly); gravity pulls them down a bit
       const ax = cs * bodyAccel.x + sn * bodyAccel.y, ay = -sn * bodyAccel.x + cs * bodyAccel.y;
       const gx = sn, gy = cs; // world up in eye space
-      const K = this.mode === 'dizzy' ? 60 : 140, D = 9;
+      const K = this.mode === 'dizzy' ? 60 : mode === 'shocked' ? 400 : 140, D = mode === 'shocked' ? 16 : 9;
       eye.pv.x += (K * (tx - eye.p.x) - D * eye.pv.x - (ax + gx * 4) * 0.9) * dt;
       eye.pv.y += (K * (ty - eye.p.y) - D * eye.pv.y - (ay + gy * 4) * 0.9) * dt;
       eye.p.x += eye.pv.x * dt; eye.p.y += eye.pv.y * dt;
@@ -214,7 +261,7 @@ export class GooglyEyes {
       }
       if (!Number.isFinite(eye.p.x + eye.p.y)) { eye.p.set(0, 0); eye.pv.set(0, 0); }
 
-      const pr = this.mode === 'scared' ? 0.34 : this.mode === 'happy' ? 0.5 : 0.46;
+      const pr = this.mode === 'scared' ? 0.34 : mode === 'shocked' ? 0.2 : this.mode === 'happy' ? 0.5 : 0.46;
       eye.pupil.position.set(eye.p.x * r, eye.p.y * r, Z_PUPIL);
       const prr = pr * (crook > 0 ? (e === 0 ? 1 + 0.25 * crook : 1 - 0.2 * crook) : 1);
       eye.pupil.scale.setScalar(prr * r);
@@ -225,7 +272,8 @@ export class GooglyEyes {
       const c = Math.max(this.closed, ko ? 0 : sw * 0.55);
       const grow = 1 + 0.22 * sw;
       eye.lid.scale.set(grow, Math.max(0.1, 1 - 0.9 * c) * grow, 1);
-      eye.lid.position.y = this.mode === 'happy' ? -r * 0.1 * c : 0;
+      // happy squints from below; soggy droops from above
+      eye.lid.position.y = this.mode === 'happy' ? -r * 0.1 * c : mode === 'soggy' ? -r * 0.45 * c : 0;
       // angry: slanted lids (inner corners down) + brows. Inner = toward the other eye.
       const angry = this.mode === 'angry';
       const o = frames[1 - e].pos;
@@ -238,7 +286,14 @@ export class GooglyEyes {
         eye.brow.rotation.z = slant * 1.3;
       }
       eye.x.visible = ko;
-      const hide = c > 0.75 || ko;
+      const spiral = mode === 'spiral' && !ko;
+      eye.spiral.visible = spiral;
+      if (spiral) eye.spiral.rotation.z = -time * 7 * (e === 0 ? 1 : -1);
+      const caret = mode === 'giggle' && !ko;
+      eye.caret.visible = caret;
+      eye.lid.visible = !caret;
+      if (caret) eye.caret.position.y = r * 0.06 * Math.sin(time * 18 + e);
+      const hide = c > 0.75 || ko || spiral;
       eye.pupil.visible = !hide;
       eye.shine.visible = !hide;
       eye.scleraMat.color.copy(WHITE).lerp(SWOLLEN, sw * 0.6).lerp(DARK, Math.max(0, Math.min(1, (c - 0.55) / 0.3)));

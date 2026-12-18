@@ -5,7 +5,7 @@
  * grab/throw with the mouse, and punches via receiveHit following the PLAN-2D direction rule.
  */
 import * as THREE from 'three';
-import { LAYER_NON_MOVING, type Entity, type Game, type GrabHandle, type HandEvent, type TapEvent } from '../../core/contracts';
+import { LAYER_NON_MOVING, type Entity, type Game, type GrabHandle, type HandEvent, type TapEvent, type ToolId } from '../../core/contracts';
 import { fitStage, getRoomBounds, getStageView, onRoomBoundsChange } from '../../engine/bounds';
 import { createPhysics } from '../../engine/physics';
 
@@ -156,12 +156,13 @@ export async function createStubGame(container: HTMLElement): Promise<StubGame> 
       if (target?.receiveHit) {
         const pos = (target as unknown as { position: THREE.Vector3 }).position;
         const dir = new THREE.Vector3(Math.sign(pos.x - p.x) || 1, 0.25, 0).normalize();
-        target.receiveHit({ kind: 'punch', point: p, direction: dir, speed: 5, strength: 0.6 });
+        target.receiveHit({ kind: 'punch', point: p, direction: dir, speed: 5, strength: 0.6, tool: 'hand' });
       }
     }
     grab = null;
   });
 
+  let tool: ToolId = 'hand';
   const game: StubGame = {
     scene, camera, renderer, physics, canvas, bursts, shakes,
     add(e) { entities.add(e); scene.add(e.object3d); },
@@ -172,6 +173,9 @@ export async function createStubGame(container: HTMLElement): Promise<StubGame> 
     hitStop(ms) { stopUntil = performance.now() + ms; },
     onHand(cb) { hands.add(cb); return () => { hands.delete(cb); }; },
     onTap(cb) { taps.add(cb); return () => { taps.delete(cb); }; },
+    tools: [],
+    get tool() { return tool; },
+    setTool(id) { tool = id; },
     get pointerWorld() { return pointerWorld; },
     pause() { paused = true; },
     resume() { paused = false; last = performance.now(); },

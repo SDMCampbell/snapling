@@ -95,6 +95,16 @@ export class Motor {
   wobble = 0;
   /** Knocked out: no muscles to stand up / hop (still a throwable jelly). */
   limp = false;
+  /** Rest-shape scale in the body frame (mallet pancake), set by the avatar each frame. */
+  flatX = 1;
+  flatY = 1;
+  /** 0..1: tased stiff (shape matching gets much firmer). */
+  rigid = 0;
+  /** Rigid electric jitter speed (m/s): the whole body buzzes back and forth. */
+  jitter = 0;
+  private jitterSign = 1;
+  /** Hop power multiplier (soggy = sluggish). */
+  hopPower = 1;
   private waveT = 0;
   private spinT = 0;
   private walkPhase = 0;
@@ -110,7 +120,7 @@ export class Motor {
   readonly fingerVel = new THREE.Vector3();
   grabbed = false;
   private pokes: { p: THREE.Vector3; d: THREE.Vector3; s: number }[] = [];
-  private hits: { p: THREE.Vector3; d: THREE.Vector3; s: number }[] = [];
+  private hits: { p: THREE.Vector3; d: THREE.Vector3; s: number; k: number; w: number }[] = [];
   private pendingRelease: THREE.Vector3 | null = null;
 
   // recovery: folded cells / stuck lying down -> pop back into shape
@@ -180,6 +190,11 @@ export class Motor {
     return true;
   }
   wave(): void { this.waveT = 1.5; }
+  /** Mallet: drive the whole body down onto the floor (m/s), applied next step. */
+  slam(speed: number): void { if (Number.isFinite(speed)) this.slamV = Math.max(this.slamV, speed); }
+  private slamV = 0;
+  /** A squash-spring kick (negative = squish down, positive = stretch up): cartoon boing. */
+  boing(k: number): void { if (Number.isFinite(k)) this.squashV += k; }
   /** A big hop with a full flip. */
   spin(): boolean {
     this.spinT = 1.3;
@@ -192,9 +207,11 @@ export class Motor {
     if (this.pokes.length < 8) this.pokes.push({ p: p.clone().setZ(0), d: dir.clone().setZ(0).normalize(), s: strength });
   }
   /** Queue a punch / slap impulse: whole-body shove + local dent + lift, applied next step. */
-  hit(p: THREE.Vector3, dir: THREE.Vector3, strength: number): void {
-    if (!Number.isFinite(p.x + p.y + dir.x + dir.y + strength)) return;
-    if (this.hits.length < 8) this.hits.push({ p: p.clone().setZ(0), d: dir.clone().setZ(0).normalize(), s: Math.max(0, Math.min(1, strength)) });
+  hit(p: THREE.Vector3, dir: THREE.Vector3, strength: number, knock = 1, spin = 0): void {
+    if (!Number.isFinite(p.x + p.y + dir.x + dir.y + strength + knock + spin)) return;
+    if (this.hits.length < 8) {
+      this.hits.push({ p: p.clone().setZ(0), d: dir.clone().setZ(0).normalize(), s: Math.max(0, Math.min(1, strength)), k: Math.max(0, knock), w: spin });
+    }
   }
 
   beginGrab(hit: THREE.Vector3): void {
@@ -389,9 +406,10 @@ export class Motor {
     }
 
     // --- apply shape goal ---
-    const s = this.squash, sx = 1 / s;
+    const fX = this.flatX, fY = this.flatY;
+    const s = this.squash * fY, sx = fX / this.squash;
     const foot = this.grounded ? this.restBottom * (1 - s) : 0;
-    let k = this.tuning.shapeStiffness * this.tone;
+    let k = this.tuning.shapeStiffness * this.tone * (1 + 1.6 * this.rigid);
     if (this.grabbed) k *= 0.45;
     else if (!this.grounded && !selfHop) k *= 0.85;
     if (this.recovering) k *= 1.25;
@@ -440,10 +458,11 @@ export class Motor {
 
     // --- locomotion ---
     if (launch) {
-      const lx = this.hopDir * this.hopFwd;
+      const lx = this.hopDir * this.hopFwd * this.hopPower;
+      const up = this.hopUp * this.hopPower;
       for (let i = 0; i < n; i++) {
         const ix = i * 3;
-        vel[ix] += lx - cvx; vel[ix + 1] += this.hopUp - Math.max(0, cvy);
+        vel[ix] += lx - cvx; vel[ix + 1] += up - Math.max(0, cvy);
         if (this.hopSpin !== 0) { vel[ix] -= this.hopSpin * (pos[ix + 1] - c[1]); vel[ix + 1] += this.hopSpin * (pos[ix] - c[0]); }
       }
       this.hopSpin = 0;
@@ -504,13 +523,15 @@ export class Motor {
       let maxS = 0;
       for (const h of this.hits) {
         maxS = Math.max(maxS, h.s);
-        const gl = h.s * HIT.global, lo = h.s * HIT.local, lift = h.s * HIT.lift;
+        const gl = h.s * HIT.global * h.k, lo = h.s * HIT.local * Math.min(1.3, h.k), lift = h.s * HIT.lift * Math.min(1.5, h.k);
         for (let i = 0; i < n; i++) {
           const ix = i * 3;
           const d2 = ((pos[ix] - h.p.x) ** 2 + (pos[ix + 1] - h.p.y) ** 2) / (R * R);
           const sp = gl + lo * Math.exp(-d2);
           vel[ix] += h.d.x * sp; vel[ix + 1] += h.d.y * sp + lift;
+          if (h.w !== 0) { vel[ix] -= h.w * (pos[ix + 1] - c[1]); vel[ix + 1] += h.w * (pos[ix] - c[0]); }
         }
+        if (h.w !== 0) this.spinT = Math.max(this.spinT, 1.1); // let it tumble (no upright control / spin governor)
       }
       this.hits.length = 0;
       this.squashV += HIT.squashKick * maxS;
@@ -518,24 +539,55 @@ export class Motor {
       this.stuckT = 0;
     }
 
+    // --- mallet slam: straight down, no bounce-back ---
+    if (this.slamV > 0) {
+      const dv = -this.slamV - Math.min(0, cvy);
+      if (dv < 0) for (let i = 0; i < n; i++) vel[i * 3 + 1] += dv;
+      this.slamV = 0;
+      this.absorbT = MOTION.absorbTime; this.absorbCap = MOTION.absorbMinBounce * 0.5;
+    }
     // --- shiver (scared) ---
     if (this.shiver > 0) for (let i = 0; i < n; i++) vel[i * 3] += (Math.random() - 0.5) * this.shiver * 0.5;
+    // --- electric jitter: the whole body buzzes back and forth (rigidly, net drift ~0) ---
+    if (this.jitter > 0) {
+      this.jitterSign = -this.jitterSign;
+      const jx = this.jitterSign * this.jitter * (0.6 + 0.4 * Math.random());
+      const jy = (Math.random() - 0.5) * this.jitter * 0.8;
+      for (let i = 0; i < n; i++) { vel[i * 3] += jx; vel[i * 3 + 1] += jy; }
+    }
 
-    // --- clamps ---
+    // --- clamps (relative to the COM velocity *after* this step's shoves, so hits and launches
+    // keep their whole-body speed and only the deformation is limited) ---
     const maxRel = this.maxRel, maxV = SIM.maxSpeed;
+    let qx = 0, qy = 0, qm = 0;
+    for (let i = 0; i < n; i++) { const w = mass[i]; qx += vel[i * 3] * w; qy += vel[i * 3 + 1] * w; qm += w; }
+    const ccx = qx / qm, ccy = qy / qm;
     for (let i = 0; i < n; i++) {
       const ix = i * 3;
-      let dx = vel[ix] - cvx, dy = vel[ix + 1] - cvy;
+      let dx = vel[ix] - ccx, dy = vel[ix + 1] - ccy;
       const rl = Math.hypot(dx, dy);
-      if (rl > maxRel) { const f = maxRel / rl; dx *= f; dy *= f; vel[ix] = cvx + dx; vel[ix + 1] = cvy + dy; }
+      if (rl > maxRel) { const f = maxRel / rl; dx *= f; dy *= f; vel[ix] = ccx + dx; vel[ix + 1] = ccy + dy; }
       const l = Math.hypot(vel[ix], vel[ix + 1]);
       if (l > maxV) { const f = maxV / l; vel[ix] *= f; vel[ix + 1] *= f; }
       if (!Number.isFinite(l)) { vel[ix] = 0; vel[ix + 1] = 0; }
     }
-    sb.writeVelocities();
     let px = 0, py = 0;
     for (let i = 0; i < n; i++) { const w = mass[i]; px += vel[i * 3] * w; py += vel[i * 3 + 1] * w; }
     this.postComVel[0] = px / m; this.postComVel[1] = py / m;
+    // --- room guard (after postComVel, so it counts as a collision for smash detection): a fast
+    // vertex (bat launches, boxing haymakers) would tunnel through a wall in one step; stop it just
+    // past the wall plane so Jolt still sees (and resolves) the contact.
+    const tol = MOTION.wallGuard, L = B.left - tol, R = B.right + tol, F = B.floor - tol, C = B.ceiling + tol;
+    for (let i = 0; i < n; i++) {
+      const ix = i * 3;
+      const x = pos[ix], y = pos[ix + 1];
+      const nx = x + vel[ix] * dt, ny = y + vel[ix + 1] * dt;
+      if (nx < L) vel[ix] = Math.max(vel[ix], Math.min(2, (L - x) / dt));
+      else if (nx > R) vel[ix] = Math.min(vel[ix], Math.max(-2, (R - x) / dt));
+      if (ny < F) vel[ix + 1] = Math.max(vel[ix + 1], Math.min(2, (F - y) / dt));
+      else if (ny > C) vel[ix + 1] = Math.min(vel[ix + 1], Math.max(-2, (C - y) / dt));
+    }
+    sb.writeVelocities();
   }
 
   /** XPBD-style area constraint per lattice cell, applied as a velocity correction. */
@@ -545,7 +597,7 @@ export class Motor {
     const k = this.tuning.areaStiffness / dt;
     let minRatio = Infinity;
     for (let c = 0; c < nq; c++) {
-      const a0 = this.restArea[c];
+      const a0 = this.restArea[c] * this.flatX * this.flatY;
       const area = quadArea(pos, q[c * 4], q[c * 4 + 1], q[c * 4 + 2], q[c * 4 + 3]);
       const ratio = area / a0;
       if (ratio < minRatio) { minRatio = ratio; this.minAreaQuad = c; }
@@ -582,12 +634,13 @@ export class Motor {
     const cvx = this.comVel[0], cvy = this.comVel[1], w = this.limp ? 0 : this.omega;
     let lift = 0;
     const floor = this.bounds().floor + SIM.vertexRadius + 0.002;
+    const fX = this.flatX, fY = this.flatY;
     for (let i = 0; i < n; i++) {
-      const rx = this.rest[i * 3], ry = this.rest[i * 3 + 1];
+      const rx = this.rest[i * 3] * fX, ry = this.rest[i * 3 + 1] * fY;
       lift = Math.max(lift, floor - (c[1] + sn * rx + cs * ry));
     }
     for (let i = 0; i < n; i++) {
-      const ix = i * 3, rx = this.rest[ix], ry = this.rest[ix + 1];
+      const ix = i * 3, rx = this.rest[ix] * fX, ry = this.rest[ix + 1] * fY;
       const ox = cs * rx - sn * ry, oy = sn * rx + cs * ry;
       pos[ix] = c[0] + ox; pos[ix + 1] = c[1] + oy + lift;
       vel[ix] = cvx - w * oy; vel[ix + 1] = cvy + w * ox;
@@ -615,8 +668,9 @@ export class Motor {
     const cs = Math.cos(this.popAngle), sn = Math.sin(this.popAngle);
     // keep the whole target inside the room (lift off the floor, clear of walls / ceiling)
     let lo = Infinity, hi = -Infinity, le = Infinity, ri = -Infinity;
+    const fX = this.flatX, fY = this.flatY;
     for (let i = 0; i < n; i++) {
-      const rx = this.rest[i * 3], ry = this.rest[i * 3 + 1];
+      const rx = this.rest[i * 3] * fX, ry = this.rest[i * 3 + 1] * fY;
       const x = cs * rx - sn * ry, y = sn * rx + cs * ry;
       lo = Math.min(lo, y); hi = Math.max(hi, y); le = Math.min(le, x); ri = Math.max(ri, x);
     }
@@ -625,7 +679,7 @@ export class Motor {
     const ty = Math.min(B.ceiling - hi - m, Math.max(B.floor - lo + m, c[1]));
     const cvx = this.comVel[0], cvy = this.comVel[1];
     for (let i = 0; i < n; i++) {
-      const ix = i * 3, rx = this.rest[ix], ry = this.rest[ix + 1];
+      const ix = i * 3, rx = this.rest[ix] * fX, ry = this.rest[ix + 1] * fY;
       pos[ix] += (tx + cs * rx - sn * ry - pos[ix]) * f;
       pos[ix + 1] += (ty + sn * rx + cs * ry - pos[ix + 1]) * f;
       vel[ix] = cvx; vel[ix + 1] = cvy;

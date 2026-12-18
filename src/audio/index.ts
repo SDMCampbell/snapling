@@ -20,7 +20,13 @@ const MAX_VOICES = 28;
 const THROTTLE: Record<string, number> = {
   punch: 0.035, slap: 0.04, whoosh: 0.11, grab: 0.08, throw: 0.15, smash: 0.09, squish: 0.12,
   voice: 0.32, clatter: 0.07, ko: 1.2, heal: 0.4, click: 0.03,
+  // tools
+  boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
+  splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
 };
+
+/** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
+export type LoopKind = 'taser' | 'spray';
 
 class SfxEngine {
   private ctx: AudioContext | null = null;
@@ -30,6 +36,7 @@ class SfxEngine {
   private voices = 0;
   private _muted = readMuted();
   private muteCbs = new Set<(m: boolean) => void>();
+  private loops = new Map<LoopKind, { stop: (t: number) => void; timer: number }>();
 
   get muted() { return this._muted; }
   get unlocked() { return !!this.ctx && this.ctx.state === 'running'; }
@@ -37,6 +44,7 @@ class SfxEngine {
   setMuted(m: boolean) {
     this._muted = m;
     try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); } catch { /* private mode */ }
+    if (m) this.stopAllLoops();
     if (this.ctx && this.master) {
       const t = this.ctx.currentTime;
       this.master.gain.cancelScheduledValues(t);
@@ -223,6 +231,217 @@ class SfxEngine {
     });
     noise(bus, t, { filter: 'highpass', freq: 7000, dur: 0.6, gain: 0.05, attack: 0.1 });
   }
+
+  // ---------------------------------------------------------------- tools
+
+  /** Boxing glove: fat padded thump; big ones get the ring bell. */
+  boxing(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('boxing', 0.4, true); if (!g) return;
+    const [bus, t] = g;
+    const p = vary(0.06);
+    tone(bus, t, { from: 120 * p, to: 38, glide: 0.2, dur: 0.26 + s * 0.14, gain: 0.7 + s * 0.3 });
+    noise(bus, t, { filter: 'lowpass', freq: 900 + s * 900, freqTo: 140, q: 1.2, dur: 0.12 + s * 0.06, gain: 0.55 + s * 0.35 });
+    tone(bus, t, { type: 'triangle', from: 75 * p, to: 48, dur: 0.18, gain: 0.3 });
+    if (s > 0.7) this.bell(0.5 + s * 0.4);
+  }
+
+  /** Single ring-side bell ding. */
+  bell(level = 0.8) {
+    const g = this.gate('bell', 1.2); if (!g) return;
+    const [bus, t] = g;
+    for (const [mult, gain, dur] of [[1, 0.26, 1.1], [2.76, 0.12, 0.7], [5.4, 0.06, 0.45]] as const) {
+      tone(bus, t + 0.04, { from: 880 * mult, dur, gain: gain * level, attack: 0.002 });
+    }
+  }
+
+  /** Mallet: rubbery BOING + thud. */
+  boing(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('boing', 0.7, true); if (!g) return;
+    const [bus, t] = g;
+    const p = vary(0.08);
+    tone(bus, t, { from: 90 * p, to: 40, dur: 0.22, gain: 0.6 + s * 0.3 });
+    noise(bus, t, { filter: 'lowpass', freq: 700, freqTo: 120, dur: 0.1, gain: 0.45 + s * 0.3 });
+    tone(bus, t + 0.02, { type: 'triangle', from: 180 * p, to: 420 * p, glide: 0.08, dur: 0.5 + s * 0.2, gain: 0.22 + s * 0.12, vibrato: { rate: 16, depth: 60 + s * 50 } });
+  }
+
+  /** Bat: wooden CRACK; a home-run smash gets a crowd-ish whistle. */
+  crack(strength: number, homeRun = false) {
+    const s = clamp01(strength);
+    const g = this.gate('crack', 0.35, true); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 1700 * vary(0.08), q: 2.2, dur: 0.05 + s * 0.03, gain: 0.8 + s * 0.2 });
+    noise(bus, t, { filter: 'highpass', freq: 3500, dur: 0.03, gain: 0.5 });
+    for (const f of [620, 1130, 1790]) tone(bus, t, { type: 'triangle', from: f * vary(0.04), dur: 0.09 + s * 0.05, gain: 0.12 + s * 0.08 });
+    tone(bus, t, { from: 140, to: 60, dur: 0.12, gain: 0.35 });
+    if (homeRun) this.cheer();
+  }
+
+  /** Two-note "wheee-whoo" whistle + crowd noise swell for a home run. */
+  cheer() {
+    const g = this.gate('cheer', 1.6); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t + 0.12, { from: 1400, to: 2600, glide: 0.25, dur: 0.3, gain: 0.14, vibrato: { rate: 9, depth: 25 } });
+    tone(bus, t + 0.45, { from: 2600, to: 1900, glide: 0.4, dur: 0.45, gain: 0.12, vibrato: { rate: 9, depth: 25 } });
+    noise(bus, t + 0.1, { filter: 'bandpass', freq: 1100, q: 0.6, dur: 1.2, gain: 0.12, attack: 0.35 });
+  }
+
+  /** Frying pan: metallic BONG with a long ring. */
+  bong(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('bong', 1.6, true); if (!g) return;
+    const [bus, t] = g;
+    const p = vary(0.04);
+    noise(bus, t, { filter: 'bandpass', freq: 2400, q: 1.5, dur: 0.03, gain: 0.6 });
+    for (const [mult, gain, dur] of [[1, 0.32, 1.3], [2.32, 0.18, 1.0], [4.25, 0.1, 0.7], [6.8, 0.05, 0.4]] as const) {
+      tone(bus, t, { from: 330 * p * mult, dur: dur * (0.7 + s * 0.5), gain: gain * (0.7 + s * 0.4), attack: 0.002, vibrato: { rate: 5.5, depth: 3 * mult } });
+    }
+  }
+
+  /** One taser tick (throttled so held zaps never machine-gun). wet = extra fizz. */
+  zapTick(strength: number, wet = 0) {
+    const s = clamp01(strength);
+    const g = this.gate('zapTick', 0.12); if (!g) return;
+    const [bus, t] = g;
+    for (let i = 0; i < 3; i++) noise(bus, t + Math.random() * 0.04, { filter: 'highpass', freq: 3000 + Math.random() * 4000, dur: 0.012, gain: 0.18 + s * 0.2 + wet * 0.15 });
+    tone(bus, t, { type: 'square', from: 2200 * vary(0.2), to: 900, dur: 0.03, gain: 0.04 + s * 0.04 });
+  }
+
+  /** Taser on a soaked creature: big short-circuit pop + sizzle. */
+  shortCircuit(level = 1) {
+    const g = this.gate('shortCircuit', 0.8, true); if (!g) return;
+    const [bus, t] = g;
+    const l = clamp01(level);
+    noise(bus, t, { filter: 'lowpass', freq: 5000, freqTo: 300, dur: 0.18, gain: 0.7 * l + 0.2 });
+    tone(bus, t, { type: 'square', from: 120, to: 40, dur: 0.25, gain: 0.25 });
+    for (let i = 0; i < 6; i++) noise(bus, t + 0.05 + i * 0.05 + Math.random() * 0.03, { filter: 'highpass', freq: 2500 + Math.random() * 5000, dur: 0.02, gain: 0.3 });
+    noise(bus, t + 0.08, { filter: 'highpass', freq: 5000, dur: 0.5, gain: 0.08, attack: 0.05 });
+  }
+
+  /** One spray "spritz" tick while water is held. */
+  splashTick(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('splashTick', 0.2); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 1200 * vary(0.2), q: 1.4, dur: 0.06, gain: 0.16 + s * 0.12 });
+    if (Math.random() < 0.6) this.drip();
+  }
+
+  /** Little water plink. */
+  drip() {
+    const g = this.gate('drip', 0.15); if (!g) return;
+    const [bus, t] = g;
+    const f = 900 + Math.random() * 900;
+    tone(bus, t + Math.random() * 0.06, { from: f, to: f * 2.1, glide: 0.05, dur: 0.06, gain: 0.09 });
+  }
+
+  /** Wet towel snap. */
+  snap(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('snap', 0.25, true); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'highpass', freq: 2200, dur: 0.025, gain: 0.9 });
+    noise(bus, t + 0.004, { filter: 'bandpass', freq: 3600 * vary(0.1), q: 1.5, dur: 0.06 + s * 0.04, gain: 0.6 + s * 0.3 });
+    noise(bus, t + 0.02, { filter: 'lowpass', freq: 1400, dur: 0.1, gain: 0.15 });
+  }
+
+  /** Feather swish (the giggle comes from the creature's voice). */
+  tickle() {
+    const g = this.gate('tickle', 0.3); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 5200, freqTo: 3000, q: 2, dur: 0.18, gain: 0.07, attack: 0.04 });
+  }
+
+  /** Tool swing whoosh, flavoured per tool (heavier tools are lower). */
+  toolWhoosh(tool: string, speed: number) {
+    const s = clamp01(speed / 9);
+    if (s < 0.12) return;
+    const g = this.gate('whoosh', 0.35); if (!g) return;
+    const [bus, t] = g;
+    const base = ({ mallet: 220, bat: 260, pan: 300, rag: 700, feather: 1400, boxing: 330 } as Record<string, number>)[tool] ?? 380;
+    noise(bus, t, { filter: 'bandpass', freq: base, freqTo: base * 3 + s * 1200, q: tool === 'rag' ? 3 : 1.5, dur: 0.16 + s * 0.14, gain: 0.08 + s * 0.24, attack: 0.04 });
+  }
+
+  /** Equip clink: a little latch + a tool-ish note. */
+  equip(tool: string) {
+    const g = this.gate('equip', 0.3); if (!g) return;
+    const [bus, t] = g;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988 } as Record<string, number>)[tool] ?? 660;
+    noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
+    tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
+    tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });
+  }
+
+  /** Toolbox lid creak/clack (open) or shut (close). */
+  toolbox(open: boolean) {
+    const g = this.gate('toolbox', 0.3); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: open ? 1600 : 900, q: 5, dur: 0.03, gain: 0.3 });
+    tone(bus, t, { type: 'triangle', from: open ? 300 : 420, to: open ? 520 : 220, dur: 0.12, gain: 0.12 });
+  }
+
+  /**
+   * Start a continuous loop (taser buzz / spray hiss). Idempotent; auto-stops after `maxS` seconds
+   * in case a 'tool-stop' never arrives.
+   */
+  startLoop(kind: LoopKind, maxS = 8) {
+    const ctx = this.ctx, bus = this.bus;
+    if (!ctx || !bus || this._muted || ctx.state !== 'running') return;
+    const existing = this.loops.get(kind);
+    if (existing) { clearTimeout(existing.timer); existing.timer = window.setTimeout(() => this.stopLoop(kind), maxS * 1000); return; }
+    const t = ctx.currentTime + 0.005;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.connect(bus.out);
+    const nodes: AudioScheduledSourceNode[] = [];
+    const extra: AudioNode[] = [out];
+    if (kind === 'taser') {
+      out.gain.linearRampToValueAtTime(0.09, t + 0.03);
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 118;
+      const osc2 = ctx.createOscillator(); osc2.type = 'square'; osc2.frequency.value = 236.7;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 23;
+      const lg = ctx.createGain(); lg.gain.value = 0.5;
+      const amp = ctx.createGain(); amp.gain.value = 0.6;
+      lfo.connect(lg).connect(amp.gain);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.7;
+      const g2 = ctx.createGain(); g2.gain.value = 0.35;
+      osc.connect(amp); osc2.connect(g2).connect(amp);
+      amp.connect(bp).connect(out);
+      nodes.push(osc, osc2, lfo); extra.push(lg, amp, bp, g2);
+    } else {
+      out.gain.linearRampToValueAtTime(0.14, t + 0.06);
+      const src = ctx.createBufferSource(); src.buffer = bus.noise; src.loop = true;
+      const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 4200; hp.Q.value = 0.6;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 7;
+      const lg = ctx.createGain(); lg.gain.value = 0.04;
+      lfo.connect(lg).connect(out.gain);
+      src.connect(hp).connect(out);
+      nodes.push(src, lfo); extra.push(hp, lg);
+    }
+    nodes.forEach((n) => n.start(t));
+    const stop = (at: number) => {
+      out.gain.cancelScheduledValues(at);
+      out.gain.setValueAtTime(out.gain.value, at);
+      out.gain.exponentialRampToValueAtTime(0.0001, at + 0.08);
+      nodes.forEach((n) => { try { n.stop(at + 0.12); } catch { /* already stopped */ } });
+      nodes[0].onended = () => { nodes.forEach((n) => n.disconnect()); extra.forEach((n) => n.disconnect()); };
+    };
+    this.loops.set(kind, { stop, timer: window.setTimeout(() => this.stopLoop(kind), maxS * 1000) });
+  }
+
+  stopLoop(kind: LoopKind) {
+    const l = this.loops.get(kind);
+    if (!l) return;
+    this.loops.delete(kind);
+    clearTimeout(l.timer);
+    if (this.ctx) l.stop(this.ctx.currentTime);
+  }
+
+  stopAllLoops() { for (const k of [...this.loops.keys()]) this.stopLoop(k); }
+
+  /** Which loops are running (tests / debugging). */
+  get activeLoops(): LoopKind[] { return [...this.loops.keys()]; }
 
   /** Soft UI tick for buttons. */
   click() {

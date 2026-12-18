@@ -1,75 +1,50 @@
 import * as THREE from 'three';
-import type { BurstKind, Entity, HandEvent, HitInfo, HitResult } from '../core/contracts';
+import type {
+  BurstKind, Entity, HandEvent, HandEventType, HitInfo, HitResult, ToolId, ToolInfo,
+} from '../core/contracts';
 import { getRoomBounds } from '../engine/bounds';
 import type { StageCamera } from '../engine/camera';
-import { GloveSprite, POSES, approachPose, copyPose, makePose, mixPose, type GlovePose } from './glove';
-import { HAND, punchStrength, slapStrength } from './tuning';
+import { GloveSprite, POSES } from './glove';
+import { hittableAt } from './pick';
+import { TOOLS, isToolId, toolDef } from './tools';
+import { clearShadow, setShadow } from './tools/art';
+import type { Juice, PointerKind, ToolController, ToolHit, ToolHost } from './tools/types';
+import { HAND } from './tuning';
 
 export { HAND } from './tuning';
 export { POSES, type GlovePose } from './glove';
+export { pickAtPoint, pickDistance } from './pick';
+export { TOOLS, TOOL_DEFS, drawToolIcon, isToolId, toolDef } from './tools';
+export type { PointerKind, ToolController, ToolDef, ToolHost } from './tools/types';
 
 /** What the hand needs from the engine. */
 export interface HandHost {
   /** The hand draws into its own overlay canvas inside this element (above the WebGL canvas). */
   readonly container: HTMLElement;
   readonly stage: StageCamera;
+  /** The live entity list (tools hit-test it themselves: taser, water, bat, rag, feather). */
+  readonly entities: readonly Entity[];
   /** Canvas size in CSS px. */
   viewport(): { width: number; height: number };
   burst(kind: BurstKind, at: THREE.Vector3): void;
   shake(intensity: number): void;
   hitStop(ms: number): void;
   emitHand(e: HandEvent): void;
+  /** Cosmetic floor puddle (water). */
+  puddle?(x: number, y: number, size: number): void;
 }
-
-export type PointerKind = 'mouse' | 'touch';
 
 const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const clamp = THREE.MathUtils.clamp;
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
-const easeIn = (t: number) => t * t;
-const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-
-const _ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
-
-/** Ray-pick an entity, swallowing errors. Returns the distance along the ray or null. */
-export function pickDistance(e: Entity, ray: THREE.Ray): number | null {
-  if (!e.pick) return null;
-  try {
-    const c = e.pick(ray);
-    return c && Number.isFinite(c.distance) && c.distance >= 0 ? c.distance : null;
-  } catch (err) {
-    console.error('[hand] pick() failed', err);
-    return null;
-  }
-}
-
-/** Does `e` cover the world point (x, y)? (2D: a ray straight down -Z through the point.) */
-export function pickAtPoint(e: Entity, x: number, y: number): boolean {
-  _ray.origin.set(x, y, 9);
-  _ray.direction.set(0, 0, -1);
-  return pickDistance(e, _ray.clone()) !== null;
-}
-
-interface QueuedPunch {
-  point: THREE.Vector3;
-  entity: Entity | null;
-}
-
-interface DrawState {
-  x: number; y: number; ang: number; flip: number; scale: number;
-  axis: number; along: number; perp: number;
-}
-
-const GHOSTS = 5;
 
 /**
- * The player's hand: a flat cartoon glove drawn exactly at the cursor / finger, and the
- * thing that punches, slaps, grabs and throws. Driven by the engine's InputController;
- * draws itself into a 2D overlay canvas every frame.
+ * The player's hand: the cursor and everything it holds. It tracks the pointer (velocity,
+ * visibility, swing whooshes), owns the overlay canvas the cursor is drawn into, delivers hits
+ * with the standard juice, and delegates gestures + art to the equipped tool (hand/tools/*).
+ * Driven by the engine's InputController.
  */
 export class Hand {
   private readonly host: HandHost;
-  private readonly sprite = new GloveSprite();
   private readonly overlay: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private overlayW = 0;
@@ -91,6 +66,7 @@ export class Hand {
   private pressed = false;
   private swiping = false;
   private gripping = false;
+  private down = false;
   private readonly gripTarget = new THREE.Vector3();
 
   // --- motion -------------------------------------------------------------------
@@ -100,52 +76,17 @@ export class Hand {
   private speedValue = 0;
   private swingArmed = true;
   private lastSwing = -10;
-  /** Where the glove is drawn (palm centre, world). */
-  private readonly shown = new THREE.Vector3();
-
-  // --- punch ----------------------------------------------------------------------
-  private punching = false;
-  private punchT = 0;
-  private punchWindup: number = HAND.punchWindup;
-  private punchSide = 1;
-  private punchHitDone = false;
-  private punchEntity: Entity | null = null;
-  private readonly punchPoint = new THREE.Vector3();
-  private readonly punchStart = new THREE.Vector3();
-  private readonly punchCocked = new THREE.Vector3();
-  private readonly punchContact = new THREE.Vector3();
-  private readonly punchDir = new THREE.Vector3(1, 0, 0);
-  private punchSpeed = 0;
-  private readonly queue: QueuedPunch[] = [];
-  private comboCount = 0;
-  private lastPunchTime = -10;
-  private fistW = 0;
-  private oriW = 0;
-  private posW = 0;
-  private impact = 0;
-  private readonly impactDir = new THREE.Vector3(1, 0, 0);
-
-  // --- slap ---------------------------------------------------------------------------
-  private lungeT = -1;
-  private readonly lungeDir = new THREE.Vector3();
-
-  // --- animation ----------------------------------------------------------------------
   private time = 0;
-  private readonly pose: GlovePose = copyPose(makePose([0, 0, 0, 0], 0, 0, 0), POSES.open);
-  private readonly poseTarget: GlovePose = copyPose(makePose([0, 0, 0, 0], 0, 0, 0), POSES.open);
-  private ang: number = HAND.idleLean;
-  private flip = 1;
-  private flipTarget = 1;
-  private readonly ghosts: DrawState[] = [];
-  private ghostHead = 0;
-  private ghostCount = 0;
-  private ghostTimer = 0;
 
-  // --- scratch ------------------------------------------------------------------------
+  // --- tools ----------------------------------------------------------------------
+  private toolId: ToolId = 'hand';
+  private ctl: ToolController;
+  private readonly ctls = new Map<ToolId, ToolController>();
+  private readonly toolHost: ToolHost;
+  private readonly fistSprite = new GloveSprite();
+  private drawFailed = false;
+
   private readonly tmp = new THREE.Vector3();
-  private readonly tmp2 = new THREE.Vector3();
-  private readonly scr = new THREE.Vector2();
-  private readonly cur: DrawState = { x: 0, y: 0, ang: 0, flip: 1, scale: 1, axis: 0, along: 1, perp: 1 };
 
   constructor(host: HandHost) {
     this.host = host;
@@ -161,20 +102,62 @@ export class Hand {
     } as Partial<CSSStyleDeclaration>);
     host.container.appendChild(this.overlay);
     this.ctx = this.overlay.getContext('2d')!;
-    for (let i = 0; i < GHOSTS; i++) this.ghosts.push({ x: 0, y: 0, ang: 0, flip: 1, scale: 1, axis: 0, along: 1, perp: 1 });
+    this.toolHost = this.makeToolHost();
+    this.ctl = this.controller('hand');
+    this.ctl.equip();
   }
 
   /** Current hand speed (m/s), from the pointer's motion. */
   get speed() { return this.speedValue; }
   /** World-space hand velocity estimate (m/s, z = 0). Do not mutate. */
   get velocity(): THREE.Vector3 { return this.ptrVel; }
-  get isPunching() { return this.punching; }
-  /** True while the glove is on screen. */
+  /** Mid-action (punch, slam, swing...). */
+  get isPunching() { return this.ctl.busy; }
+  /** True while the cursor is on screen. */
   get visible() { return this.appear > 0.01; }
-  /** Where the glove is drawn (palm centre, world, z = 0). Do not mutate. */
-  get position(): THREE.Vector3 { return this.shown; }
-  /** The overlay canvas the glove is drawn into. */
+  /** The tool's business end (world, z = 0). Do not mutate. */
+  get position(): THREE.Vector3 { return this.ctl.anchor; }
+  /** The overlay canvas the cursor is drawn into. */
   get canvas(): HTMLCanvasElement { return this.overlay; }
+
+  // ---------------------------------------------------------------------------------
+  // Tools
+  // ---------------------------------------------------------------------------------
+
+  /** The toolbox, in display order. */
+  get tools(): readonly ToolInfo[] { return TOOLS; }
+  get tool(): ToolId { return this.toolId; }
+  /** Press-and-hold uses the tool (taser / water / feather) instead of grabbing. */
+  get holdUse() { return this.ctl.holdUse; }
+  /** Swipes are hit-tested by the input sweep. */
+  get sweeps() { return this.ctl.sweeps; }
+  /** Dragging off a creature swings the tool instead of grabbing (bat / rag). */
+  get dragSwings() { return this.ctl.dragSwings === true; }
+
+  /** Equip a tool (no-op for unknown ids or the current one). Sends 'equip'. */
+  setTool(id: ToolId) {
+    if (!isToolId(id) || id === this.toolId) return;
+    try { this.ctl.reset(); } catch (err) { console.error('[hand] tool reset failed', err); }
+    this.toolId = id;
+    this.ctl = this.controller(id);
+    this.ctl.equip();
+    this.drawFailed = false;
+    if (this.appear > 0.05) {
+      // pop the new tool in
+      this.appear = 0.35;
+      this.appearVel = 9;
+    }
+    this.emit('equip', this.ptr, 0);
+  }
+
+  private controller(id: ToolId): ToolController {
+    let c = this.ctls.get(id);
+    if (!c) {
+      c = toolDef(id).create(this.toolHost);
+      this.ctls.set(id, c);
+    }
+    return c;
+  }
 
   // ---------------------------------------------------------------------------------
   // Input API (world coordinates, z = 0)
@@ -183,10 +166,7 @@ export class Hand {
   setPointer(x: number, y: number, kind: PointerKind) {
     this.ptr.set(x, y, 0);
     this.kind = kind;
-    if (!this.hasPointer) {
-      this.prevPtr.copy(this.ptr);
-      this.shown.copy(this.ptr);
-    }
+    if (!this.hasPointer) this.prevPtr.copy(this.ptr);
     this.hasPointer = true;
   }
 
@@ -197,15 +177,16 @@ export class Hand {
     if (!v) this.liftTime = this.time;
     else if (this.appear < 0.02) {
       // appearing: start exactly at the pointer, no fly-in
-      this.shown.copy(this.ptr);
       this.prevPtr.copy(this.ptr);
       this.ptrVel.set(0, 0, 0);
-      this.ghostCount = 0;
+      this.ctl.equip();
     }
   }
 
   setHover(v: boolean) { this.hover = v; }
   setPressed(v: boolean) { this.pressed = v; }
+  /** Pointer pressed on the canvas (any mode). */
+  setDown(v: boolean) { this.down = v; }
   setSwipe(v: boolean) {
     this.swiping = v;
     if (v) this.swingArmed = true;
@@ -215,7 +196,8 @@ export class Hand {
     this.gripping = true;
     this.gripTarget.copy(point);
     this.swingArmed = true;
-    this.host.emitHand({ type: 'grab', speed: this.speedValue, point: point.clone() });
+    this.emit('grab', point, this.speedValue);
+    this.ctl.grabStart();
   }
 
   grabTo(target: THREE.Vector3) {
@@ -226,50 +208,43 @@ export class Hand {
     if (!this.gripping) return;
     this.gripping = false;
     const s = velocity.length();
-    this.host.emitHand({ type: s >= HAND.throwSpeed ? 'throw' : 'release', speed: s, point: this.shown.clone() });
+    this.emit(s >= HAND.throwSpeed ? 'throw' : 'release', this.ctl.anchor, s);
+    this.ctl.grabEnd();
   }
 
-  /**
-   * Quick tap at `point`: jab. `entity` is what was under the finger (null = whiff).
-   * Rapid taps queue up (max 2) and chain without a full wind-up.
-   */
+  /** Quick click / tap at `point`; `entity` is what was under the finger (null = whiff). */
   punch(point: THREE.Vector3, entity: Entity | null) {
-    if (this.punching && !this.punchHitDone) {
-      if (this.queue.length < HAND.maxQueuedPunches) this.queue.push({ point: point.clone(), entity });
-      return;
-    }
-    this.startPunch(point, entity);
+    this.ctl.tap(point, entity);
   }
 
   /**
    * The swiping finger passed through `entity` at `point`. `segSpeed` / `segDir` describe the
-   * finger segment that crossed it (from the input sweep); the faster of that and the glove's
-   * smoothed speed counts. Returns true if it counted as a slap.
+   * finger segment that crossed it (from the input sweep); the faster of that and the hand's
+   * smoothed speed counts. Returns true if it counted as a hit.
    */
   slap(entity: Entity, point: THREE.Vector3, segSpeed = 0, segDir?: THREE.Vector3): boolean {
     const speed = Math.max(this.speedValue, segSpeed);
-    if (speed < HAND.slapThresholdSpeed) return false;
-    const dir = this.tmp2;
+    const dir = this.tmp;
     if (segDir && segSpeed >= this.speedValue && segDir.lengthSq() > 1e-6) dir.copy(segDir);
     else dir.copy(this.ptrVel);
     dir.z = 0;
     if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
     dir.normalize();
-    // let the glove's look (smear, lean) catch up with a flick it hasn't seen yet
-    if (segSpeed > this.speedValue) this.ptrVel.copy(dir).multiplyScalar(segSpeed);
-    const info: HitInfo = {
-      kind: 'slap',
-      point: point.clone().setZ(0),
-      direction: dir.clone(),
-      speed,
-      strength: slapStrength(speed),
-    };
-    this.landHit(entity, info);
-    this.lungeT = 0;
-    this.lungeDir.copy(dir);
-    this.impact = 0.8;
-    this.impactDir.copy(dir);
-    return true;
+    // let the cursor's look (smear, lean) catch up with a flick it hasn't seen yet
+    if (segSpeed > this.speedValue) {
+      this.ptrVel.copy(dir).multiplyScalar(segSpeed);
+      this.speedValue = segSpeed;
+    }
+    return this.ctl.swipeHit(entity, point.clone().setZ(0), speed, dir.clone());
+  }
+
+  /** holdUse tools: pressed at `point` (`entity` under it or null) / released. */
+  useStart(point: THREE.Vector3, entity: Entity | null) {
+    this.ctl.useStart(point.clone().setZ(0), entity);
+  }
+
+  useEnd() {
+    this.ctl.useEnd();
   }
 
   /** Finger lifted on touch: keep the hand briefly (to finish a punch / throw), then pop out. */
@@ -283,14 +258,31 @@ export class Hand {
     this.pressed = false;
     this.swiping = false;
     this.gripping = false;
-    this.queue.length = 0;
+    this.down = false;
+    this.ctl.reset();
   }
 
   // ---------------------------------------------------------------------------------
-  // Hits
+  // Hits & events
   // ---------------------------------------------------------------------------------
 
-  private landHit(entity: Entity | null, info: HitInfo): HitResult | null {
+  private emit(type: HandEventType, point: THREE.Vector3, speed = this.speedValue) {
+    this.host.emitHand({ type, tool: this.toolId, speed, point: point.clone().setZ(0) });
+  }
+
+  /** Deliver a hit from the current tool, with the standard juice (see Juice). */
+  private landHit(entity: Entity | null, h: ToolHit, juice: Juice = {}): HitResult | null {
+    const dir = h.direction.clone().setZ(0);
+    if (dir.lengthSq() < 1e-8) dir.set(1, 0, 0);
+    dir.normalize();
+    const info: HitInfo = {
+      kind: h.kind,
+      point: h.point.clone().setZ(0),
+      direction: dir,
+      speed: h.speed,
+      strength: clamp(h.strength, 0, 1),
+      tool: this.toolId,
+    };
     let res: HitResult | null = null;
     if (entity?.receiveHit) {
       try {
@@ -300,156 +292,84 @@ export class Hand {
       }
     }
     const s = clamp(res ? res.strength : info.strength, 0, 1);
-    const ko = !!res?.ko;
-    const h = this.host;
-    h.shake(HAND.shakeBase + s * HAND.shakeScale + (ko ? 0.35 : 0));
-    h.hitStop(HAND.hitStopBase + s * HAND.hitStopScale + (ko ? 40 : 0));
-    // the impact star pops just ahead of the contact so the fist doesn't cover it
-    h.burst('impact', this.tmp.copy(info.point).addScaledVector(info.direction, 0.07).setZ(0));
-    if (!res && s >= HAND.debrisStrength) h.burst('debris', info.point);
-    if (ko) h.burst('stars', info.point);
+    const ko = !juice.quiet && !!res?.ko;
+    const host = this.host;
+    const js = juice.shake ?? 1, jh = juice.hitStop ?? 1;
+    if (js > 0) host.shake((HAND.shakeBase + s * HAND.shakeScale + (ko ? 0.35 : 0)) * js);
+    if (jh > 0) host.hitStop((HAND.hitStopBase + s * HAND.hitStopScale + (ko ? 40 : 0)) * jh);
+    const b = juice.burst === undefined ? 'impact' : juice.burst;
+    if (b && !(juice.burstIfIgnored && res)) {
+      // the burst pops just ahead of the contact so the cursor doesn't cover it
+      host.burst(b, this.tmp.copy(info.point).addScaledVector(dir, juice.burstAhead ?? 0.07).setZ(0));
+    }
+    if (!juice.quiet && !res && s >= HAND.debrisStrength) host.burst('debris', info.point);
+    if (ko) host.burst('stars', info.point);
     return res;
   }
 
-  /** World size of one glove unit right now. */
-  private unitWorld() {
+  private unitCss() {
     const ppm = getRoomBounds().pxPerMeter;
-    return clamp(HAND.gloveSize * ppm, HAND.gloveMinPx, HAND.gloveMaxPx) / ppm;
+    return clamp(HAND.gloveSize * ppm, HAND.gloveMinPx, HAND.gloveMaxPx);
   }
 
-  /** Horizontal middle of `e` at height p.y (scan left/right until the picks miss). */
-  private centerX(e: Entity, p: THREE.Vector3): number {
-    const step = 0.03;
-    let l = p.x, r = p.x;
-    for (let k = 1; k <= 40; k++) {
-      const x = p.x - k * step;
-      if (!pickAtPoint(e, x, p.y)) break;
-      l = x;
-    }
-    for (let k = 1; k <= 40; k++) {
-      const x = p.x + k * step;
-      if (!pickAtPoint(e, x, p.y)) break;
-      r = x;
-    }
-    return (l + r) / 2;
+  private makeToolHost(): ToolHost {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this;
+    return {
+      get time() { return self.time; },
+      get ptr() { return self.gripping ? self.gripTarget : self.ptr; },
+      get vel() { return self.ptrVel; },
+      get speed() { return self.speedValue; },
+      get kind() { return self.kind; },
+      get down() { return self.down; },
+      get hover() { return self.hover; },
+      get pressed() { return self.pressed; },
+      get swiping() { return self.swiping; },
+      get gripping() { return self.gripping; },
+      get appear() { return Math.max(0, self.appear); },
+      get entities() { return self.host.entities; },
+      get dpr() { return self.overlayDpr; },
+      unitWorld: () => this.unitCss() / getRoomBounds().pxPerMeter,
+      unitCss: () => this.unitCss(),
+      toScreen: (x, y, out) => {
+        const { width, height } = this.host.viewport();
+        return this.host.stage.worldToScreen(x, y, width, height, out);
+      },
+      entityAt: (x, y) => hittableAt(this.host.entities, x, y),
+      hit: (e, h, j) => this.landHit(e, h, j),
+      emit: (type, point, speed) => this.emit(type, point, speed),
+      burst: (k, at) => this.host.burst(k, at),
+      shake: (v) => this.host.shake(v),
+      hitStop: (ms) => this.host.hitStop(ms),
+      puddle: (x, y, size) => this.host.puddle?.(x, y, size),
+      drawFist: (g, x, y, ang, side, scale) => this.drawFist(g, x, y, ang, side, scale),
+    };
   }
 
-  private startPunch(point: THREE.Vector3, entity: Entity | null) {
-    const chained = this.punching || this.fistW > 0.6;
-    const now = this.time;
-    this.comboCount = now - this.lastPunchTime < HAND.comboWindow ? this.comboCount + 1 : 0;
-    this.lastPunchTime = now;
-
-    this.punching = true;
-    this.punchT = 0;
-    this.punchHitDone = false;
-    this.punchWindup = chained ? HAND.punchWindup * 0.45 : HAND.punchWindup;
-    this.punchSide = -this.punchSide;
-    this.punchEntity = entity;
-    this.punchPoint.copy(point).setZ(0);
-
-    // Direction (PLAN-2D): along the hand's motion if it was moving, else away from the
-    // hand's side of the creature (click its left half -> knocked right), with a lift.
-    const d = this.punchDir;
-    if (this.speedValue > HAND.punchMoveSpeed) {
-      d.copy(this.ptrVel).setZ(0).normalize();
-      d.y += HAND.punchLift * 0.5;
-    } else {
-      let sx: number;
-      if (entity) sx = point.x < this.centerX(entity, point) ? 1 : -1;
-      else {
-        const b = getRoomBounds();
-        sx = point.x < (b.left + b.right) / 2 ? 1 : -1; // whiff toward the middle of the room
-      }
-      d.set(sx, HAND.punchLift, 0);
-    }
-    d.normalize();
-    this.flipTarget = d.x < 0 ? -1 : 1;
-
-    const unit = this.unitWorld();
-    const reach = HAND.knuckleReach * unit;
-    this.punchContact.copy(this.punchPoint).addScaledVector(d, -reach);
-    this.punchStart.copy(this.shown);
-    const cock = chained ? HAND.punchCock * 0.6 : HAND.punchCock;
-    // wind up: pull back along the punch, and a little off-axis (alternating hooks)
-    this.punchCocked.copy(this.punchContact).addScaledVector(d, -cock);
-    this.punchCocked.x += -d.y * this.punchSide * 0.035;
-    this.punchCocked.y += d.x * this.punchSide * 0.035;
-    this.punchSpeed = (cock + 0.05) / HAND.punchStrike;
-  }
-
-  /**
-   * Is `e` within `reach` of `p`? Searches along the punch first, then in two rings.
-   * On success the found point is left in this.tmp2.
-   */
-  private findTarget(e: Entity, p: THREE.Vector3, reach: number): boolean {
-    const d = this.punchDir;
-    for (let k = 0; k <= 4; k++) {
-      const x = p.x + d.x * reach * (k / 4), y = p.y + d.y * reach * (k / 4);
-      if (pickAtPoint(e, x, y)) { this.tmp2.set(x, y, 0); return true; }
-    }
-    for (let ring = 1; ring <= 2; ring++) {
-      const r = reach * 0.5 * ring;
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        const x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
-        if (pickAtPoint(e, x, y)) { this.tmp2.set(x, y, 0); return true; }
-      }
-    }
-    return false;
-  }
-
-  /** While winding up / striking, follow a target that is moving away (homing fist). */
-  private trackTarget() {
-    const e = this.punchEntity;
-    if (!e || this.punchHitDone) return;
-    const p = this.punchPoint;
-    if (pickAtPoint(e, p.x, p.y)) return;
-    if (!this.findTarget(e, p, HAND.punchHomingReach)) return;
-    const dx = this.tmp2.x - p.x, dy = this.tmp2.y - p.y;
-    p.x += dx; p.y += dy;
-    this.punchContact.x += dx; this.punchContact.y += dy;
-    this.punchCocked.x += dx; this.punchCocked.y += dy;
-  }
-
-  private doContact() {
-    this.punchHitDone = true;
-    const e = this.punchEntity;
-    const p = this.punchPoint;
-    let landed = false;
-    if (e) {
-      const d = this.punchDir;
-      const at = this.findTarget(e, p, HAND.punchHomingReach) ? this.tmp2.clone() : null;
-      if (at) {
-        landed = true;
-        const info: HitInfo = {
-          kind: 'punch',
-          point: at,
-          direction: d.clone(),
-          speed: this.punchSpeed,
-          strength: punchStrength(this.comboCount),
-        };
-        this.landHit(e, info);
-        this.host.emitHand({ type: 'punch', speed: this.punchSpeed, point: at.clone() });
-        this.impact = 1;
-        this.impactDir.copy(d);
-      }
-    }
-    if (!landed) {
-      this.host.emitHand({ type: 'whiff', speed: this.punchSpeed, point: p.clone() });
-    }
-    const next = this.queue.shift();
-    if (next) this.startPunch(next.point, next.entity);
+  /** A gloved fist wrapped around a handle running along screen angle `ang`. */
+  private drawFist(g: CanvasRenderingContext2D, x: number, y: number, ang: number, side: number, scale: number) {
+    if (scale <= 0.01) return;
+    const dpr = this.overlayDpr;
+    const unitCss = this.unitCss() * 0.62;
+    this.fistSprite.render(POSES.hold, unitCss * dpr);
+    const r = this.fistSprite.ref;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.translate(x, y);
+    g.rotate(ang);
+    g.scale(scale, scale * (side < 0 ? -1 : 1));
+    g.translate(0, unitCss * 0.1); // the curled fingers sit over the handle
+    setShadow(g, unitCss, dpr);
+    g.drawImage(r.canvas, -r.ox / dpr, -r.oy / dpr, r.canvas.width / dpr, r.canvas.height / dpr);
+    clearShadow(g);
   }
 
   // ---------------------------------------------------------------------------------
   // Per frame
   // ---------------------------------------------------------------------------------
 
-  /** dt: real frame time. frozen: hit-stop (punch timeline / lunge pause; pointer still tracked). */
+  /** dt: real frame time. frozen: hit-stop (tool animation pauses; pointer still tracked). */
   update(dt: number, frozen: boolean) {
     if (dt <= 0) return;
-    const animDt = frozen ? 0 : dt;
     this.time += dt;
     this.syncOverlaySize();
 
@@ -466,17 +386,19 @@ export class Hand {
     this.hasPrev = true;
     this.speedValue = this.ptrVel.length();
 
-    if ((this.swiping || this.gripping) && this.swingArmed && this.speedValue > HAND.swingSpeed
-      && this.time - this.lastSwing > HAND.swingMinInterval) {
-      this.swingArmed = false;
-      this.lastSwing = this.time;
-      this.host.emitHand({ type: 'swing', speed: this.speedValue, point: this.shown.clone() });
-    } else if (this.speedValue < HAND.swingRearm) {
-      this.swingArmed = true;
+    if (!this.ctl.ownSwing) {
+      if ((this.swiping || this.gripping) && this.swingArmed && this.speedValue > HAND.swingSpeed
+        && this.time - this.lastSwing > HAND.swingMinInterval) {
+        this.swingArmed = false;
+        this.lastSwing = this.time;
+        this.emit('swing', this.ctl.anchor);
+      } else if (this.speedValue < HAND.swingRearm) {
+        this.swingArmed = true;
+      }
     }
 
     // ---- visibility (pop in / out)
-    const keep = this.punching || this.gripping;
+    const keep = this.ctl.busy || this.gripping;
     const lingering = this.kind === 'touch' && this.time - this.liftTime < 0.3;
     const want = this.hasPointer && (this.inside || keep || lingering) ? 1 : 0;
     {
@@ -486,144 +408,34 @@ export class Hand {
       this.appear += this.appearVel * dt;
       if (this.appear < 0) { this.appear = 0; this.appearVel = 0; }
     }
-    if (this.appear <= 0.01 && !want) {
+
+    try {
+      this.ctl.update(dt, frozen);
+    } catch (err) {
+      if (!this.drawFailed) console.error('[hand] tool update failed', err);
+      this.drawFailed = true;
+    }
+    if (this.appear <= 0.01 && !want && !this.ctl.busy && !this.ctl.effects) {
       this.clearOverlay();
-      this.ghostCount = 0;
       return;
     }
-
-    // ---- where: exactly at the pointer (the grab point while holding)
-    this.shown.copy(target);
-    this.updatePunch(animDt);
-
-    // slap lunge: a quick shove along the motion
-    if (this.lungeT >= 0) {
-      this.lungeT += animDt;
-      const L = 0.16;
-      if (this.lungeT >= L) this.lungeT = -1;
-      else this.shown.addScaledVector(this.lungeDir, Math.sin((this.lungeT / L) * Math.PI) * 0.07);
+    const g = this.ctx;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, this.overlay.width, this.overlay.height);
+    g.globalAlpha = 1;
+    try {
+      this.ctl.draw(g, dt);
+    } catch (err) {
+      if (!this.drawFailed) console.error('[hand] tool draw failed', err);
+      this.drawFailed = true;
     }
-
-    // ---- pose
-    this.choosePose();
-    approachPose(this.pose, this.poseTarget, damp(this.punching ? 45 : 20, dt));
-
-    // ---- orientation
-    this.updateOrientation(dt);
-    this.impact = Math.max(0, this.impact - animDt * HAND.impactRecover);
-
-    this.draw(dt);
-  }
-
-  private updatePunch(dt: number) {
-    if (!this.punching) {
-      this.fistW = Math.max(0, this.fistW - dt / HAND.punchReturn);
-      this.oriW = Math.max(0, this.oriW - dt / HAND.punchReturn);
-      this.posW = 0;
-      return;
-    }
-    this.punchT += dt;
-    const wu = this.punchWindup, st = HAND.punchStrike, rc = HAND.punchRecoil, rt = HAND.punchReturn;
-    if (dt > 0 && this.punchT < wu + st) this.trackTarget();
-    const t = this.punchT;
-    const fist = this.tmp;
-    if (t < wu) {
-      fist.lerpVectors(this.punchStart, this.punchCocked, easeOut(t / wu));
-      this.fistW = Math.max(this.fistW, Math.min(1, t / (wu * 0.5)));
-      this.oriW = Math.max(this.oriW, easeOut(t / wu));
-      this.posW = 1;
-    } else if (t < wu + st) {
-      fist.lerpVectors(this.punchCocked, this.punchContact, easeIn((t - wu) / st));
-      this.fistW = 1;
-      this.oriW = 1;
-      this.posW = 1;
-    } else {
-      if (!this.punchHitDone) {
-        this.doContact();
-        if (this.punchT === 0) {
-          // a queued punch started from here; its timeline takes over next frame
-          this.shown.copy(this.punchContact);
-          this.posW = 1;
-          return;
-        }
-      }
-      const u = t - wu - st;
-      if (u < rc) {
-        fist.lerpVectors(this.punchContact, this.shown, easeOut(u / rc));
-        this.posW = 1;
-        this.fistW = 1;
-        this.oriW = 1;
-      } else if (u < rc + rt) {
-        const k = (u - rc) / rt;
-        fist.copy(this.shown);
-        this.posW = 0;
-        this.fistW = 1 - k;
-        this.oriW = 1 - k;
-      } else {
-        this.punching = false;
-        this.fistW = 0;
-        this.oriW = 0;
-        this.posW = 0;
-        return;
-      }
-    }
-    this.shown.lerp(fist, this.posW);
-  }
-
-  private choosePose() {
-    const t = this.time;
-    let base: GlovePose;
-    let wiggle = 0.03;
-    if (this.gripping) {
-      base = POSES.grip;
-      wiggle = 0;
-    } else if (this.swiping) {
-      base = POSES.flat;
-      wiggle = 0;
-    } else if (this.pressed || this.hover) {
-      base = POSES.anticipate;
-      wiggle = this.pressed ? 0.05 : 0.12;
-    } else {
-      base = POSES.open;
-    }
-    copyPose(this.poseTarget, base);
-    if (wiggle > 0) {
-      const f = this.hover && !this.pressed ? 9 : 2.4;
-      for (let i = 0; i < 4; i++) this.poseTarget.curl[i] = Math.max(0, this.poseTarget.curl[i] + Math.sin(t * f + i * 0.9) * wiggle);
-    }
-    if (this.fistW > 0) mixPose(this.poseTarget, this.poseTarget, POSES.fist, this.fistW);
-  }
-
-  private updateOrientation(dt: number) {
-    const vx = this.ptrVel.x;
-    let target: number;
-    let flip = 1;
-    if (this.gripping) {
-      // holding on from above: fingers wrap down over it, swinging a little with the motion
-      target = Math.PI - 0.25 + clamp(vx * 0.04, -0.4, 0.4);
-    } else if (this.swiping) {
-      // flat hand leaning hard into the swing
-      target = clamp(vx * 0.11, -1.0, 1.0) + clamp(-this.ptrVel.y * 0.03, -0.25, 0.25) * Math.sign(vx || 1);
-      flip = vx < -0.5 ? -1 : 1;
-    } else {
-      const idle = Math.sin(this.time * 1.4) * 0.04;
-      target = HAND.idleLean + clamp(vx * HAND.leanPerSpeed, -HAND.maxLean, HAND.maxLean) + idle;
-    }
-    if (this.oriW > 0.001) {
-      // fist: fingers (knuckles) point along the punch; mirrored when punching left
-      const d = this.punchDir;
-      const punchAng = Math.atan2(d.x, d.y);
-      target = target + wrapAngle(punchAng - target) * this.oriW;
-      flip = this.flipTarget;
-    }
-    const k = damp(this.oriW > 0.5 ? 60 : 22, dt);
-    this.ang = wrapAngle(this.ang + wrapAngle(target - this.ang) * k);
-    if (this.oriW > 0.5) this.flip = flip;
-    else this.flip += (flip - this.flip) * damp(18, dt);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    this.drewLastFrame = true;
   }
 
   // ---------------------------------------------------------------------------------
-  // Drawing
+  // Overlay
   // ---------------------------------------------------------------------------------
 
   private syncOverlaySize() {
@@ -645,128 +457,10 @@ export class Hand {
     this.drewLastFrame = false;
   }
 
-  private draw(dt: number) {
-    const g = this.ctx;
-    const dpr = this.overlayDpr;
-    const { width, height } = this.host.viewport();
-    const ppm = getRoomBounds().pxPerMeter;
-    const unitCss = clamp(HAND.gloveSize * ppm, HAND.gloveMinPx, HAND.gloveMaxPx);
-    this.sprite.render(this.pose, unitCss * dpr);
-
-    // screen placement
-    this.host.stage.worldToScreen(this.shown.x, this.shown.y, width, height, this.scr);
-    const s = this.cur;
-    s.x = this.scr.x;
-    s.y = this.scr.y;
-    // touch: the glove sits a little above the fingertip so the finger doesn't hide it
-    // (hits still happen exactly under the finger)
-    if (this.kind === 'touch' && !this.gripping) s.y -= unitCss * HAND.touchLift * (1 - this.posW);
-    s.ang = this.ang;
-    s.flip = this.flip;
-    s.scale = Math.max(0, this.appear);
-    // squash & stretch: impact squash along the hit, otherwise stretch along the motion
-    if (this.impact > 0.01) {
-      const q = 1 - HAND.impactSquash * this.impact;
-      s.axis = Math.atan2(-this.impactDir.y, this.impactDir.x);
-      s.along = q;
-      s.perp = 1 / Math.sqrt(q);
-    } else if (this.speedValue > 0.4 && !this.punching) {
-      const st = Math.min(HAND.maxStretch, 1 + this.speedValue * HAND.stretchPerSpeed);
-      s.axis = Math.atan2(-this.ptrVel.y, this.ptrVel.x);
-      s.along = st;
-      s.perp = 1 / Math.sqrt(st);
-    } else {
-      s.axis = 0;
-      s.along = 1;
-      s.perp = 1;
-    }
-    if (this.punching && this.punchHitDone === false && this.punchT > this.punchWindup) {
-      s.scale *= 1.08; // the fist "pops" as it strikes
-    }
-
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, this.overlay.width, this.overlay.height);
-
-    // smear ghosts (fast swipes, throws, strikes)
-    const smearing = (this.swiping || this.gripping || this.lungeT >= 0) && this.speedValue > HAND.smearSpeed;
-    this.ghostTimer += dt;
-    if (this.ghostTimer >= 1 / 90) {
-      this.ghostTimer = 0;
-      const gh = this.ghosts[this.ghostHead];
-      Object.assign(gh, s);
-      this.ghostHead = (this.ghostHead + 1) % GHOSTS;
-      this.ghostCount = Math.min(GHOSTS, this.ghostCount + 1);
-    }
-    if (smearing && this.ghostCount > 1) {
-      const k = clamp((this.speedValue - HAND.smearSpeed) / 6, 0, 1);
-      this.drawSpeedLines(g, s, unitCss, k);
-      for (let i = this.ghostCount - 1; i >= 1; i--) {
-        const gh = this.ghosts[(this.ghostHead - 1 - i + GHOSTS * 2) % GHOSTS];
-        g.globalAlpha = 0.28 * k * (1 - i / (this.ghostCount + 1));
-        this.blit(g, gh, false, unitCss);
-      }
-      g.globalAlpha = 1;
-    }
-    this.blit(g, s, true, unitCss);
-    this.drewLastFrame = true;
-  }
-
-  private drawSpeedLines(g: CanvasRenderingContext2D, s: DrawState, unitCss: number, k: number) {
-    const dpr = this.overlayDpr;
-    const vx = this.ptrVel.x, vy = -this.ptrVel.y; // screen space (y down)
-    const len = Math.hypot(vx, vy);
-    if (len < 1e-3) return;
-    const ux = vx / len, uy = vy / len, nx = -uy, ny = ux;
-    const L = unitCss * (0.7 + 1.1 * k);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.lineCap = 'round';
-    g.strokeStyle = 'rgba(255,255,255,0.85)';
-    for (const [off, lk, w] of [[-0.32, 0.8, 3], [0, 1, 3.5], [0.32, 0.65, 3]] as const) {
-      const bx = s.x - ux * unitCss * 0.45 + nx * off * unitCss;
-      const by = s.y - uy * unitCss * 0.45 + ny * off * unitCss;
-      g.globalAlpha = 0.75 * k;
-      g.lineWidth = w;
-      g.beginPath();
-      g.moveTo(bx, by);
-      g.lineTo(bx - ux * L * lk, by - uy * L * lk);
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-  }
-
-  private blit(g: CanvasRenderingContext2D, s: DrawState, shadow: boolean, unitCss: number) {
-    if (s.scale <= 0.01) return;
-    const dpr = this.overlayDpr;
-    const half = this.sprite.halfPx / dpr; // CSS px
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.translate(s.x, s.y);
-    if (s.along !== 1 || s.perp !== 1) {
-      g.rotate(s.axis);
-      g.scale(s.along, s.perp);
-      g.rotate(-s.axis);
-    }
-    g.rotate(s.ang);
-    // mid-flip the glove turns edge-on; never let it vanish completely
-    const fx = Math.sign(s.flip || 1) * Math.max(0.2, Math.abs(s.flip));
-    g.scale(fx * s.scale, s.scale);
-    if (shadow) {
-      const k = unitCss / 100;
-      g.shadowColor = HAND.shadowColor;
-      g.shadowOffsetX = HAND.shadowOffset[0] * k * dpr;
-      g.shadowOffsetY = HAND.shadowOffset[1] * k * dpr;
-      g.shadowBlur = HAND.shadowBlur * k * dpr;
-    }
-    g.drawImage(this.sprite.canvas, -half, -half, half * 2, half * 2);
-    if (shadow) {
-      g.shadowColor = 'rgba(0,0,0,0)';
-      g.shadowBlur = 0;
-      g.shadowOffsetX = 0;
-      g.shadowOffsetY = 0;
-    }
-  }
-
   dispose() {
+    for (const c of this.ctls.values()) {
+      try { c.reset(); } catch { /* ignore */ }
+    }
     this.overlay.remove();
   }
 }
-
