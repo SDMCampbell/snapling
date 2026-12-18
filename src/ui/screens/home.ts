@@ -6,6 +6,7 @@ import { button, toast } from '../components';
 import type { CreatureEntry } from '../creatures';
 import { clear, h } from '../dom';
 import { icon } from '../icons';
+import { openTimeline } from '../timeline';
 
 export function wordmark(): HTMLElement {
   const letters = 'Snapling'.split('');
@@ -59,7 +60,8 @@ export function createHome(app: App): Screen {
 
   const el = h('section', { class: 'screen screen-home', 'aria-label': 'Home', 'data-screen': 'home' },
     h('header', { class: 'home-top' },
-      h('div', { class: 'home-brand' }, wordmark(), h('p', { class: 'tagline' }, 'Snap it. Smack it. Feel better.')),
+      h('div', { class: 'home-brand' }, wordmark(), h('p', { class: 'tagline' }, 'Snap it. Smack it. Feel better.'),
+        h('button', { type: 'button', class: 'versions-link', onClick: () => openTimeline(), 'data-testid': 'versions-link' }, icon('history', 16), 'Versions')),
       button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'home-gallery' }),
     ),
     engineChip,

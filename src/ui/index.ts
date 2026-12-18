@@ -17,6 +17,7 @@ import { createPlay } from './screens/play';
 import { installSound } from './sound';
 import { FULL_BLEED, type StageLayout } from './stagebox';
 import { createWorld } from './world';
+import { openTimeline, timelineFromQuery } from './timeline';
 
 export async function mountApp(root: HTMLElement): Promise<void> {
   hardenPage();
@@ -241,6 +242,8 @@ export async function mountApp(root: HTMLElement): Promise<void> {
   const splash = document.getElementById('splash');
   splash?.classList.add('is-gone');
   setTimeout(() => splash?.remove(), 600);
+  const tl = timelineFromQuery();
+  if (tl !== null) openTimeline(tl);
 
   world.start().then(async () => {
     renderStage();
