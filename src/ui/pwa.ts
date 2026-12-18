@@ -1,6 +1,7 @@
 /** Service worker registration: production builds only (dev uses Vite HMR, which a SW would fight). */
 export function registerServiceWorker(): void {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // Version snapshots (/versions/v<N>/) never register a worker: they must not take over the live game.
+  if (!import.meta.env.PROD || import.meta.env.MODE === 'snapshot' || !('serviceWorker' in navigator)) return;
   if (!window.isSecureContext) return;
   window.addEventListener('load', () => {
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })

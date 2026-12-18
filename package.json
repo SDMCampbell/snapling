@@ -14,7 +14,9 @@
     "test:beat": "node tests/beat-e2e.mjs",
     "test:prod": "node tests/prod-check.mjs",
     "deploy": "npm run build && wrangler deploy",
-    "test:tools": "node tests/tools-e2e.mjs"
+    "test:tools": "node tests/tools-e2e.mjs",
+    "snapshot": "node scripts/snapshot.mjs",
+    "test:versions": "node tests/versions-check.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

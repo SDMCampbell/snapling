@@ -2,11 +2,12 @@
  *  - App shell: hashed build assets are cache-first (immutable); the page itself and other static
  *    files are served from cache instantly and refreshed in the background (stale-while-revalidate),
  *    so the game opens offline and still picks up new deploys on the next launch.
+ *  - /versions/ (timeline snapshots of earlier builds): never touched, straight to the network.
  *  - Google Fonts: cache-first.
  *  - Everything else cross-origin (Hugging Face model files, ONNX runtime from CDNs) is NOT touched:
  *    transformers.js caches models itself.
  */
-const VERSION = 'snapling-v4';
+const VERSION = 'snapling-v5';
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
@@ -63,6 +64,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
 
   if (url.origin === self.location.origin) {
+    // Old version snapshots on the timeline always come straight from the network.
+    if (url.pathname.startsWith('/versions/')) return;
     if (req.mode === 'navigate') {
       event.respondWith(staleWhileRevalidate(event, req, '/'));
     } else if (url.pathname.startsWith('/assets/')) {

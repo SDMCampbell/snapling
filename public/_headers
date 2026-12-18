@@ -3,6 +3,8 @@
 # Content-hashed build output never changes: cache forever.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+/versions/assets/*
+  Cache-Control: public, max-age=31536000, immutable
 
 # The service worker and the page must always be revalidated so new deploys are picked up.
 /sw.js

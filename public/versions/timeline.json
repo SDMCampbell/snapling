@@ -1,0 +1,17 @@
+{
+  "current_best": 0,
+  "versions": [
+    {
+      "version": 0,
+      "cycle": 0,
+      "title": "Starting point",
+      "direction": "baseline",
+      "hypothesis": null,
+      "outcome": "kept",
+      "featured": true,
+      "note": "The game before the refinement run: photo to 2D pixel creature, beat-up hand, toolbox of nine tools.",
+      "path": "versions/v0/index.html",
+      "date": "2026-12-18"
+    }
+  ]
+}
