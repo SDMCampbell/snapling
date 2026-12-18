@@ -10,10 +10,14 @@
  * Change it only by agreement (the project lead owns it). Additive changes are OK
  * if every module still compiles.
  *
- * Conventions:
- *   - Units are meters and seconds. +Y is up. Gravity is -9.81 Y.
- *   - The room floor is the plane y = 0. The room is ~6m x 6m, centered on the origin.
- *   - A VoxelModel's "front" (the side the photo was taken from) faces +Z.
+ * Conventions (2D, since the 2d branch — see docs/PLAN-2D.md):
+ *   - The game is 2D, seen from the side. Everything lives in the XY plane at z = 0.
+ *     +X is right, +Y is up, Z points at the viewer and is only used for draw order.
+ *   - Units are meters and seconds. Gravity is -9.81 Y.
+ *   - The room floor is the line y = 0, centered on x = 0; walls left/right, ceiling on top.
+ *   - Rigid bodies use Jolt's EAllowedDOFs_Plane2D; soft bodies are kept on z = 0 by the avatar.
+ *   - A VoxelModel is a 2D pixel picture: size.z === 1 (z = 0 is the only layer).
+ *     "voxel" in names below means "pixel" in 2D.
  */
 import type * as THREE from 'three';
 import type JoltNS from 'jolt-physics';
@@ -209,13 +213,14 @@ export interface TapEvent {
 
 export interface Game {
   readonly scene: THREE.Scene;
-  readonly camera: THREE.PerspectiveCamera;
+  /** 2D: an OrthographicCamera looking down -Z at the room. */
+  readonly camera: THREE.OrthographicCamera;
   readonly renderer: THREE.WebGLRenderer;
   readonly physics: PhysicsWorld;
   readonly canvas: HTMLCanvasElement;
   add(entity: Entity): void;
   remove(entity: Entity): void;
-  /** Point the orbit camera at a world position (smoothly). */
+  /** 2D: the camera is fixed on the room; focus() may gently follow/zoom or be a no-op. */
   focus(target: THREE.Vector3): void;
   /** Spawn a small particle burst (dust, sparkles, stars) at a point. */
   burst(kind: BurstKind, at: THREE.Vector3): void;
