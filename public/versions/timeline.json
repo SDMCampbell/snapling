@@ -1,5 +1,5 @@
 {
-  "current_best": 3,
+  "current_best": 4,
   "versions": [
     {
       "version": 0,
@@ -47,6 +47,18 @@
       "featured": true,
       "note": "The room was a blank dotted wall. Now pixel-art decor drawn at the creature’s pixel scale gives it a story: a curtained window with sky and clouds, and a WANTED poster whose mugshot is the creature you are beating up (it updates for every new photo).",
       "path": "versions/v3/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 4,
+      "cycle": 1,
+      "title": "Heavier impacts: impact lines and a rattling room",
+      "direction": "polish",
+      "hypothesis": "Hard hits feel distinctly heavier than taps: a player sees manga impact lines burst from the hit point once a combo builds (and on every tool slam and wall smash), and the window and WANTED poster jump and rattle when the creature hits the wall.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "Hits already had hit-stop, shake and comic popups, but a tap and a haymaker looked alike and the room never noticed. Now strong hits flash radial impact lines (red ones for wall smashes), and the wall decor jumps and wobbles on a spring, settling back perfectly straight.",
+      "path": "versions/v4/index.html",
       "date": "2026-12-18"
     }
   ]

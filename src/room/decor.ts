@@ -143,8 +143,16 @@ export interface Decor {
   readonly group: THREE.Group;
   layout(b: RoomBounds, wainTop: number, z: number): void;
   setPoster(model: VoxelModel | null): void;
+  /** A hit landed at world x with this strength (0..1): nearby decor jumps and rattles. */
+  impact(strength: number, x: number, wall: boolean): void;
+  /** Spring the rattle back to rest (call every frame). */
+  update(dt: number): void;
   dispose(): void;
 }
+
+/** Rattle spring per decor item: vertical jump and a wobble that settles back to exactly upright. */
+interface Rattle { y: number; vy: number; r: number; vr: number; baseY: number; baseX: number }
+const SPRING = { k: 260, damp: 9, settle: 0.0004 };
 
 export function createDecor(): Decor {
   const group = new THREE.Group();
@@ -167,6 +175,11 @@ export function createDecor(): Decor {
   const win = mk(WIN_W, WIN_H);
   const poster = mk(POS_W, POS_H);
   drawWindow(win.g); win.tex.needsUpdate = true;
+  const rattles = new Map<THREE.Mesh, Rattle>([
+    [win.mesh, { y: 0, vy: 0, r: 0, vr: 0, baseY: 0, baseX: 0 }],
+    [poster.mesh, { y: 0, vy: 0, r: 0, vr: 0, baseY: 0, baseX: 0 }],
+  ]);
+  let roomW = 3;
   drawPoster(poster.g, null); poster.tex.needsUpdate = true;
 
   return {
@@ -178,6 +191,7 @@ export function createDecor(): Decor {
       const winH = winW * (WIN_H / WIN_W);
       win.mesh.scale.set(winW, winH, 1);
       win.mesh.position.set(b.left + Math.max(winW * 0.6, W * 0.26), wainTop + avail * 0.56, z);
+      roomW = W;
       const pW = Math.min(0.85 * (POS_W / POS_H), avail * 0.33 * (POS_W / POS_H), W * 0.27);
       const pH = pW * (POS_H / POS_W);
       poster.mesh.scale.set(pW, pH, 1);
@@ -185,6 +199,33 @@ export function createDecor(): Decor {
       poster.mesh.rotation.z = 0; // pixel art stays axis-aligned (rotation eats thin strokes)
       // Hide the poster if the room is too narrow for both (very small landscape phones).
       poster.mesh.visible = W > winW + pW + 0.35;
+      for (const [m, st] of rattles) { st.baseX = m.position.x; st.baseY = m.position.y; m.position.y = st.baseY + st.y; }
+    },
+    impact(strength, x, wall) {
+      const s = Math.max(0, Math.min(1, strength));
+      if (s < 0.3) return;
+      for (const [m, st] of rattles) {
+        // Items near the impact (and everything on a wall smash) rattle more.
+        const near = 1 - Math.min(1, Math.abs(x - st.baseX) / Math.max(1.2, roomW * 0.6));
+        const k = (wall ? 1 : 0.55) * (0.35 + 0.65 * near) * s;
+        st.vy += k * 1.6;
+        st.vr += k * (x < st.baseX ? -1 : 1) * 4.5 * (m === poster.mesh ? 1.4 : 0.6);
+      }
+    },
+    update(dt) {
+      const h = Math.min(dt, 1 / 30);
+      for (const [m, st] of rattles) {
+        if (!st.vy && !st.y && !st.vr && !st.r) continue;
+        st.vy += (-SPRING.k * st.y - SPRING.damp * st.vy) * h;
+        st.y += st.vy * h;
+        st.vr += (-SPRING.k * st.r - SPRING.damp * st.vr) * h;
+        st.r += st.vr * h;
+        if (Math.abs(st.y) + Math.abs(st.vy) * 0.05 < SPRING.settle && Math.abs(st.r) + Math.abs(st.vr) * 0.05 < SPRING.settle) {
+          st.y = st.vy = st.r = st.vr = 0; // back to exactly upright (pixel art stays crisp at rest)
+        }
+        m.position.y = st.baseY + st.y;
+        m.rotation.z = st.r;
+      }
     },
     setPoster(model) {
       drawPoster(poster.g, model);

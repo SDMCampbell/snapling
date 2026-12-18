@@ -11,6 +11,11 @@ import type { VoxelModel } from '../core/contracts';
 /** The live room's decor and the creature to show on its WANTED poster (set by the UI). */
 let liveDecor: Decor | null = null;
 let posterModel: VoxelModel | null = null;
+/** A hit landed (UI forwards every HitResult): the wall decor rattles; wall smashes shake dust loose. */
+export function roomImpact(strength: number, kind: string, x: number): void {
+  if (kind === 'zap' || kind === 'splash' || kind === 'tickle') return;
+  try { liveDecor?.impact(strength, x, kind === 'smash'); } catch (e) { console.warn('[room] impact:', e); }
+}
 export function setRoomPoster(model: VoxelModel | null): void {
   posterModel = model;
   try { liveDecor?.setPoster(model); } catch (e) { console.warn('[room] poster:', e); }
@@ -160,8 +165,8 @@ export const createRoom: CreateRoom = (game) => {
   let disposed = false;
   const room: Entity = {
     object3d: group,
-    update() {
-      /* static */
+    update(dt) {
+      decor.update(dt);
     },
     dispose() {
       if (disposed) return;

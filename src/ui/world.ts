@@ -69,6 +69,7 @@ export function createWorld(stage: HTMLElement): World {
   let game: Game | null = null;
   let room: Entity | null = null;
   let setRoomPoster: ((m: VoxelModel | null) => void) | null = null;
+  let roomImpact: ((strength: number, kind: string, x: number) => void) | null = null;
   let avatar: Avatar | null = null;
   let avatarError: unknown = null;
   let model: VoxelModel | null = null;
@@ -94,7 +95,10 @@ export function createWorld(stage: HTMLElement): World {
   const emit = () => changeCbs.forEach((cb) => { try { cb(); } catch (e) { console.error(e); } });
   const hitCbs = new Set<(r: HitResult) => void>();
   const handCbs = new Set<(e: HandEvent) => void>();
-  const emitHit = (r: HitResult) => hitCbs.forEach((cb) => { try { cb(r); } catch (e) { console.error(e); } });
+  const emitHit = (r: HitResult) => {
+    try { roomImpact?.(r.strength || 0, r.kind, r.point?.x ?? 0); } catch { /* cosmetic */ }
+    hitCbs.forEach((cb) => { try { cb(r); } catch (e) { console.error(e); } });
+  };
   const emitHand = (e: HandEvent) => {
     if (e.type === 'equip' && e.tool) setToolLocal(e.tool);
     handCbs.forEach((cb) => { try { cb(e); } catch (er) { console.error(er); } });
@@ -114,6 +118,7 @@ export function createWorld(stage: HTMLElement): World {
         room = roomMod.createRoom(game);
         game.add(room);
         setRoomPoster = roomMod.setRoomPoster;
+        roomImpact = roomMod.roomImpact;
       } catch (err) {
         // A missing room is survivable: the creature can still be shown.
         console.warn('[ui] room failed:', err);

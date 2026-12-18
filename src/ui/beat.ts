@@ -261,6 +261,17 @@ export function createBeatHud(app: App): BeatHud {
     return true;
   };
 
+  /** Manga impact frame at the hit point: white flash + radial speed lines, ~0.25 s. Hard hits only. */
+  const impact = (x: number, y: number, s: number, smash: boolean) => {
+    const size = (smash ? 340 : 280) + s * 160;
+    const el = h('div', {
+      class: `impact${smash ? ' impact--smash' : ''}`,
+      style: `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;--size:${size.toFixed(0)}px;--spin:${(Math.random() * 360).toFixed(0)}deg`,
+    }, h('span', { class: 'impact__lines' }), h('span', { class: 'impact__flash' }));
+    popups.prepend(el);
+    setTimeout(() => el.remove(), 320);
+  };
+
   const popup = (r: HitResult, hold = false) => {
     const s = Math.max(0, Math.min(1, r.strength || 0));
     const words = wordsFor(r);
@@ -270,6 +281,7 @@ export function createBeatHud(app: App): BeatHud {
     else if (r.tool === 'bat' && s > 0.8) word = 'HOME RUN!';
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos(r.point, pos)) { x = pos.x; y = pos.y; }
+    if (!hold && s > 0.55 && !reducedMotion()) impact(x, y, s, r.kind === 'smash');
     x += (Math.random() - 0.5) * 50;
     y += (Math.random() - 0.5) * 30 - 30;
     const size = hold ? 30 : 26 + s * 46;
