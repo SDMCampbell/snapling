@@ -47,3 +47,14 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
   elsewhere U-2-Netp (Apache-2.0, 4.6 MB). Before a commercial release pick U-2-Netp everywhere or another permissive model
   (`ML_DEFAULTS` / `segModel` in `src/capture/ml.ts`).
 - Real-photo test set: drop photos into `tests/fixtures/real/` and run `node src/capture/dev/eval.mjs`.
+
+## Deploy (Cloudflare Workers, static assets)
+`wrangler.jsonc` serves `dist/` as a static site (Worker name `snapling`). In Cloudflare → Workers → snapling → Settings → Build:
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+- Root directory: `/`
+
+Node is pinned by `.node-version`. `public/_headers` sets caching (hashed assets immutable, page + service worker revalidated).
+The ONNX Runtime WASM (~27 MB, over Cloudflare's 25 MiB per-file limit) is not bundled: transformers.js loads it from jsDelivr,
+and models come from Hugging Face, both cached by the browser after the first creature.
+`npm run test:prod` checks a production build end to end (upload photo → cut-out → creature).

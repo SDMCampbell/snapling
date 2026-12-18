@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Must match the Worker's name in the Cloudflare dashboard.
+  "name": "snapling",
+  "compatibility_date": "2026-12-01",
+  // Static site: `npm run build` produces dist/, Cloudflare serves it. No Worker script needed.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

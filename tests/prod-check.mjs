@@ -1,0 +1,32 @@
+import { preview } from 'vite';
+import { chromium } from 'playwright';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+// Production check: serves dist/ (run `npm run build` first), uploads a photo, and confirms the cut-out
+// and creature work with the deployed asset set (ONNX runtime WASM loaded from the CDN).
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..').replace(/\\/g, '/');
+const server = await preview({ root, configFile: root + '/vite.config.ts', preview: { port: 4199, strictPort: true, host: '127.0.0.1' }, logLevel: 'warn' });
+const browser = await chromium.launch({ channel: 'chrome' });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const page = await ctx.newPage();
+const errs = [], wasm = [], fails = [];
+page.on('pageerror', (e) => errs.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+page.on('worker', (w) => w.on('console', (m) => { if (m.type() === 'error') errs.push('worker: ' + m.text()); }));
+ctx.on('request', (r) => { if (/\.wasm|onnx/.test(r.url())) wasm.push(r.url().slice(0, 140)); });
+ctx.on('requestfailed', (r) => fails.push(r.url().slice(0, 140) + ' ' + r.failure()?.errorText));
+await page.goto('http://127.0.0.1:4199/');
+await page.waitForTimeout(4000);
+const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), page.getByRole('button', { name: /upload/i }).first().click()]);
+await fc.setFiles(root + '/tests/fixtures/real-synth/bear-table.jpg');
+const t0 = Date.now();
+await page.getByRole('button', { name: /bring it to life/i }).waitFor({ timeout: 180000 });
+console.log('cutout ready in', ((Date.now() - t0) / 1000).toFixed(1), 's');
+await page.screenshot({ path: root + '/tests/out/prod-cutout.png' });
+await page.getByRole('button', { name: /bring it to life/i }).click();
+await page.waitForTimeout(9000);
+await page.screenshot({ path: root + '/tests/out/prod-after.png' });
+console.log('wasm/onnx requests:\n ' + [...new Set(wasm)].join('\n '));
+console.log('failed requests:', fails);
+console.log('errors:', errs);
+await browser.close(); await server.close();

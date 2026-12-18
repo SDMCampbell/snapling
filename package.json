@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "smoke": "node tests/smoke.mjs",
-    "test:beat": "node tests/beat-e2e.mjs"
+    "test:beat": "node tests/beat-e2e.mjs",
+    "test:prod": "node tests/prod-check.mjs",
+    "deploy": "npm run build && wrangler deploy"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
@@ -19,7 +21,8 @@
     "playwright": "^1.66.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
