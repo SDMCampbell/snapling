@@ -21,6 +21,10 @@ const GLYPHS: Record<string, string[]> = {
   E: ['111', '100', '110', '100', '111'],
   D: ['110', '101', '101', '101', '110'],
   R: ['110', '101', '110', '101', '101'],
+  C: ['011', '100', '100', '100', '011'],
+  U: ['101', '101', '101', '101', '111'],
+  G: ['0111', '1000', '1011', '1001', '0111'],
+  H: ['101', '101', '111', '101', '101'],
 };
 
 function pixelText(g: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {
@@ -95,7 +99,7 @@ function drawWindow(g: CanvasRenderingContext2D) {
   g.fillStyle = '#ffd23f'; g.fillRect(0, 0, 2, 2); g.fillRect(WIN_W - 2, 0, 2, 2);
 }
 
-const POS_W = 32, POS_H = 42;
+const POS_W = 32, POS_H = 47;
 function drawPoster(g: CanvasRenderingContext2D, model: VoxelModel | null) {
   g.clearRect(0, 0, POS_W, POS_H);
   // paper with an outline and a dog-eared corner
@@ -139,10 +143,38 @@ function drawPoster(g: CanvasRenderingContext2D, model: VoxelModel | null) {
   pixelText(g, 'REWARD', 4, 35, INK);
 }
 
+/**
+ * K.O. stamp: CAUGHT across the lower half of the mugshot (the face stays visible), and from the
+ * second K.O. on, a red tally mark per K.O. this session under REWARD (max 12 shown).
+ */
+function drawStamp(g: CanvasRenderingContext2D, kos: number) {
+  if (kos <= 0) return;
+  const red = '#e8364f';
+  const x0 = 1, y0 = 22, w = 30, hh = 10;
+  g.fillStyle = 'rgba(255,241,207,0.8)'; g.fillRect(x0 + 1, y0 + 1, w - 2, hh - 2);
+  g.fillStyle = red;
+  g.fillRect(x0, y0, w, 1); g.fillRect(x0, y0 + hh - 1, w, 1); g.fillRect(x0, y0, 1, hh); g.fillRect(x0 + w - 1, y0, 1, hh);
+  // ink speckle: a stamp is never perfect
+  g.clearRect(x0 + 6, y0, 2, 1); g.clearRect(x0 + w - 1, y0 + 3, 1, 2); g.clearRect(x0 + 16, y0 + hh - 1, 3, 1);
+  pixelText(g, 'CAUGHT', x0 + 3, y0 + 3, red);
+  if (kos > 1) {
+    const n = Math.min(12, kos);
+    // tally groups of five: four bars and a slash
+    let tx = 3;
+    for (let i = 0; i < n; i++) {
+      if (i % 5 === 4) { for (let k = 0; k < 4; k++) g.fillRect(tx - 9 + k * 2, 44 - k, 2, 1); tx += 2; continue; }
+      g.fillRect(tx, 41, 1, 4);
+      tx += 2;
+    }
+  }
+}
+
 export interface Decor {
   readonly group: THREE.Group;
   layout(b: RoomBounds, wainTop: number, z: number): void;
   setPoster(model: VoxelModel | null): void;
+  /** K.O.s this session for the poster's creature: stamps CAUGHT (and tally marks) with a thump. */
+  setKos(kos: number): void;
   /** A hit landed at world x with this strength (0..1): nearby decor jumps and rattles. */
   impact(strength: number, x: number, wall: boolean): void;
   /** Spring the rattle back to rest (call every frame). */
@@ -181,6 +213,9 @@ export function createDecor(): Decor {
   ]);
   let roomW = 3;
   drawPoster(poster.g, null); poster.tex.needsUpdate = true;
+  let posterModel: VoxelModel | null = null;
+  let kos = 0;
+  const redrawPoster = () => { drawPoster(poster.g, posterModel); drawStamp(poster.g, kos); poster.tex.needsUpdate = true; };
 
   return {
     group,
@@ -228,8 +263,21 @@ export function createDecor(): Decor {
       }
     },
     setPoster(model) {
-      drawPoster(poster.g, model);
-      poster.tex.needsUpdate = true;
+      posterModel = model;
+      kos = 0;
+      redrawPoster();
+    },
+    setKos(n) {
+      const more = n > kos;
+      kos = Math.max(0, n);
+      redrawPoster();
+      if (more) {
+        // the stamp lands: the poster jumps, the window rattles a little
+        const st = rattles.get(poster.mesh);
+        if (st) { st.vy += 2.2; st.vr += 3.2; }
+        const sw = rattles.get(win.mesh);
+        if (sw) { sw.vy += 0.6; sw.vr -= 0.8; }
+      }
     },
     dispose() {
       for (const p of [win, poster]) { p.tex.dispose(); p.mat.dispose(); }

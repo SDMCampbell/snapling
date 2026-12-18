@@ -16,7 +16,14 @@ export function roomImpact(strength: number, kind: string, x: number): void {
   if (kind === 'zap' || kind === 'splash' || kind === 'tickle') return;
   try { liveDecor?.impact(strength, x, kind === 'smash'); } catch (e) { console.warn('[room] impact:', e); }
 }
+let posterKos = 0;
+/** Number of K.O.s this session for the poster's creature (stamps the WANTED poster). */
+export function setRoomKos(n: number): void {
+  posterKos = n;
+  try { liveDecor?.setKos(n); } catch (e) { console.warn('[room] kos:', e); }
+}
 export function setRoomPoster(model: VoxelModel | null): void {
+  posterKos = 0;
   posterModel = model;
   try { liveDecor?.setPoster(model); } catch (e) { console.warn('[room] poster:', e); }
 }
@@ -57,6 +64,7 @@ export const createRoom: CreateRoom = (game) => {
   group.add(decor.group);
   liveDecor = decor;
   if (posterModel) decor.setPoster(posterModel);
+  if (posterKos) decor.setKos(posterKos);
 
   const shadowMat = new THREE.ShadowMaterial({ color: 0x6e3448, opacity: 0.16, depthWrite: false });
   const catcher = new THREE.Mesh(quad, shadowMat);

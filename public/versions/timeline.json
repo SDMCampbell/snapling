@@ -1,5 +1,5 @@
 {
-  "current_best": 5,
+  "current_best": 6,
   "versions": [
     {
       "version": 0,
@@ -71,6 +71,18 @@
       "featured": true,
       "note": "On a phone the toolbox was a sheet that covered the whole room, so soak-then-zap took four taps with the creature hidden twice. A slim belt of all nine tools now sits over the floor band, below the creature’s feet: one tap swaps, the room stays in view. The Tools button still opens the full toolbox with descriptions; desktop keeps keys 1–9.",
       "path": "versions/v5/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 6,
+      "cycle": 1,
+      "title": "CAUGHT: K.O.s get stamped on the WANTED poster",
+      "direction": "combine",
+      "hypothesis": "A K.O. leaves a mark in the room: the WANTED poster gets a red CAUGHT stamp with a thump, and each further K.O. adds a tally mark, so the player sees their progress on the wall between rounds.",
+      "outcome": "combined",
+      "featured": true,
+      "note": "Combines the K.O. rounds (v1), the pixel poster (v3) and the decor rattle (v4). At the moment of each K.O. the poster jumps and gets stamped CAUGHT across the mugshot; from the second K.O. on, red tally marks pile up under REWARD (bundled in fives). A new creature gets a clean poster.",
+      "path": "versions/v6/index.html",
       "date": "2026-12-18"
     }
   ]

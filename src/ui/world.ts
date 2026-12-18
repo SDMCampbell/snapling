@@ -70,6 +70,8 @@ export function createWorld(stage: HTMLElement): World {
   let room: Entity | null = null;
   let setRoomPoster: ((m: VoxelModel | null) => void) | null = null;
   let roomImpact: ((strength: number, kind: string, x: number) => void) | null = null;
+  let setRoomKos: ((n: number) => void) | null = null;
+  let kos = 0; // K.O.s of the current creature this session (stamped on the WANTED poster)
   let avatar: Avatar | null = null;
   let avatarError: unknown = null;
   let model: VoxelModel | null = null;
@@ -97,6 +99,7 @@ export function createWorld(stage: HTMLElement): World {
   const handCbs = new Set<(e: HandEvent) => void>();
   const emitHit = (r: HitResult) => {
     try { roomImpact?.(r.strength || 0, r.kind, r.point?.x ?? 0); } catch { /* cosmetic */ }
+    if (r.ko) { kos++; try { setRoomKos?.(kos); } catch { /* cosmetic */ } }
     hitCbs.forEach((cb) => { try { cb(r); } catch (e) { console.error(e); } });
   };
   const emitHand = (e: HandEvent) => {
@@ -119,6 +122,7 @@ export function createWorld(stage: HTMLElement): World {
         game.add(room);
         setRoomPoster = roomMod.setRoomPoster;
         roomImpact = roomMod.roomImpact;
+        setRoomKos = roomMod.setRoomKos;
       } catch (err) {
         // A missing room is survivable: the creature can still be shown.
         console.warn('[ui] room failed:', err);
@@ -174,6 +178,7 @@ export function createWorld(stage: HTMLElement): World {
       if (typeof a.onHit === 'function') {
         try { unsubHit = a.onHit(emitHit); } catch (e) { console.warn('[ui] onHit:', e); unsubHit = null; }
       }
+      kos = 0;
       try { setRoomPoster?.(next); } catch { /* cosmetic */ }
       emitMood(safeMood(a));
       emit();
