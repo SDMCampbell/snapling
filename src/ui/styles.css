@@ -940,26 +940,6 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
 .polaroid.is-done .scanline, .polaroid.is-error .scanline { display: none; }
 @keyframes scan { 0% { top: -35%; } 100% { top: 100%; } }
 
-.cubes { display: flex; gap: 6px; height: 64px; align-items: flex-end; }
-.cube {
-  display: block; width: 36px; height: 36px;
-  border: var(--bw) solid var(--ink); border-radius: 6px;
-  box-shadow: inset -6px -6px 0 rgba(0, 0, 0, 0.12), inset 6px 6px 0 rgba(255, 255, 255, 0.45), 0 3px 0 var(--ink);
-  animation: hop 1s var(--ease) infinite; transform-origin: 50% 100%;
-}
-.cube--sun { background: var(--sun); }
-.cube--sky { background: var(--sky); }
-.cube--pink { background: var(--pink); }
-.cube:nth-child(2) { animation-delay: 0.14s; }
-.cube:nth-child(3) { animation-delay: 0.28s; }
-@keyframes hop {
-  0%, 100% { transform: translateY(0) scale(1.12, 0.86); }
-  12% { transform: translateY(0) scale(1, 1); }
-  40% { transform: translateY(-20px) scale(0.92, 1.1); }
-  62% { transform: translateY(0) scale(1.08, 0.92); }
-  75% { transform: translateY(0) scale(1, 1); }
-}
-
 .making__headline { font-size: 25px; font-weight: 700; text-align: center; line-height: 1.15; min-height: 2.3em; display: flex; align-items: center; }
 .progress {
   position: relative;
@@ -1012,8 +992,45 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
 .step.is-done .step__dot { border-color: var(--ink); background: var(--mint); }
 .step.is-done .step__dot .ico { opacity: 1; transform: none; }
 @keyframes dot-pulse { 0%, 100% { scale: 1; } 50% { scale: 0.82; } }
-.making__tip { font-size: 15px; color: var(--ink-soft); text-align: center; min-height: 2.6em; max-width: 320px; }
 
+/* While it cuts: the grudge question (type it, or tap a quick one) */
+.grudge-ask {
+  width: 100%; display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px 14px; border: var(--bw) solid var(--ink); border-radius: 18px;
+  background: #fff; box-shadow: var(--lift); text-align: left;
+  animation: pop-in 0.5s var(--spring) 0.6s both;
+  transition: background 0.2s;
+}
+.grudge-ask.is-set { background: var(--sun-l); }
+.grudge-ask__label { font: 500 16px / 1.25 var(--font); color: var(--ink-soft); }
+.grudge-ask__label strong { color: var(--ink); font-weight: 700; }
+.grudge-ask .field--grudge { min-height: 48px; }
+.grudge-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.grudge-chip {
+  min-height: 40px; padding: 0 14px; border-radius: 999px;
+  border: 2.5px solid var(--ink); background: var(--cream); color: var(--ink);
+  font: 600 15px var(--font); cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink); transition: transform 0.1s, box-shadow 0.1s, background 0.15s;
+}
+.grudge-chip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.grudge-chip[aria-pressed='true'] { background: var(--coral); color: #fff; }
+.grudge-chip:focus-visible { outline: 3px solid var(--grape); outline-offset: 2px; }
+.reveal__said {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  max-width: 100%; padding: 10px 18px; margin-bottom: 6px;
+  border: var(--bw) solid var(--ink); border-radius: 18px; background: #fff; box-shadow: var(--lift);
+  color: var(--ink); cursor: pointer; animation: pop-in 0.5s var(--spring) 0.5s both;
+}
+.reveal__said-label { font: 700 12px var(--font); letter-spacing: 0.12em; text-transform: uppercase; color: var(--coral); }
+.reveal__said-q { font: 700 19px / 1.2 var(--font); }
+.reveal__said-edit { display: inline-flex; align-items: center; gap: 4px; font: 500 14px var(--font); color: var(--ink-soft); }
+.reveal__said:focus-visible { outline: 3px solid var(--grape); outline-offset: 3px; }
+.reveal__grudge[hidden] { display: none; }
+/* Short landscape phones: the stage dots make room for the question (headline + bar still tell the stage). */
+@media (orientation: landscape) and (max-height: 600px) {
+  .making__working .steps { display: none; }
+  .grudge-ask { padding: 10px 12px 12px; gap: 6px; }
+}
 .reveal { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .reveal__img { width: min(60vw, 240px); height: auto; animation: reveal-pop 0.8s var(--spring) both; position: relative; z-index: 1; }
 .reveal__title {
@@ -1430,7 +1447,6 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
   .polaroid__frame { width: min(36vh, 240px); }
   .making__working, .making__result { max-width: 420px; gap: 10px; }
   .making__headline { font-size: 22px; min-height: 0; }
-  .cubes { height: 52px; }
   .polaroid.is-done { scale: 0.8; margin: 0; }
 
   .cam__frame { width: min(64vh, 60vw); border-radius: 30px; }

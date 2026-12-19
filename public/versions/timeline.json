@@ -1,5 +1,5 @@
 {
-  "current_best": 13,
+  "current_best": 14,
   "versions": [
     {
       "version": 0,
@@ -167,6 +167,18 @@
       "featured": true,
       "note": "Playing v12 with scripted players showed the fight-back was broken both ways: tapping at 3/s or mashing never saw a single wind-up in 5 rounds (the creature was never on the ground long enough), and a slow tapper countered 10 out of 10 by accident. Two fixes went head to head. Timing (a guard, then a NOW! flash; hit too early and it pounces) worked, but a reacting player countered only 2 of 4 on desktop. Guard won: while it winds up (now 1.3 s, and it squares up mid-air if a masher never lets it land) plain punches bounce off with a grey NOPE! and a tonk, and a slap, any tool or a zap breaks the guard for the COUNTER. Accidental counters: 0 of 8; a player who slaps on the wind-up: 3 of 3 on phone and on desktop. It also teaches the slap and the toolbox.",
       "path": "versions/v13/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 14,
+      "cycle": 3,
+      "title": "Name its crime while it cuts",
+      "direction": "onboarding",
+      "hypothesis": "A first-time player says what the thing did to them during the dead wait while the cut-out model loads (one tap on a quick grudge, or typing), so the reveal is a single tap to Meet and the grudge reaches the first line, the HUD and the share card.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The first creature waits 12-14 s on desktop (an 88 MB one-time download, longer on a phone) while the player watches a progress bar, then the reveal asks for the grudge with a 7 s auto-advance racing them. Now the wait asks \"While it cuts: what did it do to you?\" with a field and three one-tap quick grudges (Stubbed my toe, Ate my sock, Looks smug...), replacing the hopping cubes and rotating tips. The reveal says it back (CRIME \"Ate my sock\", tap to change) instead of showing a form. Played with real-synth photos at phone, landscape phone and desktop; keyboard reaches the field and chips; skipping it leaves the old reveal unchanged.",
+      "path": "versions/v14/index.html",
       "date": "2026-12-18"
     }
   ]

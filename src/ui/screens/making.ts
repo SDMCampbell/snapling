@@ -1,5 +1,6 @@
 /**
- * Making: the photo, honest stage-by-stage progress with playful copy, a waiting animation, cancel,
+ * Making: the photo (with a scan line), honest stage-by-stage progress with playful copy, "what did it
+ * do to you?" while it works (type it or tap a quick grudge), cancel,
  * then "Check the cut-out" (pick / touch up, live pixel preview), then pixelate + reveal.
  */
 import type { PipelineProgress, PipelineStage, VoxelModel } from '../../core/contracts';
@@ -33,28 +34,16 @@ const STEPS: { stage: UiStage; label: string }[] = [
 ];
 const ORDER: UiStage[] = ['loading-image', 'loading-models', 'segmenting', 'checking', 'voxelizing', 'done'];
 
-const TIPS = [
-  'Tip: plain backgrounds make the cleanest critters.',
-  'Your creature is made of chunky pixels. Very punchable ones.',
-  'First time takes longest: the lab is downloading its brain.',
-  'Once it pops out, try flinging it at a wall.',
-  'Critters get sleepy if you ignore them for a while.',
+/** One-tap grudges for the wait (typing on a phone is slow). */
+const QUICK_GRUDGES = [
+  'Stubbed my toe', 'Broke on me', 'Woke me up', 'Ate my sock', 'Too loud', 'Looks smug',
+  'Burnt my toast', 'Hid my keys', 'Tripped me', 'Never works',
 ];
-
-/** Three chunky pixels hopping in turn (flat, like the 2D creatures). */
-function cubesArt(): HTMLElement {
-  return h('div', { class: 'cubes', 'aria-hidden': 'true' },
-    h('span', { class: 'cube cube--sun' }),
-    h('span', { class: 'cube cube--sky' }),
-    h('span', { class: 'cube cube--pink' }),
-  );
-}
 
 export function createMaking(app: App): Screen {
   let ctrl: AbortController | null = null;
   let token = 0;
   let photoUrl = '';
-  let tipTimer = 0;
   let autoTimer = 0;
   let lastPhoto: Blob | null = null;
 
@@ -67,10 +56,42 @@ export function createMaking(app: App): Screen {
   const progress = h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', 'data-testid': 'making-progress' }, fill, pct);
   const steps = h('ol', { class: 'steps' }, STEPS.map((s) =>
     h('li', { class: 'step', 'data-stage': s.stage }, h('span', { class: 'step__dot' }, icon('check', 16)), h('span', { class: 'step__label' }, s.label))));
-  const tip = h('p', { class: 'making__tip' });
   const cancelBtn = button({ label: 'Cancel', icon: 'close', variant: 'ghost', size: 'md', onClick: () => cancel(), testid: 'making-cancel' });
 
-  const working = h('div', { class: 'making__working' }, cubesArt(), headline, progress, detail, steps, tip, cancelBtn);
+  // While the lab works: "what did it do to you?" (type it, or tap a quick one), so the reveal is one tap.
+  const askField = grudgeField('');
+  askField.id = 'grudge-ask-field';
+  askField.setAttribute('data-testid', 'grudge-ask-input');
+  askField.setAttribute('aria-label', 'What did it do to you? (optional)');
+  const chips = h('div', { class: 'grudge-chips', role: 'group', 'aria-label': 'Quick grudges' });
+  const renderChips = () => {
+    clear(chips);
+    const pool = [...QUICK_GRUDGES].sort(() => Math.random() - 0.5).slice(0, 3);
+    for (const g of pool) {
+      const chip = h('button', {
+        type: 'button', class: 'grudge-chip', 'aria-pressed': 'false', 'data-testid': 'grudge-chip',
+        onClick: () => {
+          const on = askField.value !== g;
+          askField.value = on ? g : '';
+          syncChips();
+          buzz(8);
+        },
+      }, g);
+      chips.appendChild(chip);
+    }
+  };
+  const syncChips = () => {
+    for (const c of chips.children) c.setAttribute('aria-pressed', String((c as HTMLElement).textContent === askField.value));
+    ask.classList.toggle('is-set', askField.value.trim().length > 0);
+  };
+  askField.addEventListener('input', syncChips);
+  askField.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askField.blur(); } });
+  const ask = h('div', { class: 'grudge-ask', 'data-testid': 'grudge-ask' },
+    h('label', { class: 'grudge-ask__label', for: 'grudge-ask-field' }, 'While it cuts: ', h('strong', null, 'what did it do to you?')),
+    askField, chips);
+
+  // (v14: the question replaces the hopping cubes and the rotating tips; the scan line shows it's working)
+  const working = h('div', { class: 'making__working' }, headline, progress, detail, steps, ask, cancelBtn);
   const result = h('div', { class: 'making__result', hidden: true });
 
   const inner = h('div', { class: 'making__inner' }, polaroid, working, result);
@@ -139,7 +160,8 @@ export function createMaking(app: App): Screen {
     working.hidden = true;
     polaroid.classList.add('is-done');
     clear(result);
-    const grudge = grudgeField('');
+    const told = askField.value.trim();
+    const grudge = grudgeField(told);
     const meet = async () => {
       clearTimeout(autoTimer);
       const g = grudge.value.trim();
@@ -156,12 +178,22 @@ export function createMaking(app: App): Screen {
     grudge.addEventListener('focus', hold);
     grudge.addEventListener('input', hold);
     grudge.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); meet(); } });
+    const field = h('label', { class: 'reveal__grudge' }, h('span', null, 'What did it do to you?', h('em', null, ' (optional)')), grudge);
+    // Told us while it was cutting: say it back (tap to change), no form in the way.
+    let said: HTMLElement | null = null;
+    if (told) {
+      field.hidden = true;
+      said = h('button', {
+        type: 'button', class: 'reveal__said', 'data-testid': 'reveal-said', 'aria-label': `Crime: ${told}. Tap to change`,
+        onClick: () => { hold(); said?.remove(); field.hidden = false; grudge.focus(); },
+      }, h('span', { class: 'reveal__said-label' }, 'Crime'), h('span', { class: 'reveal__said-q' }, `“${told}”`), h('span', { class: 'reveal__said-edit' }, icon('pencil', 16), 'change'));
+    }
     result.appendChild(h('div', { class: 'reveal', 'data-testid': 'making-done' },
       h('div', { class: 'reveal__burst', 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('span', { style: `--k:${i}` }))),
       portrait ? h('img', { class: 'reveal__img', src: portrait, alt: '' }) : null,
       h('h2', { class: 'reveal__title' }, "It's alive!"),
       h('p', { class: 'reveal__sub' }, 'Say hi to ', h('strong', null, name)),
-      h('label', { class: 'reveal__grudge' }, h('span', null, 'What did it do to you?', h('em', null, ' (optional)')), grudge),
+      said, field,
       button({ label: `Meet ${name}`, icon: 'fist', variant: 'primary', size: 'lg', className: 'btn--block', onClick: meet, testid: 'meet-btn' }),
     ));
     result.hidden = false;
@@ -255,14 +287,11 @@ export function createMaking(app: App): Screen {
       app.world.pause();
       reset();
       if (!blob) { showError(new Error('No photo to work with')); return; }
+      if (blob !== lastPhoto) { askField.value = ''; renderChips(); syncChips(); }
       lastPhoto = blob;
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       photoUrl = URL.createObjectURL(blob);
       photo.src = photoUrl;
-      let t = (Math.random() * TIPS.length) | 0;
-      tip.textContent = TIPS[t];
-      clearInterval(tipTimer);
-      tipTimer = window.setInterval(() => { t = (t + 1) % TIPS.length; tip.textContent = TIPS[t]; }, 4500);
       run(blob);
     },
     leave() {
@@ -270,7 +299,6 @@ export function createMaking(app: App): Screen {
       token++;
       ctrl?.abort();
       ctrl = null;
-      clearInterval(tipTimer);
       clearTimeout(autoTimer);
       closeEditor();
     },
