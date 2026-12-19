@@ -2112,6 +2112,8 @@ a.btn { text-decoration: none; }
   -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink);
 }
 @keyframes fight-crack { 0% { opacity: 1; scale: 0.4; } 10% { scale: 1.08; } 16% { scale: 1; } 70% { opacity: 1; } 100% { opacity: 0; scale: 1; } }
+.popup--blocked .popup__burst::after { background: radial-gradient(circle, #fff 0 20%, #c9c3d6 70%); }
+.popup--blocked .popup__word { color: #6d6580; }
 .screen-play.is-ko .fight-host { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .bubble.bubble--windup .bubble__line, .fight-crack, .fight-call, .fight-hint.is-in { animation: none; }

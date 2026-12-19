@@ -22,6 +22,7 @@ export function installSound(app: App): void {
   app.world.onHit((r: HitResult) => {
     const s = Math.max(0, Math.min(1, r.strength || 0));
     const tool = r.tool || 'hand';
+    if (r.blocked) { sfx.block(); return; }
     // Tick tools: small, throttled sounds; no squish/voice spam.
     if (r.kind === 'zap') {
       const wet = app.world.effects.wet || 0;

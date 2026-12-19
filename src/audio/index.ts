@@ -26,7 +26,7 @@ const THROTTLE: Record<string, number> = {
   // tools
   boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
-  growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5,
+  growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06,
 };
 
 /** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
@@ -327,6 +327,15 @@ class SfxEngine {
       tone(bus, t + dt, { from: f, dur: 0.6, gain: 0.2, attack: 0.002 });
       tone(bus, t + dt, { type: 'triangle', from: f * 2.76, dur: 0.3, gain: 0.06, attack: 0.002 });
     }
+  }
+
+  /** A blow bounces off its guard: a dull tonk and a short metal ping. */
+  block() {
+    const g = this.gate('block', 0.25); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 260, to: 150, dur: 0.08, gain: 0.4 });
+    tone(bus, t, { type: 'triangle', from: 1860, dur: 0.18, gain: 0.09, attack: 0.002 });
+    noise(bus, t, { filter: 'bandpass', freq: 1800, q: 3, dur: 0.04, gain: 0.25 });
   }
 
   /** The creature smacks into the glass: a dull bonk and a tinkle of cracks. */

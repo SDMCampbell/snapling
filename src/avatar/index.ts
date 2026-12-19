@@ -333,6 +333,19 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     if (kind === 'smash') stats.smashes++;
     const wasKO = damage >= 1;
 
+    // --- its guard is up (winding up to fight back): the blow bounces off, no damage ---
+    if (!wasKO && brain.guardHit(kind, tool) === 'block') {
+      if (impulse) motor.hit(point, direction, strength * FIGHT.blockKnock);
+      fx('sparkle', point);
+      shake(0.12);
+      hitStop(25);
+      const blocked: HitResult = { kind, point, direction, speed, strength, tool, damageDealt: 0, totalDamage: damage, ko: false, voxelsLost: 0, blocked: true };
+      for (const cb of hitListeners) {
+        try { cb(blocked); } catch (err) { console.error('[avatar] onHit listener failed', err); }
+      }
+      return blocked;
+    }
+
     // --- per-kind reactions & physics ---
     let zapDt = 0.1;
     let shorted = false;
@@ -416,7 +429,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
         if (impulse) motor.hit(point, direction, strength, tool === 'boxing' ? TOOLS.boxingKnock : 1);
         eyes.flinch(strength);
         flash = Math.max(flash, 0.25 + 0.45 * strength);
-        brain.noteHit(strength);
+        brain.noteHit(strength, kind);
     }
     if (kind !== 'smash' && (kind === 'punch' || kind === 'slap' || kind === 'whack' || kind === 'whip')) { launchTool = tool; launchT = 3; }
 

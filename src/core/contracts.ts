@@ -220,6 +220,8 @@ export interface HitResult extends HitInfo {
   ko: boolean;
   /** Voxels knocked off by this hit. */
   voxelsLost: number;
+  /** Optional: the hit bounced off the creature's guard (it was winding up to fight back): no damage. */
+  blocked?: boolean;
 }
 
 export type HandEventType = 'grab' | 'release' | 'throw' | 'swing' | 'punch' | 'whiff'
@@ -317,7 +319,8 @@ export interface Avatar extends Entity {
   onFightBack?(cb: (phase: FightPhase) => void): () => void;
 }
 
-export type FightPhase = 'windup' | 'counter' | 'lunge' | 'cancel';
+/** 'block': a plain punch bounced off its guard during the wind-up (slaps and tools break it). */
+export type FightPhase = 'windup' | 'counter' | 'lunge' | 'cancel' | 'block';
 
 export interface AvatarStatus {
   wet: number;       // from water/rag: drips, shivers, darker colours; amplifies zaps

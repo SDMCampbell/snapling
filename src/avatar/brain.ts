@@ -18,7 +18,7 @@
  * tone, wobble, shiver) and the eye mode, and asks the game for particle bursts.
  */
 import * as THREE from 'three';
-import type { FightPhase, Game, Mood } from '../core/contracts';
+import type { FightPhase, Game, HitKind, Mood, ToolId } from '../core/contracts';
 import type { EyeMode } from './eyes';
 import type { Motor } from './motor';
 import type { RoomBounds } from './room';
@@ -104,6 +104,15 @@ export class Brain {
   get windingUp(): boolean { return this.t < this.windupUntil; }
   /** True once after a hit landed during the wind-up (the avatar multiplies that hit's damage). */
   takeCounter(): boolean { const c = this.countered; this.countered = false; return c; }
+  /**
+   * A hit is about to land while it winds up: its guard is up, so a plain punch bounces off
+   * ('block': no damage). A slap, any tool (boxing gloves included) or a zap breaks the guard: COUNTER.
+   */
+  guardHit(kind: HitKind, tool: ToolId): 'block' | 'none' {
+    if (this.ko || this.t >= this.windupUntil) return 'none';
+    if (kind === 'punch' && tool !== 'boxing') { this.fight('block'); return 'block'; }
+    return 'none';
+  }
 
   private setMood(m: Mood): void {
     if (m === this.mood) return;
@@ -153,13 +162,14 @@ export class Brain {
     }
   }
   /** A hand hit (or a smash) landed. */
-  noteHit(strength: number): void {
+  noteHit(strength: number, kind?: HitKind): void {
     const t = this.t;
     this.lastInput = t;
     this.sleeping = false;
     this.happyUntil = -1;
     this.sulkUntil = t + MOODS.sulkTime;
-    if (t < this.windupUntil && !this.ko) {
+    // (a smash from being knocked into the wall is not a counter: only a blow you land yourself)
+    if (t < this.windupUntil && !this.ko && kind !== 'smash') {
       // COUNTER: caught mid wind-up. It deflates into a dizzy heap.
       this.windupUntil = -1;
       this.countered = true;
@@ -346,7 +356,10 @@ export class Brain {
           this.fight('lunge');
           break;
         }
-        if (this.chargeAt > 0 && t >= this.chargeAt && !busy && m.groundedTime > 0.2 && this.damage < FIGHT.maxDamage) {
+        // (v13) It plants its feet between blows too: a steady beating no longer hides every wind-up.
+        // A masher keeps it airborne, so once overdue it squares up mid-air (its guard soaks the taps).
+        const ready = !m.grabbed && !m.recovering && ((m.grounded && m.tilt < 0.5) || t > this.chargeAt + FIGHT.overdue);
+        if (this.chargeAt > 0 && t >= this.chargeAt && ready && this.damage < FIGHT.maxDamage) {
           this.windupUntil = t + FIGHT.windup;
           this.fight('windup');
           break;

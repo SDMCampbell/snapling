@@ -43,7 +43,7 @@ export interface FightFx {
 
 export function createFightFx(app: App, bubble: Bubble): FightFx {
   const el = h('div', { class: 'fight-layer', 'aria-hidden': 'true' });
-  const hint = h('div', { class: 'fight-hint', role: 'status', 'data-testid': 'fight-hint' }, 'Hit it before it pounces!');
+  const hint = h('div', { class: 'fight-hint', role: 'status', 'data-testid': 'fight-hint' }, 'Guard up! Slap it or swing a tool!');
   hint.hidden = true;
   let unsub: (() => void) | null = null;
   const timers: number[] = [];
@@ -68,6 +68,11 @@ export function createFightFx(app: App, bubble: Bubble): FightFx {
       buzz(10);
       // The first wind-up or two: say what to do about it.
       if (windups <= 2 && !prefs.get('counterDone')) { hint.hidden = false; hint.classList.remove('is-in'); void hint.offsetWidth; hint.classList.add('is-in'); }
+      return;
+    }
+    if (p === 'block') {
+      // Shown on the hit itself (BLOCKED! popup + tonk); repeat the tip while they're learning.
+      if (!prefs.get('counterDone') && hint.hidden) { hint.hidden = false; hint.classList.remove('is-in'); void hint.offsetWidth; hint.classList.add('is-in'); }
       return;
     }
     bubble.el.classList.remove('bubble--windup');

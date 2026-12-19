@@ -1,5 +1,5 @@
 {
-  "current_best": 12,
+  "current_best": 13,
   "versions": [
     {
       "version": 0,
@@ -155,6 +155,18 @@
       "featured": true,
       "note": "The K.O. card used to appear 0.9 s after the last hit with nothing between. Now the engine has slow motion (physics, creature and particles at 22% speed for 0.85 s, easing back) and a camera zoom punch (1.45x, follows the creature, never shows past the room edges); the card arrives at about 1.3 s. Taps still land where you aim while zoomed. Reduced motion skips all of it.",
       "path": "versions/v12/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 13,
+      "cycle": 3,
+      "title": "Guard up: punches bounce off its wind-up",
+      "direction": "core-interaction",
+      "hypothesis": "Head-to-head of two fight-back fixes. Every player sees the creature fight back, and a counter is earned rather than accidental: a steady tapper or a masher no longer counters by luck, and a player who reacts to the wind-up can counter it.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "Playing v12 with scripted players showed the fight-back was broken both ways: tapping at 3/s or mashing never saw a single wind-up in 5 rounds (the creature was never on the ground long enough), and a slow tapper countered 10 out of 10 by accident. Two fixes went head to head. Timing (a guard, then a NOW! flash; hit too early and it pounces) worked, but a reacting player countered only 2 of 4 on desktop. Guard won: while it winds up (now 1.3 s, and it squares up mid-air if a masher never lets it land) plain punches bounce off with a grey NOPE! and a tonk, and a slap, any tool or a zap breaks the guard for the COUNTER. Accidental counters: 0 of 8; a player who slaps on the wind-up: 3 of 3 on phone and on desktop. It also teaches the slap and the toolbox.",
+      "path": "versions/v13/index.html",
       "date": "2026-12-18"
     }
   ]

@@ -259,8 +259,8 @@ export const MOODS = {
  * dizzy spell.
  */
 export const FIGHT = {
-  /** Wind-up length (s): the window for a counter. */
-  windup: 1.0,
+  /** Wind-up length (s): the window for a counter (long enough to switch from a punch to a slap or a tool). */
+  windup: 1.3,
   /** First wind-up no sooner than this after getting angry, then a cooldown between wind-ups (s). */
   firstDelay: 1.2,
   cooldownMin: 4.5,
@@ -273,6 +273,10 @@ export const FIGHT = {
   lungeForward: 1.2,
   /** No wind-ups once this beaten up (it's too wobbly to fight). */
   maxDamage: 0.85,
+  /** Once a wind-up is this overdue (s), it squares up even mid-air (a masher keeps it airborne). */
+  overdue: 0.8,
+  /** Its guard is up during the wind-up: a plain punch bounces off (knockback fraction, no damage). */
+  blockKnock: 0.12,
 } as const;
 
 /**

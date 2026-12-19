@@ -18,6 +18,7 @@ const COMBO_WINDOW_MS = 1500;
 /** The K.O. blow is a finisher: slow motion + a camera punch-in, then the K.O. card. */
 const FINISH = { scale: 0.22, slowMs: 850, zoom: 1.45, zoomMs: 1200, cardMs: 1300 };
 const MAX_POPUPS = 9;
+const BLOCK_WORDS = ['BLOCKED!', 'NOPE!', 'TINK!'];
 
 type Words = { soft: string[]; hard: string[] };
 const WORDS: Record<HitResult['kind'], Words> = {
@@ -280,14 +281,15 @@ export function createBeatHud(app: App): BeatHud {
     const words = wordsFor(r);
     const pool = s > 0.55 ? words.hard : words.soft;
     let word = pool[(Math.random() * pool.length) | 0];
+    if (r.blocked) word = BLOCK_WORDS[(Math.random() * BLOCK_WORDS.length) | 0];
     if (hold) word = burstWord(r.kind, 1, false);
     else if (r.tool === 'bat' && s > 0.8) word = 'HOME RUN!';
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos(r.point, pos)) { x = pos.x; y = pos.y; }
-    if (!hold && s > 0.55 && !reducedMotion()) impact(x, y, s, r.kind === 'smash');
+    if (!hold && !r.blocked && s > 0.55 && !reducedMotion()) impact(x, y, s, r.kind === 'smash');
     x += (Math.random() - 0.5) * 50;
     y += (Math.random() - 0.5) * 30 - 30;
-    const size = hold ? 30 : 26 + s * 46;
+    const size = hold ? 30 : r.blocked ? 30 : 26 + s * 46;
     // Keep the starburst inside the room so it never sits on top of the HUD (bursts grow, so clamp
     // them for their biggest size).
     const sb = app.stageBox;
@@ -298,7 +300,7 @@ export function createBeatHud(app: App): BeatHud {
     const tilt = (Math.random() - 0.5) * 36;
     const wordEl = h('span', { class: 'popup__word' }, word);
     const el = h('div', {
-      class: `popup popup--${r.kind} popup--t-${r.tool || 'hand'}${s > 0.75 && !hold ? ' popup--huge' : ''}${hold ? ' popup--hold' : ''}`,
+      class: `popup popup--${r.kind} popup--t-${r.tool || 'hand'}${s > 0.75 && !hold && !r.blocked ? ' popup--huge' : ''}${hold ? ' popup--hold' : ''}${r.blocked ? ' popup--blocked' : ''}`,
       style: `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;--size:${size.toFixed(0)}px;--tilt:${tilt.toFixed(1)}deg;--burst:${STARBURST}`,
       'data-word': word,
     }, h('span', { class: 'popup__burst' }), wordEl);
@@ -309,6 +311,8 @@ export function createBeatHud(app: App): BeatHud {
   };
 
   const onHit = (r: HitResult) => {
+    // Bounced off its guard: a small grey BLOCKED!, no hit, no combo.
+    if (r.blocked) { popup(r); buzz(6); return; }
     // Tick tools (taser, spray, feather) count once per burst for combo/hits and share one popup.
     if (TICK_KINDS.has(r.kind)) {
       const fresh = tickPopup(r);
