@@ -4,7 +4,7 @@
  * the UI can render, never an uncaught exception or a white screen.
  * Heavy modules (three, Jolt, avatar) are imported lazily so the UI paints first.
  */
-import type { Avatar, AvatarStatus, Entity, Game, HandEvent, HitResult, Mood, ToolId, ToolInfo, VoxelModel } from '../core/contracts';
+import type { Avatar, AvatarStatus, Entity, FightPhase, Game, HandEvent, HitResult, Mood, ToolId, ToolInfo, VoxelModel } from '../core/contracts';
 import { FALLBACK_TOOLS } from './tools';
 import type * as ThreeNS from 'three';
 
@@ -34,6 +34,8 @@ export interface World {
   onMood(cb: (m: Mood) => void): () => void;
   /** Every hit that lands on the current creature (forwarded across creature swaps). */
   onHit(cb: (r: HitResult) => void): () => void;
+  /** The creature fighting back (wind-up, counter, lunge, cancel), forwarded across creature swaps. */
+  onFight(cb: (p: FightPhase) => void): () => void;
   /** Hand gestures from the engine (grab, throw, swing, punch, whiff). */
   onHand(cb: (e: HandEvent) => void): () => void;
   /** Restore the creature to fresh. Returns false if the avatar can't heal. */
@@ -82,6 +84,9 @@ export function createWorld(stage: HTMLElement): World {
   let paused = false;
   let unsubMood: (() => void) | null = null;
   let unsubHit: (() => void) | null = null;
+  let unsubFight: (() => void) | null = null;
+  const fightCbs = new Set<(p: FightPhase) => void>();
+  const emitFight = (p: FightPhase) => fightCbs.forEach((cb) => { try { cb(p); } catch (e) { console.error(e); } });
   let tmp: ThreeNS.Vector3 | null = null;
 
   let tool: ToolId = 'hand';
@@ -153,6 +158,8 @@ export function createWorld(stage: HTMLElement): World {
     unsubMood = null;
     unsubHit?.();
     unsubHit = null;
+    unsubFight?.();
+    unsubFight = null;
     const old = avatar;
     avatar = null;
     try { game?.remove(old); } catch (e) { console.warn('[ui] remove avatar:', e); }
@@ -175,6 +182,7 @@ export function createWorld(stage: HTMLElement): World {
       try { a.placeAt(new THREE.Vector3(0, h * 0.5 + 0.18, 0)); } catch (e) { console.warn('[ui] placeAt:', e); }
       try { game.burst('sparkle', new THREE.Vector3(0, h * 0.6 + 0.3, 0)); } catch { /* cosmetic */ }
       try { unsubMood = a.onMoodChange(emitMood); } catch { unsubMood = null; }
+      try { unsubFight = a.onFightBack?.(emitFight) ?? null; } catch { unsubFight = null; }
       if (typeof a.onHit === 'function') {
         try { unsubHit = a.onHit(emitHit); } catch (e) { console.warn('[ui] onHit:', e); unsubHit = null; }
       }
@@ -264,6 +272,7 @@ export function createWorld(stage: HTMLElement): World {
     onChange(cb) { changeCbs.add(cb); return () => changeCbs.delete(cb); },
     onMood(cb) { moodCbs.add(cb); return () => moodCbs.delete(cb); },
     onHit(cb) { hitCbs.add(cb); return () => hitCbs.delete(cb); },
+    onFight(cb) { fightCbs.add(cb); return () => fightCbs.delete(cb); },
     onHand(cb) { handCbs.add(cb); return () => handCbs.delete(cb); },
     heal() {
       if (!avatar || typeof avatar.heal !== 'function') return false;

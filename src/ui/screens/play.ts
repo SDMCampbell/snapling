@@ -16,6 +16,7 @@ import { layoutBox, type StageLayout } from '../stagebox';
 import type { AvatarAction } from '../world';
 import { createToolbox } from '../toolbox';
 import { createCoach } from '../coach';
+import { createFightFx } from '../fight';
 
 const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
   { id: 'jump', label: 'Jump', icon: 'jump' },
@@ -36,6 +37,7 @@ export function createPlay(app: App): Screen {
     minTop: () => app.stageBox.top + 6,
   });
   const hud = createBeatHud(app);
+  const fight = createFightFx(app, bubble);
   const COMEBACKS = ["I'm back! That was a warm-up.", "Round {n}? I've been training!", 'Ha! Missed me?', 'Again? Fine. Bring it!', "Didn't even hurt. Much."];
   hud.onRound((n) => setTimeout(() => {
     if (app.current === 'play') bubble.say(COMEBACKS[(n - 2) % COMEBACKS.length].replace('{n}', String(n)), 2600, { mood: 'angry' });
@@ -112,6 +114,7 @@ export function createPlay(app: App): Screen {
 
   const el = h('section', { class: 'screen screen-play', 'aria-label': 'Play', 'data-screen': 'play' },
     hud.layer,
+    fight.el,
     top,
     hud.combo,
     coach.el,
@@ -186,6 +189,7 @@ export function createPlay(app: App): Screen {
       renderStatus();
       hud.start();
       bubble.start();
+      fight.start();
       toolbox.attach();
       const fresh = (params as { fresh?: boolean } | undefined)?.fresh;
       const grudge = app.creatures.active.grudge;
@@ -199,6 +203,7 @@ export function createPlay(app: App): Screen {
     leave() {
       toolbox.detach();
       coach.stop();
+      fight.stop();
       bubble.stop();
       hud.stop();
     },

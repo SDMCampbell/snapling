@@ -254,6 +254,28 @@ export const MOODS = {
 } as const;
 
 /**
+ * Fighting back: while angry, the creature sometimes winds up (crouch, red flush, a "!" over its
+ * head) and then lunges at the glass. A hit during the wind-up is a COUNTER: bonus damage and a
+ * dizzy spell.
+ */
+export const FIGHT = {
+  /** Wind-up length (s): the window for a counter. */
+  windup: 1.0,
+  /** First wind-up no sooner than this after getting angry, then a cooldown between wind-ups (s). */
+  firstDelay: 1.2,
+  cooldownMin: 4.5,
+  cooldownMax: 7,
+  /** Counter hit: damage multiplier and dizzy time. */
+  counterDamage: 2.5,
+  counterDizzy: 1.8,
+  /** Lunge hop (multipliers on MOTION.hopUp / hopForward). */
+  lungeUp: 1.35,
+  lungeForward: 1.2,
+  /** No wind-ups once this beaten up (it's too wobbly to fight). */
+  maxDamage: 0.85,
+} as const;
+
+/**
  * The toolbox: how each tool's hits hurt and how the creature reacts. Damage numbers are per hit at
  * strength 1 (scaled like hand hits: per * (floor + (1 - floor) * strength)), except the taser,
  * which is per second of contact (ticks are integrated over the time since the previous tick).

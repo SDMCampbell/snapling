@@ -1,5 +1,5 @@
 {
-  "current_best": 8,
+  "current_best": 9,
   "versions": [
     {
       "version": 0,
@@ -107,6 +107,18 @@
       "featured": true,
       "note": "The v5 belt was 438 px of buttons in a 350 px room on a 390 px phone, so the wet rag and feather sat hidden off the end with nothing telling you to scroll. The buttons now shrink to fit nine across (35 to 44 px wide from 360 to 430 px phones), landscape phones get a slim belt under the creature’s feet too, and pressing a belt button with the keyboard keeps focus on it.",
       "path": "versions/v8/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 9,
+      "cycle": 2,
+      "title": "It fights back: wind-up, counter, lunge",
+      "direction": "core-interaction",
+      "hypothesis": "A player who riles the creature up sees it fight back: it crouches red-faced with a growled line (a one-second wind-up); hit it in that window for a gold COUNTER! (2.5x damage, dizzy), or let up and it lunges at the glass, cracking it with a SMACK! and a taunt, so pausing has a consequence and the creature has a temper.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The creature only ever took hits. Now, once angry, it sometimes winds up (red bubble, shaking, a rising growl; the first time a hint says to hit it before it pounces). Catch it mid wind-up for COUNTER!: a ding-ding, 2.5x damage and spiral eyes. Leave it be and it leaps at the screen: the glass cracks, SMACK!, and it gloats. Button-mashers never see a wind-up (it is never on its feet long enough); a steady tapper usually counters it; a player who stops to switch tools gets lunged at.",
+      "path": "versions/v9/index.html",
       "date": "2026-12-18"
     }
   ]

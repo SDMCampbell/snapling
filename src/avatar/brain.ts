@@ -18,11 +18,13 @@
  * tone, wobble, shiver) and the eye mode, and asks the game for particle bursts.
  */
 import * as THREE from 'three';
-import type { Game, Mood } from '../core/contracts';
+import type { FightPhase, Game, Mood } from '../core/contracts';
 import type { EyeMode } from './eyes';
 import type { Motor } from './motor';
 import type { RoomBounds } from './room';
-import { BRAIN, DAMAGE, MOODS, MOTION, TOOLS } from './tuning';
+import { BRAIN, DAMAGE, FIGHT, MOODS, MOTION, TOOLS } from './tuning';
+
+export type { FightPhase };
 import type { StatusFx } from './status';
 
 export class Brain {
@@ -66,6 +68,10 @@ export class Brain {
   puff = 0;
   flush = 0;
   private readonly listeners = new Set<(m: Mood) => void>();
+  private readonly fightListeners = new Set<(p: FightPhase) => void>();
+  private windupUntil = -1;
+  private chargeAt = -1;
+  private countered = false;
 
   private readonly game: Game;
   private readonly motor: Motor;
@@ -83,6 +89,21 @@ export class Brain {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
   }
+
+  /** Fighting back: wind-up (telegraph), counter (hit during the wind-up), lunge (wind-up ran out). */
+  onFight(cb: (p: FightPhase) => void): () => void {
+    this.fightListeners.add(cb);
+    return () => this.fightListeners.delete(cb);
+  }
+  private fight(p: FightPhase): void {
+    for (const cb of this.fightListeners) {
+      try { cb(p); } catch (err) { console.error('[avatar] fight listener failed', err); }
+    }
+  }
+  /** True while winding up (the counter window). */
+  get windingUp(): boolean { return this.t < this.windupUntil; }
+  /** True once after a hit landed during the wind-up (the avatar multiplies that hit's damage). */
+  takeCounter(): boolean { const c = this.countered; this.countered = false; return c; }
 
   private setMood(m: Mood): void {
     if (m === this.mood) return;
@@ -138,9 +159,23 @@ export class Brain {
     this.sleeping = false;
     this.happyUntil = -1;
     this.sulkUntil = t + MOODS.sulkTime;
+    if (t < this.windupUntil && !this.ko) {
+      // COUNTER: caught mid wind-up. It deflates into a dizzy heap.
+      this.windupUntil = -1;
+      this.countered = true;
+      this.angryUntil = -1;
+      this.hitTimes.length = 0;
+      this.spiralUntil = this.dizzyUntil = t + FIGHT.counterDizzy;
+      this.chargeAt = t + FIGHT.cooldownMin + Math.random() * (FIGHT.cooldownMax - FIGHT.cooldownMin);
+      this.fight('counter');
+      return;
+    }
     this.hitTimes.push(t);
     while (this.hitTimes.length > 0 && t - this.hitTimes[0] > MOODS.angryWindow) this.hitTimes.shift();
-    if (this.hitTimes.length >= MOODS.angryHits) this.angryUntil = t + MOODS.angryTime;
+    if (this.hitTimes.length >= MOODS.angryHits) {
+      if (t >= this.angryUntil && this.chargeAt < t) this.chargeAt = t + FIGHT.firstDelay;
+      this.angryUntil = t + MOODS.angryTime;
+    }
     // while angry, hits just make it madder (no hurt interruption)
     if (t >= this.angryUntil) this.hurtUntil = Math.max(this.hurtUntil, t + MOODS.hurtTime * (0.6 + strength));
   }
@@ -171,6 +206,7 @@ export class Brain {
   noteSquash(): void { this.hurtUntil = Math.min(this.hurtUntil, this.t); }
   setKO(on: boolean): void {
     this.ko = on;
+    this.windupUntil = -1;
     if (on) {
       this.sleeping = false;
       this.angryUntil = this.hurtUntil = this.happyUntil = this.dizzyUntil = this.scaredUntil = -1;
@@ -183,6 +219,8 @@ export class Brain {
     this.angryUntil = this.hurtUntil = this.happyUntil = this.dizzyUntil = this.scaredUntil = -1;
     this.shockedUntil = this.giggleUntil = this.spiralUntil = -1;
     this.sulkUntil = -1;
+    this.windupUntil = this.chargeAt = -1;
+    this.countered = false;
     this.hitTimes.length = 0;
     this.damage = 0;
     this.lastInput = this.t;
@@ -233,6 +271,8 @@ export class Brain {
     else if (pointerNear || m.grabbed) next = 'curious';
     else next = 'idle';
     this.setMood(next);
+    // Something else took over (a zap, a grab, a K.O.): the wind-up fizzles.
+    if (this.windupUntil > 0 && next !== 'angry') { this.windupUntil = -1; this.fight('cancel'); }
 
     // --- defaults ---
     m.tone = 1; m.shiver = 0; m.wobble = 0; m.squashBias = 0; m.lean = 0;
@@ -287,6 +327,30 @@ export class Brain {
         m.breathAmp = 0.05; m.breathPeriod = 0.7; // huffing
         if (pw) { this.look.copy(pw); this.hasLook = true; }
         const dx = pw ? pw.x - c[0] : 0;
+        // Fighting back: crouch and shake with rage, then lunge at the glass (unless countered).
+        if (this.windupUntil > 0) {
+          if (t < this.windupUntil) {
+            m.squashBias = -0.16 * Math.min(1, (t - (this.windupUntil - FIGHT.windup)) / 0.25);
+            m.shiver = 0.6; m.lean = Math.sign(dx) * MOTION.lean * 0.8; // rears back
+            puff = MOODS.angryPuff * 1.6; flush = 1;
+            this.angryUntil = Math.max(this.angryUntil, this.windupUntil + 0.6);
+            break;
+          }
+          this.windupUntil = -1;
+          this.chargeAt = t + FIGHT.cooldownMin + Math.random() * (FIGHT.cooldownMax - FIGHT.cooldownMin);
+          // at the finger (or where it last was), else straight up at the glass
+          const tx = pw ? pw.x : this.lastPointer.x < 1e8 ? this.lastPointer.x : c[0];
+          const ldx = tx - c[0];
+          m.hop(ldx, MOTION.hopUp * FIGHT.lungeUp, Math.min(MOTION.hopForward * FIGHT.lungeForward, Math.abs(ldx)));
+          this.stompT = 1.2;
+          this.fight('lunge');
+          break;
+        }
+        if (this.chargeAt > 0 && t >= this.chargeAt && !busy && m.groundedTime > 0.2 && this.damage < FIGHT.maxDamage) {
+          this.windupUntil = t + FIGHT.windup;
+          this.fight('windup');
+          break;
+        }
         m.lean = -Math.sign(dx) * MOTION.lean * 1.2; // leans in, chest out
         if (!busy && this.stompT <= 0 && m.groundedTime > 0.2) {
           // defiant: hop toward the hand if it's far, else stomp in place (never onto the hand)

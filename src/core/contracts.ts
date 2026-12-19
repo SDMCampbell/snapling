@@ -305,7 +305,15 @@ export interface Avatar extends Entity {
   heal(): void;
   /** Lingering tool effects, each 0..1 and decaying over time. */
   readonly status: Readonly<AvatarStatus>;
+  /**
+   * Fighting back (optional): while angry it may wind up ('windup', ~1 s), then either gets
+   * caught by a hit ('counter': bonus damage, dizzy) or lunges at the glass ('lunge'); 'cancel'
+   * when something else (a zap, a grab, a K.O.) interrupts the wind-up.
+   */
+  onFightBack?(cb: (phase: FightPhase) => void): () => void;
 }
+
+export type FightPhase = 'windup' | 'counter' | 'lunge' | 'cancel';
 
 export interface AvatarStatus {
   wet: number;       // from water/rag: drips, shivers, darker colours; amplifies zaps

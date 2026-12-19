@@ -10,17 +10,18 @@
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 8,
-  "strongest_version": 8,
+  "last_completed_version": 9,
+  "strongest_version": 9,
   "in_progress_round": null,
-  "next_round_brief": "Strongest: v8 = v7 (voice + typewriter bubbles on top of the cycle-1 game) + a belt that fits all nine tools at 360-430 px portrait and a slim belt on landscape phones (v8). v8 taught: the cut-off belt was real (7 of 9 visible at 390 px); container-query sizing fixes it at every phone width checked (360x640, 375x667, 390x844, 430x932, 667x375, 844x390, 932x430); the belt also re-rendered on every swap and dropped keyboard focus (fixed). Protect: hit feel, K.O. loop, coach, decor, belt, voice. Next (v9, core-interaction, a real risk): the creature fights back: while angry it sometimes winds up (telegraphed, ~1 s); a hit during the wind-up is a COUNTER (bonus damage, dizzy, gold popup), otherwise it lunges at the glass (crack + shake + taunt). Judge it on whether it adds a beat of drama without slowing a K.O. or covering the room; discard if it reads as a chore. Then: shareable K.O. card, second room.",
+  "next_round_brief": "Strongest: v9 = v8 (voice + typewriter bubbles, nine-tool belt in portrait and landscape) + the creature fights back (v9): once angry it may wind up (1 s, red bubble, growl), a hit in that window is COUNTER! (2.5x damage, dizzy), otherwise it lunges and cracks the glass with a taunt. v9 taught: measured play: mashing never triggers a wind-up, a 650 ms tapper counters both wind-ups, a pause gets a lunge; K.O. time unchanged for mashers (6.4-6.8 s). Possible e2e flake in test:tools (1 of 4). Protect: hit feel, K.O. loop, coach, decor, belt, voice, fight-back. Next (v10, content/social): a shareable K.O. card: a Share button on the K.O. card makes a 1080x1350 picture (the pulped creature captured from the room as an evidence photo, CAUGHT stamp, time/hits/combo, NEW BEST ribbon, crime) and shares it with the Web Share API (files) or saves it as a PNG; a preview sheet shows it first. Then a second room (visual-style) and a cycle-closing round.",
   "last_cycle_review": "Cycle 1 (v1-v6), all six kept (v6 a combine). Directions: core-interaction (v1 K.O. rounds with a personal best), onboarding (v2 four-step first-play coach replacing the help card), visual-style (v3 pixel window + WANTED poster with the creature's mugshot), polish (v4 impact lines + decor rattle), layout (v5 phone tool belt), combine (v6 CAUGHT stamp + K.O. tally on the poster). Strongest is v6. What worked: every win either removed something covering the room on a phone (help card, full-room K.O. card, toolbox sheet) or gave the player one clear next action (Round N+1, coach steps, one-tap tools). The room decor turned out to be a cheap carrier for feedback: v4 and v6 both reuse it. Nothing was discarded this cycle, which means the bar was low: the v0 game had obvious friction. Weak spots still open: sound was never audibly checked (WebAudio only verified to not error); no real-device touch test; the coach and belt were tested at 390x844 and 360x640 only; the poster is hidden in very narrow rooms; landscape phone gets no belt. Next cycle should take bigger swings with an honest chance of losing: e.g. a second room/arena, creature reactions with more personality (dodging, taunting between rounds), sound variety per material, or a share card of the K.O.",
   "unverified": [
-    "Sound never checked by ear (WebAudio only checked for no errors)",
+    "Sound never checked by ear (WebAudio only checked for no errors; v7 voice checked by offline render: levels and spectrogram, not by ear)",
     "No real-device touch test (Playwright touch emulation and CDP touch only)",
-    "Phone tool belt checked at 390x844 and 360x640 portrait only; landscape phones get no belt",
-    "WANTED poster hides in very narrow rooms, so the CAUGHT stamp is not seen there"
+    "WANTED poster hides in very narrow rooms, so the CAUGHT stamp is not seen there",
+    "v9: whether a counter feels earned is untested with real players: a steady tapper counters by accident, a masher never sees a wind-up",
+    "v9: npm run test:tools failed once in four runs after v9 (passed 3 times; failing line not captured); a lunge mid-test may move the creature away from a swipe"
   ],
   "next_run_starting_brief": null,
-  "updated": "2026-12-18T19:33:38-05:00"
+  "updated": "2026-12-18T19:49:35-05:00"
 }

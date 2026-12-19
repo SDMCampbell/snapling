@@ -2065,3 +2065,47 @@ a.btn { text-decoration: none; }
   .tool-belt__row { padding: 1px var(--pad); }
   .tool-belt__btn { --w: 36px; height: 34px; }
 }
+
+/* --------------------------------------------------------------------------
+   Fighting back: wind-up bubble, COUNTER! call, cracked glass
+   -------------------------------------------------------------------------- */
+.fight-host { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+.bubble.bubble--windup { background: var(--coral); color: #fff; }
+.bubble.bubble--windup::after { background: var(--coral); }
+.bubble.bubble--windup .bubble__line { animation: windup-shake 0.09s linear infinite; }
+@keyframes windup-shake { 0% { transform: translate(-1.5px, 0); } 50% { transform: translate(1.5px, -1px); } 100% { transform: translate(-1.5px, 0); } }
+.fight-hint {
+  position: fixed; left: 50%; top: calc(var(--stage-top, 120px) + 10px); translate: -50% 0;
+  padding: 6px 14px; border-radius: 999px; white-space: nowrap;
+  background: var(--ink); color: #fff; font: 700 15px / 1.2 var(--font);
+}
+.fight-hint.is-in { animation: fight-hint 1.4s ease-out both; }
+@keyframes fight-hint { 0% { opacity: 0; scale: 0.6; } 12% { opacity: 1; scale: 1.08; } 20% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+.fight-call {
+  --size: 64px;
+  position: fixed; width: calc(var(--size) * 3.6); height: calc(var(--size) * 2.2);
+  margin: calc(var(--size) * -1.1) 0 0 calc(var(--size) * -1.8);
+  display: grid; place-items: center; rotate: -6deg;
+  animation: popup 1.15s var(--ease) forwards;
+}
+.fight-call__burst { position: absolute; inset: 0; background: var(--ink); clip-path: polygon(50% 0%,59% 26%,85% 10%,74% 37%,100% 42%,76% 56%,92% 82%,64% 70%,55% 100%,44% 72%,16% 90%,28% 60%,0% 50%,26% 38%,12% 12%,40% 26%); }
+.fight-call__burst::after { content: ''; position: absolute; inset: 5px; clip-path: inherit; background: radial-gradient(circle, #fff 0 16%, var(--sun) 45%, #ff9f43 80%); }
+.fight-call__word {
+  position: relative; font: 700 calc(var(--size) * 0.6) / 1 var(--font); color: #fff; letter-spacing: 0.02em;
+  -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 4px 0 var(--ink); white-space: nowrap;
+}
+.fight-crack {
+  position: fixed; width: 220px; height: 220px; margin: -110px 0 0 -110px;
+  display: grid; place-items: center;
+  animation: fight-crack 1.7s ease-out both;
+}
+.fight-crack svg { position: absolute; inset: 0; width: 100%; height: 100%; rotate: var(--spin); filter: drop-shadow(0 2px 0 rgba(43, 34, 56, 0.25)); }
+.fight-crack__word {
+  position: relative; rotate: 8deg; font: 700 34px / 1 var(--font); color: var(--coral);
+  -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink);
+}
+@keyframes fight-crack { 0% { opacity: 1; scale: 0.4; } 10% { scale: 1.08; } 16% { scale: 1; } 70% { opacity: 1; } 100% { opacity: 0; scale: 1; } }
+.screen-play.is-ko .fight-host { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .bubble.bubble--windup .bubble__line, .fight-crack, .fight-call, .fight-hint.is-in { animation: none; }
+}

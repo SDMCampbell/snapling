@@ -26,6 +26,7 @@ const THROTTLE: Record<string, number> = {
   // tools
   boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
+  growl: 0.8, counter: 0.6, glass: 0.6,
 };
 
 /** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
@@ -294,6 +295,41 @@ class SfxEngine {
     try { draw(this, (s) => { if (this.offline) this.offline.at = s; }); } finally { this.offline = null; }
     const buf = await ctx.startRendering();
     return buf.getChannelData(0);
+  }
+
+  // ---------------------------------------------------------------- fighting back
+
+  /** Wind-up: a rising, rumbling growl under the creature's line (a fuse being lit). */
+  growl() {
+    const g = this.gate('growl', 1.1); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'sawtooth', from: 70, to: 140, dur: 0.95, gain: 0.16, attack: 0.25, vibrato: { rate: 24, depth: 14 } });
+    noise(bus, t, { filter: 'lowpass', freq: 300, freqTo: 900, dur: 0.95, gain: 0.12, attack: 0.3 });
+  }
+
+  /** Counter hit: a bright ding-ding plus a fat thwack. */
+  counter() {
+    const g = this.gate('counter', 1.2, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 130, to: 40, glide: 0.2, dur: 0.3, gain: 0.8 });
+    noise(bus, t, { filter: 'lowpass', freq: 2400, freqTo: 300, dur: 0.12, gain: 0.6 });
+    for (const [dt, f] of [[0.03, 1318.5], [0.15, 1760]] as const) {
+      tone(bus, t + dt, { from: f, dur: 0.6, gain: 0.2, attack: 0.002 });
+      tone(bus, t + dt, { type: 'triangle', from: f * 2.76, dur: 0.3, gain: 0.06, attack: 0.002 });
+    }
+  }
+
+  /** The creature smacks into the glass: a dull bonk and a tinkle of cracks. */
+  glassHit() {
+    const g = this.gate('glass', 0.9, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 180, to: 70, dur: 0.18, gain: 0.55 });
+    noise(bus, t, { filter: 'bandpass', freq: 3200, q: 1.2, dur: 0.05, gain: 0.5 });
+    for (let i = 0; i < 7; i++) {
+      const dt = 0.03 + i * 0.045 + Math.random() * 0.03;
+      tone(bus, t + dt, { type: 'triangle', from: 2600 + Math.random() * 2600, dur: 0.07, gain: 0.07, pan: Math.random() * 1.2 - 0.6 });
+      noise(bus, t + dt, { filter: 'highpass', freq: 6000, dur: 0.02, gain: 0.12 });
+    }
   }
 
   // ---------------------------------------------------------------- tools

@@ -28,7 +28,7 @@ import { getRoomBounds, onRoomBoundsChange } from './room';
 import { buildPixelGeometry, LatticeSkin } from './skin';
 import { createSoftBody, type SoftBody } from './softbody';
 import { flatScale, StatusFx } from './status';
-import { bodyTuning, DAMAGE, HIT, LOOK, MOTION, SIM, TOOLS } from './tuning';
+import { bodyTuning, DAMAGE, FIGHT, HIT, LOOK, MOTION, SIM, TOOLS } from './tuning';
 
 /** Extra handles for dev tools / tests (not part of the contract). */
 export interface AvatarDebug {
@@ -420,7 +420,16 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     }
     if (kind !== 'smash' && (kind === 'punch' || kind === 'slap' || kind === 'whack' || kind === 'whip')) { launchTool = tool; launchT = 3; }
 
-    const dealt = wasKO ? 0 : Math.min(1 - damage, toolDamage(kind, tool, strength, status.wet, zapDt));
+    // COUNTER (hit while it was winding up to lunge): a big bonus and a show.
+    const counter = brain.takeCounter() && !wasKO;
+    if (counter) {
+      fx('stars', computeHead().clone());
+      fx('impact', point);
+      shake(0.7);
+      hitStop(110);
+      flash = 1;
+    }
+    const dealt = wasKO ? 0 : Math.min(1 - damage, toolDamage(kind, tool, strength, status.wet, zapDt) * (counter ? FIGHT.counterDamage : 1));
     damage = Math.min(1, damage + dealt);
     brain.damage = damage;
     eyes.damage = damage;
@@ -705,6 +714,8 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     },
 
     onMoodChange(cb) { return brain.onMoodChange(cb); },
+
+    onFightBack(cb) { return brain.onFight(cb); },
 
     get damage() { return damage; },
 
