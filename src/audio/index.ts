@@ -10,6 +10,9 @@
  * little in pitch, and dropped if too many voices are already ringing.
  */
 import { makeNoise, noise, tone, vary, vocal, type Bus } from './synth';
+import { planBabble, speakBabble, voiceFor, type BabbleMood, type BabblePlan } from './babble';
+
+export { planBabble, voiceFor, type BabbleMood, type BabblePlan } from './babble';
 
 export type VoiceKind = 'oof' | 'eep' | 'grumble' | 'giggle' | 'hey' | 'ow';
 
@@ -37,6 +40,11 @@ class SfxEngine {
   private _muted = readMuted();
   private muteCbs = new Set<(m: boolean) => void>();
   private loops = new Map<LoopKind, { stop: (t: number) => void; timer: number }>();
+  private babbleOut: GainNode | null = null;
+  private offline: { bus: Bus; at: number } | null = null;
+  private babbleUntil = 0;
+  /** The last line spoken (tests / debugging). */
+  lastBabble: { text: string; mood: BabbleMood; syllables: number; at: number } | null = null;
 
   get muted() { return this._muted; }
   get unlocked() { return !!this.ctx && this.ctx.state === 'running'; }
@@ -44,7 +52,7 @@ class SfxEngine {
   setMuted(m: boolean) {
     this._muted = m;
     try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); } catch { /* private mode */ }
-    if (m) this.stopAllLoops();
+    if (m) { this.stopAllLoops(); this.hush(); }
     if (this.ctx && this.master) {
       const t = this.ctx.currentTime;
       this.master.gain.cancelScheduledValues(t);
@@ -89,6 +97,7 @@ class SfxEngine {
 
   /** Returns the bus + start time if this sound may play now, else null. */
   private gate(kind: string, durS: number, essential = false): [Bus, number] | null {
+    if (this.offline) return [this.offline.bus, this.offline.at];
     const ctx = this.ctx, bus = this.bus;
     if (!ctx || !bus || this._muted || ctx.state !== 'running') return null;
     const now = ctx.currentTime;
@@ -186,6 +195,8 @@ class SfxEngine {
   // ---------------------------------------------------------------- creature
 
   voice(kind: VoiceKind, pitch = 1) {
+    // While the creature is talking, the line is its voice: no grunts on top of the words.
+    if (!this.offline && this.ctx && this.ctx.currentTime < this.babbleUntil) return;
     const g = this.gate('voice', 0.6); if (!g) return;
     const [bus, t] = g;
     const p = pitch * vary(0.05);
@@ -230,6 +241,59 @@ class SfxEngine {
       tone(bus, t + i * 0.07, { type: 'triangle', from: f * 2, dur: 0.25, gain: 0.04 });
     });
     noise(bus, t, { filter: 'highpass', freq: 7000, dur: 0.6, gain: 0.05, attack: 0.1 });
+  }
+
+  /**
+   * The creature says a line in its own gibberish voice (one blip per syllable). A new line cuts
+   * off the previous one. Returns the plan when it plays (for typewriter sync), else null.
+   */
+  speak(text: string, name: string, mood: BabbleMood = 'idle', delayS = 0): BabblePlan | null {
+    const voice = voiceFor(name, this.pitchFor(name));
+    const plan = planBabble(text, mood, voice.pace);
+    if (this.offline) { speakBabble(this.offline.bus, this.offline.at + delayS, plan, voice, this.offline.bus.out); return plan; }
+    const ctx = this.ctx, bus = this.bus;
+    if (!ctx || !bus || this._muted || ctx.state !== 'running') return null;
+    if (!plan.syllables.length) return null;
+    this.hush();
+    const t = ctx.currentTime + 0.01 + Math.max(0, delayS);
+    const out = ctx.createGain();
+    out.gain.value = 1;
+    out.connect(bus.out);
+    speakBabble(bus, t, plan, voice, out);
+    this.babbleOut = out;
+    this.babbleUntil = t + plan.dur;
+    this.lastBabble = { text, mood, syllables: plan.syllables.length, at: performance.now() };
+    setTimeout(() => { if (this.babbleOut === out) this.babbleOut = null; out.disconnect(); }, (delayS + plan.dur) * 1000 + 400);
+    return plan;
+  }
+
+  /** Cut the creature off mid-sentence (a new line, a K.O., leaving the screen). */
+  hush() {
+    const out = this.babbleOut, ctx = this.ctx;
+    this.babbleOut = null;
+    this.babbleUntil = 0;
+    if (!out || !ctx) return;
+    const t = ctx.currentTime;
+    out.gain.cancelScheduledValues(t);
+    out.gain.setValueAtTime(out.gain.value, t);
+    out.gain.linearRampToValueAtTime(0, t + 0.04);
+  }
+
+  /** Whether the creature is mid-sentence. */
+  get speaking() { return !!this.ctx && this.ctx.currentTime < this.babbleUntil; }
+
+  /**
+   * Render sounds offline (no speakers) for a listen check. Inside `draw`, call `at(seconds)` to
+   * move the playhead, then any sfx method (`sfx.punch(0.8)`, `sfx.speak(...)`) as usual: throttles
+   * and the mute switch are bypassed. Returns the mono samples. Used by dev scripts to plot sounds.
+   */
+  async renderOffline(seconds: number, draw: (sfx: SfxEngine, at: (s: number) => void) => void, sampleRate = 22050): Promise<Float32Array> {
+    const ctx = new OfflineAudioContext(1, Math.ceil(seconds * sampleRate), sampleRate);
+    const bus: Bus = { ctx: ctx as unknown as AudioContext, out: ctx.destination, noise: makeNoise(ctx as unknown as AudioContext) };
+    this.offline = { bus, at: 0 };
+    try { draw(this, (s) => { if (this.offline) this.offline.at = s; }); } finally { this.offline = null; }
+    const buf = await ctx.startRendering();
+    return buf.getChannelData(0);
   }
 
   // ---------------------------------------------------------------- tools

@@ -119,6 +119,7 @@ export function vocal(bus: Bus, t: number, o: {
   dur: number;
   gain: number;
   tremolo?: number;
+  dest?: AudioNode;
 }): void {
   const { ctx } = bus;
   const osc = ctx.createOscillator();
@@ -152,7 +153,7 @@ export function vocal(bus: Bus, t: number, o: {
     trem.start(t);
     trem.stop(t + o.dur + 0.05);
   }
-  sum.connect(g).connect(bus.out);
+  sum.connect(g).connect(o.dest ?? bus.out);
   osc.start(t);
   osc.stop(t + o.dur + 0.05);
   osc.onended = () => { osc.disconnect(); sum.disconnect(); g.disconnect(); trem?.disconnect(); };

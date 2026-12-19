@@ -444,6 +444,11 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
   will-change: transform;
 }
 .bubble.is-on { opacity: 1; scale: 1; }
+.bubble__rest { color: transparent; }
+.bubble__line { display: inline-block; }
+.bubble__line.is-blip { animation: bubble-blip 0.11s ease-out; }
+@keyframes bubble-blip { 0% { transform: translateY(-2px) scale(1.05); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bubble__line.is-blip { animation: none; } }
 .bubble::after {
   content: '';
   position: absolute; left: 50%; bottom: -10px;

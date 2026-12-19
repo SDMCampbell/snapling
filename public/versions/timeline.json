@@ -1,5 +1,5 @@
 {
-  "current_best": 6,
+  "current_best": 7,
   "versions": [
     {
       "version": 0,
@@ -83,6 +83,18 @@
       "featured": true,
       "note": "Combines the K.O. rounds (v1), the pixel poster (v3) and the decor rattle (v4). At the moment of each K.O. the poster jumps and gets stamped CAUGHT across the mugshot; from the second K.O. on, red tally marks pile up under REWARD (bundled in fives). A new creature gets a clean poster.",
       "path": "versions/v6/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 7,
+      "cycle": 2,
+      "title": "A voice: the creature says its lines",
+      "direction": "audio",
+      "hypothesis": "A player hears their creature talk back: every taunt, plea and K.O. mumble is spoken in its own gibberish voice (deeper or squeakier per creature, fast and growly when angry, slow and slurred when K.O.d, stuttering when tased) while the speech bubble types out in step, so the creature feels like a character rather than a caption.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The creature used to show its lines as silent captions, with one of six grunts on hits. Now it says every line aloud in cartoon gibberish, one blip per syllable (the same word always sounds the same), in a voice of its own that its mood bends: growly when angry, high and shaky when scared, slow and slurred after a K.O., cursing in sputters (@#%&!). The bubble types out with the voice and bumps on each syllable, so you see it talk even with the sound off.",
+      "path": "versions/v7/index.html",
       "date": "2026-12-18"
     }
   ]

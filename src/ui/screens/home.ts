@@ -82,7 +82,7 @@ export function createHome(app: App): Screen {
           active: e.id === active.id,
           onClick: () => {
             if (e.id === app.creatures.activeId) { app.go('play'); return; }
-            app.switchCreature(e.id).then(() => bubble.say(`Hi, I'm ${e.name}!`, 2600));
+            app.switchCreature(e.id).then(() => bubble.say(`Hi, I'm ${e.name}!`, 2600, { mood: 'happy' }));
           },
         })));
     }
@@ -118,7 +118,7 @@ export function createHome(app: App): Screen {
       bubble.start();
       if (!greeted) {
         greeted = true;
-        setTimeout(() => { if (app.current === 'home') bubble.say(`Hi, I'm ${app.creatures.active.name}! Go on, poke me!`, 3600); }, 1400);
+        setTimeout(() => { if (app.current === 'home') bubble.say(`Hi, I'm ${app.creatures.active.name}! Go on, poke me!`, 3600, { mood: 'happy' }); }, 1400);
       }
       if (!app.creatures.persistent && !memWarned) {
         memWarned = true;

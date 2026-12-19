@@ -3,8 +3,9 @@
  * falling back to a fixed spot near the top when the live room isn't available.
  */
 import type { Mood } from '../core/contracts';
+import { planBabble, sfx, voiceFor, type BabblePlan } from '../audio';
 import type { App } from './app';
-import { h } from './dom';
+import { h, reducedMotion } from './dom';
 
 export const MOOD_LINES: Record<Mood, string[] | null> = {
   idle: null,
@@ -37,25 +38,58 @@ function grudgeLine(grudge: string, sorry: boolean): string {
   return pool[(Math.random() * pool.length) | 0].replace('$', g);
 }
 
+export interface SayOpts {
+  /** How the line is voiced (defaults to the creature's current mood). */
+  mood?: Mood;
+  /** Wait this long (ms) before the line starts (e.g. after the K.O. bell). */
+  delay?: number;
+}
+
 export interface Bubble {
   readonly el: HTMLElement;
   start(): void;
   stop(): void;
-  say(text: string, ms?: number): void;
+  /** Show a line over the creature's head; it types out while the creature says it aloud. */
+  say(text: string, ms?: number, opts?: SayOpts): void;
   hide(): void;
 }
 
 export function createBubble(app: App, opts: { followMood: boolean; topFallback?: number; minTop?: number | (() => number) }): Bubble {
-  const text = h('span', { class: 'bubble__text' });
-  const el = h('div', { class: 'bubble', 'aria-live': 'polite', 'data-testid': 'mood-bubble' }, text);
+  // Typewriter: the full line is laid out from the start (so the bubble never resizes); the part
+  // not yet spoken is invisible. Screen readers get the whole line once, from the sr-only copy.
+  const said = h('span', { class: 'bubble__said' });
+  const rest = h('span', { class: 'bubble__rest' });
+  const srText = h('span', { class: 'sr-only' });
+  const text = h('span', { class: 'bubble__text', 'aria-hidden': 'true' }, said, rest);
+  const line = h('span', { class: 'bubble__line' }, text, srText);
+  const el = h('div', { class: 'bubble', 'aria-live': 'polite', 'data-testid': 'mood-bubble' }, line);
+  let typing: { line: string; plan: BabblePlan; start: number; shown: number } | null = null;
+  let showTimer = 0;
   let raf = 0;
   let hideTimer = 0;
   let unsub: (() => void) | null = null;
   const pos = { x: 0, y: 0 };
   let sx = -1, sy = -1;
 
+  const type = () => {
+    if (!typing) return;
+    const t = (performance.now() - typing.start) / 1000;
+    let n = 0;
+    for (const syl of typing.plan.syllables) { if (syl.at <= t) n = syl.reveal; else break; }
+    if (t >= typing.plan.dur) n = typing.line.length;
+    if (n !== typing.shown) {
+      // Each spoken syllable gives the bubble a little bump, so you "see" the voice with sound off.
+      if (n < typing.line.length && typing.shown >= 0) { line.classList.remove('is-blip'); void line.offsetWidth; line.classList.add('is-blip'); }
+      typing.shown = n;
+      said.textContent = typing.line.slice(0, n);
+      rest.textContent = typing.line.slice(n);
+    }
+    if (n >= typing.line.length) typing = null;
+  };
+
   const place = () => {
     raf = requestAnimationFrame(place);
+    type();
     if (!el.classList.contains('is-on')) return;
     let x: number, y: number;
     if (app.world.headScreenPos(pos)) { x = pos.x; y = pos.y; }
@@ -77,13 +111,29 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
     el.style.transform = `translate3d(${(sx - w / 2).toFixed(1)}px, ${(sy - hh).toFixed(1)}px, 0)`;
   };
 
-  const say = (t: string, ms = 3200) => {
-    text.textContent = t;
-    el.classList.remove('is-on');
-    void el.offsetWidth; // restart pop animation
-    el.classList.add('is-on');
+  const say = (t: string, ms = 3200, o: SayOpts = {}) => {
+    const name = app.creatures.active.name;
+    const mood = o.mood ?? app.world.mood ?? 'idle';
+    const delay = Math.max(0, o.delay ?? 0);
     clearTimeout(hideTimer);
-    if (ms > 0) hideTimer = window.setTimeout(() => el.classList.remove('is-on'), ms);
+    clearTimeout(showTimer);
+    sfx.hush();
+    const show = () => {
+      // The creature says it aloud (if sound is on); the text types out in step with the syllables.
+      const plan = sfx.speak(t, name, mood) ?? planBabble(t, mood, voiceFor(name, 1).pace);
+      el.dataset.mood = mood;
+      srText.textContent = t;
+      if (reducedMotion()) { typing = null; said.textContent = t; rest.textContent = ''; }
+      else { typing = { line: t, plan, start: performance.now(), shown: -1 }; said.textContent = ''; rest.textContent = t; type(); }
+      el.classList.remove('is-on');
+      void el.offsetWidth; // restart pop animation
+      el.classList.add('is-on');
+      // Stay up long enough to read after the last word lands.
+      const hold = ms > 0 ? Math.max(ms, plan.dur * 1000 + 1300) : 0;
+      if (hold > 0) hideTimer = window.setTimeout(() => el.classList.remove('is-on'), hold);
+    };
+    if (delay > 0) showTimer = window.setTimeout(show, delay);
+    else show();
   };
 
   let lastSaid = 0;
@@ -97,8 +147,8 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
     const grudge = app.creatures.active.grudge;
     let line = lines[(Math.random() * lines.length) | 0];
     if (grudge && (m === 'angry' || m === 'hurt') && Math.random() < 0.35) line = grudgeLine(grudge, m === 'hurt' && Math.random() < 0.4);
-    el.dataset.mood = m;
-    say(line, m === 'sleepy' || m === 'ko' ? (m === 'ko' ? 4500 : 0) : 2600);
+    // K.O.: the line comes after the ring-side bell, slow and slurred.
+    say(line, m === 'sleepy' || m === 'ko' ? (m === 'ko' ? 4500 : 0) : 2600, { mood: m, delay: m === 'ko' ? 1100 : 0 });
   };
 
   return {
@@ -114,9 +164,12 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
       unsub?.();
       unsub = null;
       clearTimeout(hideTimer);
+      clearTimeout(showTimer);
+      typing = null;
+      sfx.hush();
       el.classList.remove('is-on');
     },
     say,
-    hide() { clearTimeout(hideTimer); el.classList.remove('is-on'); },
+    hide() { clearTimeout(hideTimer); clearTimeout(showTimer); typing = null; sfx.hush(); el.classList.remove('is-on'); },
   };
 }

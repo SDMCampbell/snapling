@@ -38,7 +38,7 @@ export function createPlay(app: App): Screen {
   const hud = createBeatHud(app);
   const COMEBACKS = ["I'm back! That was a warm-up.", "Round {n}? I've been training!", 'Ha! Missed me?', 'Again? Fine. Bring it!', "Didn't even hurt. Much."];
   hud.onRound((n) => setTimeout(() => {
-    if (app.current === 'play') bubble.say(COMEBACKS[(n - 2) % COMEBACKS.length].replace('{n}', String(n)), 2600);
+    if (app.current === 'play') bubble.say(COMEBACKS[(n - 2) % COMEBACKS.length].replace('{n}', String(n)), 2600, { mood: 'angry' });
   }, 1300));
   const toolbox = createToolbox(app);
   const statusBox = h('div', { class: 'play-status' });
@@ -76,7 +76,7 @@ export function createPlay(app: App): Screen {
       const before = app.world.damage;
       hud.heal();
       if (typeof app.world.avatar.heal !== 'function') toast('Healing is still being invented. Hang tight!', 'info');
-      else if (before > 0.05) bubble.say('Good as new!', 2000);
+      else if (before > 0.05) bubble.say('Good as new!', 2000, { mood: 'happy' });
     },
   }, icon('heart', 24), h('span', { class: 'btn__label' }, 'Fresh'));
 
@@ -189,7 +189,7 @@ export function createPlay(app: App): Screen {
       toolbox.attach();
       const fresh = (params as { fresh?: boolean } | undefined)?.fresh;
       const grudge = app.creatures.active.grudge;
-      if (fresh) setTimeout(() => bubble.say(grudge ? `What? "${grudge.slice(0, 30)}"? Prove it!` : `Hi! I'm ${app.creatures.active.name}!`, 3200), 500);
+      if (fresh) setTimeout(() => bubble.say(grudge ? `What? "${grudge.slice(0, 30)}"? Prove it!` : `Hi! I'm ${app.creatures.active.name}!`, 3200, { mood: grudge ? 'angry' : 'happy' }), 500);
       // First play: the coach teaches one move at a time in the room (falls back to the help card).
       if (app.world.status !== 'failed') setTimeout(() => {
         if (app.current !== 'play' || coach.active) return;
