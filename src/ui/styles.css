@@ -2146,3 +2146,14 @@ a.btn { text-decoration: none; }
   .share-sheet__actions { grid-auto-flow: row; grid-auto-columns: auto; align-content: end; min-width: 170px; }
 }
 @media (prefers-reduced-motion: reduce) { .share-sheet__card, .share-sheet__scrim { animation: none; } }
+
+/* K.O. finisher: letterbox bars slide in while time slows */
+.beat-layer::before, .beat-layer::after {
+  content: ''; position: fixed; left: var(--stage-left, 0px); right: var(--stage-right, 0px); height: 0;
+  background: var(--ink); z-index: 3; pointer-events: none;
+}
+.beat-layer::before { top: var(--stage-top, 0px); border-radius: 24px 24px 0 0; }
+.beat-layer::after { bottom: var(--stage-bottom, 0px); }
+.beat-layer.is-finish::before, .beat-layer.is-finish::after { animation: letterbox 1.3s ease-in-out both; }
+@keyframes letterbox { 0% { height: 0; } 15% { height: 7vh; } 75% { height: 7vh; } 100% { height: 0; } }
+@media (prefers-reduced-motion: reduce) { .beat-layer.is-finish::before, .beat-layer.is-finish::after { animation: none; } }

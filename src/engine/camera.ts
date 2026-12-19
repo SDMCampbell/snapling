@@ -20,6 +20,15 @@ export class StageCamera {
   private readonly base = new THREE.Vector3(0, 0, CAMERA_Z);
   private viewW = 1;
   private viewH = 1;
+  /** Zoom punch (K.O. finisher): current zoom and the view centre it pulls toward (no shake). */
+  private zoom = 1;
+  private readonly center = new THREE.Vector3(0, 0, CAMERA_Z);
+  private punchT = -1;
+  private punchDur = 0;
+  private punchPeak = 1;
+  private readonly punchAt = new THREE.Vector2();
+  /** Live point to follow while punched in (e.g. the creature's position), if given. */
+  private punchFollow: { x: number; y: number } | null = null;
 
   constructor() {
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 40);
@@ -39,6 +48,7 @@ export class StageCamera {
     c.bottom = -this.viewH / 2;
     c.updateProjectionMatrix();
     this.base.set((v.left + v.right) / 2, (v.bottom + v.top) / 2, CAMERA_Z);
+    this.center.copy(this.base);
     this.apply(0, 0, 0);
   }
 
@@ -48,7 +58,43 @@ export class StageCamera {
     this.trauma = Math.min(1, this.trauma + intensity);
   }
 
+  /** Punch in on (x, y) to `zoom` over ~0.12 s, hold, ease back out by `dur` seconds. */
+  punch(x: number, y: number, zoom: number, dur: number, follow?: { x: number; y: number }) {
+    this.punchAt.set(x, y);
+    this.punchFollow = follow ?? null;
+    this.punchPeak = Math.max(1, Math.min(2, zoom));
+    this.punchDur = Math.max(0.3, dur);
+    this.punchT = 0;
+  }
+
+  private updatePunch(dt: number) {
+    if (this.punchT < 0) return;
+    this.punchT += dt;
+    const f = this.punchFollow;
+    if (f && Number.isFinite(f.x) && Number.isFinite(f.y)) {
+      // follow softly (the subject drifts in slow motion; a hard lock would jitter)
+      const a = 1 - Math.exp(-dt * 10);
+      this.punchAt.x += (f.x - this.punchAt.x) * a;
+      this.punchAt.y += (f.y - this.punchAt.y) * a;
+    }
+    const t = this.punchT, d = this.punchDur, inT = 0.12, outT = Math.min(0.45, d * 0.5);
+    let k: number;
+    if (t < inT) { const u = t / inT; k = 1 - (1 - u) * (1 - u); }
+    else if (t < d - outT) k = 1;
+    else if (t < d) { const u = (t - (d - outT)) / outT; k = 1 - u * u * (3 - 2 * u); }
+    else { k = 0; this.punchT = -1; this.punchFollow = null; }
+    this.zoom = 1 + (this.punchPeak - 1) * k;
+    // pull the view toward the point, but never past the stage edges
+    const maxX = (this.viewW / 2) * (1 - 1 / this.zoom), maxY = (this.viewH / 2) * (1 - 1 / this.zoom);
+    const ox = THREE.MathUtils.clamp((this.punchAt.x - this.base.x) * k, -maxX, maxX);
+    const oy = THREE.MathUtils.clamp((this.punchAt.y - this.base.y) * k, -maxY, maxY);
+    this.center.set(this.base.x + ox, this.base.y + oy, CAMERA_Z);
+    const c = this.camera;
+    if (c.zoom !== this.zoom) { c.zoom = this.zoom; c.updateProjectionMatrix(); }
+  }
+
   update(dt: number) {
+    this.updatePunch(dt);
     this.shakeTime += dt;
     if (this.trauma <= 0) {
       this.apply(0, 0, 0);
@@ -65,7 +111,7 @@ export class StageCamera {
 
   private apply(dx: number, dy: number, roll: number) {
     const c = this.camera;
-    c.position.set(this.base.x + dx, this.base.y + dy, CAMERA_Z);
+    c.position.set(this.center.x + dx, this.center.y + dy, CAMERA_Z);
     c.rotation.set(0, 0, roll);
     c.updateMatrixWorld();
   }
@@ -73,8 +119,8 @@ export class StageCamera {
   /** CSS-pixel point (relative to the canvas) -> world point on z = 0, ignoring shake. */
   screenToWorld(x: number, y: number, w: number, h: number, out: THREE.Vector3): THREE.Vector3 {
     return out.set(
-      this.base.x + (x / w - 0.5) * this.viewW,
-      this.base.y + (0.5 - y / h) * this.viewH,
+      this.center.x + (x / w - 0.5) * this.viewW / this.zoom,
+      this.center.y + (0.5 - y / h) * this.viewH / this.zoom,
       0,
     );
   }
@@ -86,7 +132,7 @@ export class StageCamera {
     const r = -c.rotation.z;
     const cs = Math.cos(r), sn = Math.sin(r);
     const lx = dx * cs - dy * sn, ly = dx * sn + dy * cs;
-    return out.set((lx / this.viewW + 0.5) * w, (0.5 - ly / this.viewH) * h);
+    return out.set((lx * this.zoom / this.viewW + 0.5) * w, (0.5 - ly * this.zoom / this.viewH) * h);
   }
 
   /** Current camera roll (rad), so screen-space overlays can tilt with the world. */

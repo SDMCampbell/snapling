@@ -256,6 +256,10 @@ export interface Game {
   shake(intensity: number): void;
   /** Freeze physics + animation for a few ms on big impacts (hit-stop). */
   hitStop(ms: number): void;
+  /** Optional: slow motion (physics, creature, particles) at `scale` (0..1) for `ms`, easing back. */
+  slowMo?(scale: number, ms: number): void;
+  /** Optional: punch the camera in on a world point (zoom > 1) for `ms`, then ease back out. If `at` is a live vector (e.g. avatar.position) the camera follows it. */
+  zoomPunch?(at: THREE.Vector3, zoom: number, ms: number): void;
   /** Hand gestures (for sound/HUD). */
   onHand(cb: (e: HandEvent) => void): () => void;
   /** The toolbox: all tools, in display order. */

@@ -26,7 +26,7 @@ const THROTTLE: Record<string, number> = {
   // tools
   boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
-  growl: 0.8, counter: 0.6, glass: 0.6,
+  growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5,
 };
 
 /** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
@@ -295,6 +295,16 @@ class SfxEngine {
     try { draw(this, (s) => { if (this.offline) this.offline.at = s; }); } finally { this.offline = null; }
     const buf = await ctx.startRendering();
     return buf.getChannelData(0);
+  }
+
+  /** K.O. finisher: a sub boom and a slowed-down whoosh under the bell (time has slowed). */
+  finisher() {
+    const g = this.gate('finisher', 1.4, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 72, to: 28, glide: 0.9, dur: 1.1, gain: 0.75, attack: 0.01 });
+    tone(bus, t, { type: 'triangle', from: 144, to: 50, glide: 0.7, dur: 0.8, gain: 0.25 });
+    noise(bus, t, { filter: 'lowpass', freq: 900, freqTo: 120, q: 1.5, dur: 1.0, gain: 0.35, attack: 0.02 });
+    noise(bus, t + 0.05, { filter: 'bandpass', freq: 700, freqTo: 180, q: 2, dur: 0.9, gain: 0.18, attack: 0.15 });
   }
 
   // ---------------------------------------------------------------- fighting back

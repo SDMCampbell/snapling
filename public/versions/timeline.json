@@ -1,5 +1,5 @@
 {
-  "current_best": 11,
+  "current_best": 12,
   "versions": [
     {
       "version": 0,
@@ -143,6 +143,18 @@
       "featured": true,
       "note": "Every round used to happen in the same sunny room. Now the room’s palette tweens during the ROUND N / FIGHT! call: Round 2 is a peach sunset (a low sun sinks behind the window sill, lilac clouds), Round 3 onward is a lavender night (moon, stars, cooler lights and shadows, decor dimmed to match). The creature is unlit pixel art, so it pops even more at night. A new creature starts back in daylight.",
       "path": "versions/v11/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 12,
+      "cycle": 2,
+      "title": "The K.O. blow is a finisher: slow motion and a punch-in",
+      "direction": "polish",
+      "hypothesis": "A player feels the last hit as a climax: time drops to about a fifth of normal speed, the camera punches in on the flying creature, black letterbox bars slide in and a low boom sounds under the bell, so the K.O. lands as a moment rather than a menu appearing.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The K.O. card used to appear 0.9 s after the last hit with nothing between. Now the engine has slow motion (physics, creature and particles at 22% speed for 0.85 s, easing back) and a camera zoom punch (1.45x, follows the creature, never shows past the room edges); the card arrives at about 1.3 s. Taps still land where you aim while zoomed. Reduced motion skips all of it.",
+      "path": "versions/v12/index.html",
       "date": "2026-12-18"
     }
   ]

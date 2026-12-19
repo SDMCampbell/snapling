@@ -141,6 +141,22 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     if (until > hitStopUntil) hitStopUntil = until;
   };
   const shake = (intensity: number) => stage.addTrauma(intensity);
+  // Slow motion (the K.O. finisher): time scale `slowScale`, easing back to 1 over the last 40%.
+  let slowFrom = 0, slowUntil = 0, slowScale = 1;
+  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const slowMo = (scale: number, ms: number) => {
+    if (reducedMotion || !(ms > 0) || !(scale > 0)) return;
+    slowFrom = performance.now(); slowUntil = slowFrom + Math.min(1500, ms); slowScale = Math.max(0.05, Math.min(1, scale));
+  };
+  const timeScale = (now: number) => {
+    if (now >= slowUntil) return 1;
+    const t = (now - slowFrom) / (slowUntil - slowFrom);
+    return t < 0.6 ? slowScale : slowScale + (1 - slowScale) * ((t - 0.6) / 0.4);
+  };
+  const zoomPunch = (at: THREE.Vector3, zoom: number, ms: number) => {
+    if (reducedMotion || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return;
+    stage.punch(at.x, at.y, zoom, ms / 1000, at); // `at` may be live (the creature): the camera follows it
+  };
   const burst = (kind: BurstKind, at: THREE.Vector3) => {
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return;
     particles.burst(kind, at);
@@ -301,8 +317,11 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     input.update(dt, t0);
     const frozen = t0 < hitStopUntil;
     // Hit-stop: physics and entity animation freeze; particles, camera and hand keep going.
-    const steps = frozen ? 0 : physics.advance(dt);
-    if (!frozen) simTime += dt;
+    // Slow motion: physics, creature and particles run at timeScale; the hand and camera at real time.
+    const ts = timeScale(t0);
+    const simDt = dt * ts;
+    const steps = frozen ? 0 : physics.advance(dt, ts);
+    if (!frozen) simTime += simDt;
 
     const n = frozen ? 0 : entities.length;
     entitySnapshot.length = n;
@@ -310,7 +329,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     for (let i = 0; i < n; i++) {
       const e = entitySnapshot[i];
       try {
-        e.update(dt, simTime);
+        e.update(simDt, simTime);
       } catch (err) {
         if (!failedEntities.has(e)) {
           failedEntities.add(e);
@@ -320,7 +339,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     }
     entitySnapshot.length = 0;
 
-    particles.update(dt, simTime);
+    particles.update(simDt, simTime);
     stage.update(dt);
     hand.update(dt, frozen);
     renderer.render(scene, camera);
@@ -396,6 +415,8 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     burst,
     shake,
     hitStop,
+    slowMo,
+    zoomPunch,
     onHand(cb) {
       handListeners.push(cb);
       return () => {

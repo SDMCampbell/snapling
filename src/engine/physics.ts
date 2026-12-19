@@ -28,7 +28,8 @@ export function loadJolt(): Promise<JoltApi> {
 
 export interface EnginePhysics extends PhysicsWorld {
   /** Runs as many fixed steps as `dt` allows (accumulator). Returns the number of steps taken. */
-  advance(dt: number): number;
+  /** Advance by dt seconds of real time. scale < 1 = slow motion (smaller steps, one per frame-ish, so it stays smooth). */
+  advance(dt: number, scale?: number): number;
   /** Milliseconds spent in the last advance() call (for the debug overlay). */
   readonly lastStepMs: number;
   /**
@@ -121,19 +122,21 @@ export async function createPhysics(): Promise<EnginePhysics> {
   let accumulator = 0;
   let lastStepMs = 0;
 
-  const advance = (dt: number): number => {
+  const advance = (dt: number, scale = 1): number => {
     const t0 = performance.now();
-    accumulator += dt;
+    const k = Math.max(0.05, Math.min(1, scale));
+    const step = FIXED_DT * k; // slow motion: same number of steps per real second, each shorter
+    accumulator += dt * k;
     let steps = 0;
-    while (accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
-      runAll(pre, FIXED_DT);
-      jolt.Step(FIXED_DT, 1);
-      runAll(post, FIXED_DT);
-      accumulator -= FIXED_DT;
+    while (accumulator >= step - 1e-9 && steps < MAX_SUBSTEPS) {
+      runAll(pre, step);
+      jolt.Step(step, 1);
+      runAll(post, step);
+      accumulator -= step;
       steps++;
     }
     // Spiral-of-death guard: if we're still behind after MAX_SUBSTEPS, drop the backlog.
-    if (accumulator >= FIXED_DT) accumulator = accumulator % FIXED_DT;
+    if (accumulator >= step) accumulator = accumulator % step;
     lastStepMs = performance.now() - t0;
     return steps;
   };

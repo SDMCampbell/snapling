@@ -15,6 +15,8 @@ import { toolIcon } from './toolart';
 import { openKoShare } from './share';
 
 const COMBO_WINDOW_MS = 1500;
+/** The K.O. blow is a finisher: slow motion + a camera punch-in, then the K.O. card. */
+const FINISH = { scale: 0.22, slowMs: 850, zoom: 1.45, zoomMs: 1200, cardMs: 1300 };
 const MAX_POPUPS = 9;
 
 type Words = { soft: string[]; hard: string[] };
@@ -310,7 +312,7 @@ export function createBeatHud(app: App): BeatHud {
     // Tick tools (taser, spray, feather) count once per burst for combo/hits and share one popup.
     if (TICK_KINDS.has(r.kind)) {
       const fresh = tickPopup(r);
-      if (r.ko) { restart(flash, 'is-on'); buzz([40, 60, 80]); setTimeout(() => showKo(), reducedMotion() ? 200 : 900); }
+      if (r.ko) { restart(flash, 'is-on'); buzz([40, 60, 80]); finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : FINISH.cardMs); }
       if (!fresh) return;
     }
     const now = performance.now();
@@ -339,7 +341,18 @@ export function createBeatHud(app: App): BeatHud {
       restart(flash, 'is-on');
       buzz(r.ko ? [40, 60, 80] : 28);
     } else buzz(12);
-    if (r.ko) setTimeout(() => showKo(), reducedMotion() ? 200 : 900);
+    if (r.ko) { finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : FINISH.cardMs); }
+  };
+
+  const finisher = (r: HitResult) => {
+    if (reducedMotion()) return;
+    const g = app.world.game;
+    try {
+      g?.slowMo?.(FINISH.scale, FINISH.slowMs);
+      g?.zoomPunch?.(app.world.avatar?.position ?? r.point, FINISH.zoom, FINISH.zoomMs);
+    } catch { /* cosmetic */ }
+    sfx.finisher();
+    restart(layer, 'is-finish');
   };
 
   // ---- KO banner -----------------------------------------------------------
