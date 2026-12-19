@@ -32,6 +32,7 @@ npm run smoke        # boots the app in local Chrome at phone size and walks eve
 npm run test:beat    # real-app mouse + touch check that punches, slaps and throws land
 npm run test:tools   # every toolbox tool used on the real creature (mouse + touch), status effects, wet+zap combo
 npm run test:versions # after a build: every version snapshot boots, and the in-game timeline works
+npm run test:deploy  # a returning player's first launch after a new deploy loads the new version
 ```
 Module harnesses (run `npx vite` and open the page): `src/engine/dev/`, `src/capture/dev/`, `src/avatar/dev/`.
 
