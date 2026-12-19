@@ -10,10 +10,10 @@
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 10,
-  "strongest_version": 10,
+  "last_completed_version": 11,
+  "strongest_version": 11,
   "in_progress_round": null,
-  "next_round_brief": "Strongest: v10 = v9 (voice, nine-tool belt, fight-back) + a Share button on the K.O. card that makes a 1080x1350 picture of the pulped creature (photographed from the live room, CAUGHT stamp, numbers, ribbon) and shares it (Web Share files) or saves it (v10). v10 taught: capturing the WebGL canvas right after a render works without preserveDrawingBuffer; the K.O. card has no spare width on a 390 px phone (a fourth button truncated the others until Share moved into the Round N row). Protect: hit feel, K.O. loop, coach, decor, belt, voice, fight-back, share. Next (v11, visual-style, could lose): rounds change the hour: Round 1 day, Round 2 sunset, Round 3+ night (wall, floor and frame palettes tween during the ROUND N call; the window shows a low orange sun, then a moon and stars), so each round reads as a new stage. Judge: does the creature still read clearly on the darker rooms, and does it feel like progression rather than a mood dimmer? Discard if contrast or charm suffers.",
+  "next_round_brief": "Strongest: v11 = v10 (voice, nine-tool belt, fight-back, K.O. share card) + rounds change the hour (v11: day, sunset, night palettes tween during the round call; window sky per hour; decor tinted; new creature resets to day). v11 taught: the room palette was already shader uniforms, so a whole new look cost one palette table and a window redraw; the unlit creature reads better on the night wall. Protect: hit feel, K.O. loop, coach, decor, belt, voice, fight-back, share, the hours. Next (v12, polish/juice, a real chance of losing): the K.O. blow as a finisher: time slows to ~20% for 0.7 s and the camera punches in 1.4x on the creature, a low boom under the bell, then the K.O. card. Judge: does the last hit feel like a climax, or does it just delay the card and confuse taps (input mapping ignores zoom)? Discard if it gets in the way. Then the cycle review and the full check.",
   "last_cycle_review": "Cycle 1 (v1-v6), all six kept (v6 a combine). Directions: core-interaction (v1 K.O. rounds with a personal best), onboarding (v2 four-step first-play coach replacing the help card), visual-style (v3 pixel window + WANTED poster with the creature's mugshot), polish (v4 impact lines + decor rattle), layout (v5 phone tool belt), combine (v6 CAUGHT stamp + K.O. tally on the poster). Strongest is v6. What worked: every win either removed something covering the room on a phone (help card, full-room K.O. card, toolbox sheet) or gave the player one clear next action (Round N+1, coach steps, one-tap tools). The room decor turned out to be a cheap carrier for feedback: v4 and v6 both reuse it. Nothing was discarded this cycle, which means the bar was low: the v0 game had obvious friction. Weak spots still open: sound was never audibly checked (WebAudio only verified to not error); no real-device touch test; the coach and belt were tested at 390x844 and 360x640 only; the poster is hidden in very narrow rooms; landscape phone gets no belt. Next cycle should take bigger swings with an honest chance of losing: e.g. a second room/arena, creature reactions with more personality (dodging, taunting between rounds), sound variety per material, or a share card of the K.O.",
   "unverified": [
     "Sound never checked by ear (WebAudio only checked for no errors; v7 voice checked by offline render: levels and spectrogram, not by ear)",
@@ -23,5 +23,5 @@
     "v9: npm run test:tools failed once in four runs after v9 (passed 3 times; failing line not captured); a lunge mid-test may move the creature away from a swipe"
   ],
   "next_run_starting_brief": null,
-  "updated": "2026-12-18T20:00:05-05:00"
+  "updated": "2026-12-18T20:09:44-05:00"
 }

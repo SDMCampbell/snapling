@@ -4,7 +4,7 @@ import { LAYER_NON_MOVING, type CreateRoom, type Entity } from '../core/contract
 import {
   getRoomBounds, getStageFrame, getStageView, onRoomBoundsChange, type RoomBounds,
 } from '../engine/bounds';
-import { ROOM_PALETTE, createRoomMaterial } from './material';
+import { ROOM_PALETTE, ROOM_TIMES, blendRoomPalette, createRoomMaterial, type RoomPalette, type RoomTime } from './material';
 import { createDecor, type Decor } from './decor';
 import type { VoxelModel } from '../core/contracts';
 
@@ -22,6 +22,23 @@ export function setRoomKos(n: number): void {
   posterKos = n;
   try { liveDecor?.setKos(n); } catch (e) { console.warn('[room] kos:', e); }
 }
+/** Time of day for the live room (rounds: day -> dusk -> night); the room tweens to it. */
+let roomTime: RoomTime = 'day';
+let liveSetTime: ((t: RoomTime) => void) | null = null;
+export function setRoomTime(t: RoomTime): void {
+  if (!ROOM_TIMES[t]) return;
+  roomTime = t;
+  try { liveSetTime?.(t); } catch (e) { console.warn('[room] time:', e); }
+}
+export function getRoomTime(): RoomTime { return roomTime; }
+/** Decor tint per time (multiplies the window + poster so they sit in the room's light). */
+const DECOR_TINT: Record<RoomTime, number> = { day: 0xffffff, dusk: 0xfff0e6, night: 0xc9c4ec };
+const LIGHT: Record<RoomTime, { hemi: number; key: number; shadow: number }> = {
+  day: { hemi: 0xfff6f0, key: 0xfff3e8, shadow: 0x6e3448 },
+  dusk: { hemi: 0xffe7d8, key: 0xffd9b8, shadow: 0x7a3a3e },
+  night: { hemi: 0xd8d6ff, key: 0xc8c4ff, shadow: 0x1e1840 },
+};
+
 export function setRoomPoster(model: VoxelModel | null): void {
   posterKos = 0;
   posterModel = model;
@@ -169,12 +186,33 @@ export const createRoom: CreateRoom = (game) => {
 
   const prevBg = scene.background;
   scene.background = new THREE.Color(ROOM_PALETTE.frame);
+  const bg = scene.background;
+
+  // --- Time of day: blend palettes over ~1.2 s (instant when the room is first built) --------
+  let from: RoomPalette = ROOM_TIMES[roomTime], to: RoomPalette = from, k = 1;
+  const applyTime = (t: number) => {
+    blendRoomPalette(backMat, from, to, t);
+    bg.setHex(from.frame).lerp(new THREE.Color(to.frame), t);
+  };
+  const setTime = (t: RoomTime) => {
+    // start from where the blend is now
+    const cur = {} as RoomPalette;
+    const ca = new THREE.Color(), cb = new THREE.Color();
+    for (const key of Object.keys(from) as (keyof RoomPalette)[]) { ca.setHex(from[key]); cb.setHex(to[key]); cur[key] = ca.lerp(cb, k).getHex(); }
+    from = cur; to = ROOM_TIMES[t]; k = 0;
+    decor.setTime(t, DECOR_TINT[t]);
+    hemi.color.setHex(LIGHT[t].hemi); key.color.setHex(LIGHT[t].key); shadowMat.color.setHex(LIGHT[t].shadow);
+  };
+  liveSetTime = setTime;
+  applyTime(1);
+  if (roomTime !== 'day') { decor.setTime(roomTime, DECOR_TINT[roomTime]); hemi.color.setHex(LIGHT[roomTime].hemi); key.color.setHex(LIGHT[roomTime].key); shadowMat.color.setHex(LIGHT[roomTime].shadow); }
 
   let disposed = false;
   const room: Entity = {
     object3d: group,
     update(dt) {
       decor.update(dt);
+      if (k < 1) { k = Math.min(1, k + dt / 1.2); const e = k * k * (3 - 2 * k); applyTime(e); if (k >= 1) applyTime(1); }
     },
     dispose() {
       if (disposed) return;
@@ -185,11 +223,12 @@ export const createRoom: CreateRoom = (game) => {
       backMat.dispose();
       decor.dispose();
       if (liveDecor === decor) liveDecor = null;
+      if (liveSetTime === setTime) liveSetTime = null;
       shadowMat.dispose();
       key.shadow.map?.dispose();
       key.dispose();
       hemi.dispose();
-      if (scene.background instanceof THREE.Color && scene.background.getHex() === ROOM_PALETTE.frame) {
+      if (scene.background === bg) {
         scene.background = prevBg;
       }
       group.removeFromParent();

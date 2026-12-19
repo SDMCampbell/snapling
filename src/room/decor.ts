@@ -46,7 +46,8 @@ function makeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
 }
 
 const WIN_W = 40, WIN_H = 46;
-function drawWindow(g: CanvasRenderingContext2D) {
+export type WindowTime = 'day' | 'dusk' | 'night';
+function drawWindow(g: CanvasRenderingContext2D, time: WindowTime = 'day') {
   g.clearRect(0, 0, WIN_W, WIN_H);
   const fx = 5, fw = WIN_W - 10, fy = 1, fh = WIN_H - 7; // frame box (curtains overlap the sides)
   // outline + cream frame
@@ -54,19 +55,41 @@ function drawWindow(g: CanvasRenderingContext2D) {
   g.fillStyle = '#fff6ee'; g.fillRect(fx + 1, fy + 1, fw - 2, fh - 2);
   // sky (banded, pale), inside the frame
   const sx = fx + 3, sy = fy + 3, sw = fw - 6, shh = fh - 6;
-  const bands = ['#bfe3fb', '#cdeafc', '#dbf0fd', '#e8f6fe'];
+  const bands = time === 'night' ? ['#2c2a5e', '#353370', '#3f3c80', '#4a468e']
+    : time === 'dusk' ? ['#ffb08a', '#ffc39a', '#ffd3ab', '#ffe2bd']
+      : ['#bfe3fb', '#cdeafc', '#dbf0fd', '#e8f6fe'];
   bands.forEach((c, i) => { g.fillStyle = c; g.fillRect(sx, sy + Math.floor((shh * i) / bands.length), sw, Math.ceil(shh / bands.length)); });
-  // sun peeking in the top-right pane
-  g.fillStyle = '#ffe58a'; g.fillRect(sx + sw - 8, sy + 2, 5, 5); g.fillRect(sx + sw - 9, sy + 3, 7, 3); g.fillRect(sx + sw - 7, sy + 1, 3, 7);
-  g.fillStyle = '#ffd23f'; g.fillRect(sx + sw - 7, sy + 3, 3, 3);
-  // clouds
-  const cloud = (x: number, y: number, w: number) => {
-    g.fillStyle = '#ffffff';
+  const cloud = (x: number, y: number, w: number, fill = '#ffffff', shade = '#e3eef8') => {
+    g.fillStyle = fill;
     g.fillRect(x, y + 2, w, 3); g.fillRect(x + 2, y, Math.max(3, w - 6), 3); g.fillRect(x + 1, y + 1, w - 2, 3);
-    g.fillStyle = '#e3eef8'; g.fillRect(x + 1, y + 4, w - 2, 1);
+    g.fillStyle = shade; g.fillRect(x + 1, y + 4, w - 2, 1);
   };
-  cloud(sx + 2, sy + 6, 11);
-  cloud(sx + sw - 13, sy + shh - 12, 10);
+  if (time === 'night') {
+    // stars + a crescent moon in the top-right pane
+    g.fillStyle = '#fff6c8';
+    for (const [x, y] of [[2, 3], [9, 9], [5, 15], [12, 2], [3, 24], [11, 28], [20, 25], [24, 31], [6, 33], [17, 16]]) g.fillRect(sx + x, sy + y, 1, 1);
+    g.fillStyle = '#fff1a8'; g.fillRect(sx + sw - 9, sy + 2, 5, 7); g.fillRect(sx + sw - 10, sy + 3, 7, 5);
+    g.fillStyle = bands[0]; g.fillRect(sx + sw - 7, sy + 2, 4, 5); g.fillRect(sx + sw - 6, sy + 3, 4, 4); // bite: crescent
+    cloud(sx + sw - 13, sy + shh - 12, 10, '#5b578f', '#4a467e');
+  } else if (time === 'dusk') {
+    // big low sun sinking behind the sill, lilac clouds
+    const scx = sx + 10, r = 7;
+    for (let dy = 1; dy <= r; dy++) {
+      const hw = Math.round(Math.sqrt(r * r - (dy - 0.5) * (dy - 0.5)));
+      g.fillStyle = dy > r - 2 ? '#ff7a50' : '#ff9a5c';
+      g.fillRect(scx - hw, sy + shh - dy, hw * 2, 1);
+    }
+    g.fillStyle = '#ffc070'; g.fillRect(scx - 3, sy + shh - 3, 6, 3); // hot core
+    g.fillStyle = 'rgba(255,122,80,0.35)'; g.fillRect(sx, sy + shh - 1, sw, 1); // glow along the horizon
+    cloud(sx + 2, sy + 6, 11, '#f5c6e6', '#e3a9cf');
+    cloud(sx + sw - 13, sy + 14, 10, '#f5c6e6', '#e3a9cf');
+  } else {
+    // sun peeking in the top-right pane
+    g.fillStyle = '#ffe58a'; g.fillRect(sx + sw - 8, sy + 2, 5, 5); g.fillRect(sx + sw - 9, sy + 3, 7, 3); g.fillRect(sx + sw - 7, sy + 1, 3, 7);
+    g.fillStyle = '#ffd23f'; g.fillRect(sx + sw - 7, sy + 3, 3, 3);
+    cloud(sx + 2, sy + 6, 11);
+    cloud(sx + sw - 13, sy + shh - 12, 10);
+  }
   // muntins (cross)
   g.fillStyle = '#fff6ee';
   g.fillRect(sx + Math.floor(sw / 2) - 1, sy, 2, shh);
@@ -175,6 +198,8 @@ export interface Decor {
   setPoster(model: VoxelModel | null): void;
   /** K.O.s this session for the poster's creature: stamps CAUGHT (and tally marks) with a thump. */
   setKos(kos: number): void;
+  /** Time of day: redraws the window's sky and dims the decor to match the room. */
+  setTime(time: WindowTime, tint: number): void;
   /** A hit landed at world x with this strength (0..1): nearby decor jumps and rattles. */
   impact(strength: number, x: number, wall: boolean): void;
   /** Spring the rattle back to rest (call every frame). */
@@ -261,6 +286,10 @@ export function createDecor(): Decor {
         m.position.y = st.baseY + st.y;
         m.rotation.z = st.r;
       }
+    },
+    setTime(time, tint) {
+      drawWindow(win.g, time); win.tex.needsUpdate = true;
+      win.mat.color.setHex(tint); poster.mat.color.setHex(tint);
     },
     setPoster(model) {
       posterModel = model;

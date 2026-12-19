@@ -1,5 +1,5 @@
 {
-  "current_best": 10,
+  "current_best": 11,
   "versions": [
     {
       "version": 0,
@@ -131,6 +131,18 @@
       "featured": true,
       "note": "The K.O. was gone the moment you pressed Round 2. Now a Share button sits beside Round N: it photographs the pulped creature right where it lies, frames it as a tilted evidence photo with a red CAUGHT stamp, adds the round’s numbers (and a FIRST K.O. or NEW BEST ribbon) and shows a preview. Share hands the 1080x1350 PNG to the phone’s share sheet (Web Share API); desktops get Save. Everything is drawn on the device; nothing is uploaded.",
       "path": "versions/v10/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 11,
+      "cycle": 2,
+      "title": "Rounds change the hour: day, sunset, night",
+      "direction": "visual-style",
+      "hypothesis": "A player sees the room change with each round (Round 2 at sunset, Round 3 and on at night, with the window showing a setting sun, then a moon and stars), so each round reads as a new stage and the evening of venting has a visible arc, while the creature stays as easy to read as in daylight.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "Every round used to happen in the same sunny room. Now the room’s palette tweens during the ROUND N / FIGHT! call: Round 2 is a peach sunset (a low sun sinks behind the window sill, lilac clouds), Round 3 onward is a lavender night (moon, stars, cooler lights and shadows, decor dimmed to match). The creature is unlit pixel art, so it pops even more at night. A new creature starts back in daylight.",
+      "path": "versions/v11/index.html",
       "date": "2026-12-18"
     }
   ]

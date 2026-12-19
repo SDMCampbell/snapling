@@ -39,6 +39,7 @@ export function createPlay(app: App): Screen {
   const hud = createBeatHud(app);
   const fight = createFightFx(app, bubble);
   const COMEBACKS = ["I'm back! That was a warm-up.", "Round {n}? I've been training!", 'Ha! Missed me?', 'Again? Fine. Bring it!', "Didn't even hurt. Much."];
+  hud.onRound((n) => app.world.setRound(n));
   hud.onRound((n) => setTimeout(() => {
     if (app.current === 'play') bubble.say(COMEBACKS[(n - 2) % COMEBACKS.length].replace('{n}', String(n)), 2600, { mood: 'angry' });
   }, 1300));
@@ -139,7 +140,7 @@ export function createPlay(app: App): Screen {
   const renderStatus = () => {
     const w = app.world;
     nameText.textContent = app.creatures.active.name;
-    if (w.avatar !== lastAvatar) { lastAvatar = w.avatar; hud.reset(); }
+    if (w.avatar !== lastAvatar) { lastAvatar = w.avatar; hud.reset(); w.setRound(1); }
     clear(statusBox);
     const live = !!w.avatar;
     bottom.classList.toggle('is-disabled', !live);

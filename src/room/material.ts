@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
 /** Tweakable palette (sRGB hex). Pastel toy-room stage. */
+export type RoomPalette = Record<'wallTop' | 'wallBottom' | 'wallDots' | 'wainscot' | 'wainscotStripe' | 'rail' | 'railShade' | 'baseboard'
+  | 'floorA' | 'floorB' | 'floorGrout' | 'floorLip' | 'frame' | 'frameLight' | 'frameShade' | 'outline', number>;
+
 export const ROOM_PALETTE = {
   wallTop: 0xfbe3da,
   wallBottom: 0xf6d2c6,
@@ -19,6 +22,40 @@ export const ROOM_PALETTE = {
   frameShade: 0xcf8d80,
   outline: 0x7a4552,
 } as const;
+
+/** Time of day: rounds move the room from day to sunset to night (pastel all the way). */
+export type RoomTime = 'day' | 'dusk' | 'night';
+export const ROOM_TIMES: Record<RoomTime, RoomPalette> = {
+  day: ROOM_PALETTE,
+  dusk: {
+    wallTop: 0xffc6a4, wallBottom: 0xf6ad98, wallDots: 0xffd8c0,
+    wainscot: 0xe79a8c, wainscotStripe: 0xeda596, rail: 0xffe4d2, railShade: 0xc8776e, baseboard: 0xffdecc,
+    floorA: 0xe3a07e, floorB: 0xeaaf8d, floorGrout: 0xcd866b, floorLip: 0xba715f,
+    frame: 0xe08a84, frameLight: 0xeea69c, frameShade: 0xbd6c68, outline: 0x6e3a4a,
+  },
+  night: {
+    wallTop: 0x6e6aa8, wallBottom: 0x7d74b0, wallDots: 0x8c86c2,
+    wainscot: 0x655d9c, wainscotStripe: 0x6e66a6, rail: 0xa7a1d8, railShade: 0x4b447e, baseboard: 0x9c95d0,
+    floorA: 0x8b709f, floorB: 0x987daa, floorGrout: 0x6d5585, floorLip: 0x5b4572,
+    frame: 0x5a5494, frameLight: 0x7672b2, frameShade: 0x433d78, outline: 0x2e2650,
+  },
+};
+
+const UNIFORM_OF: Record<keyof RoomPalette, string> = {
+  wallTop: 'uWallTop', wallBottom: 'uWallBottom', wallDots: 'uWallDots', wainscot: 'uWainscot', wainscotStripe: 'uWainscotStripe',
+  rail: 'uRail', railShade: 'uRailShade', baseboard: 'uBaseboard', floorA: 'uFloorA', floorB: 'uFloorB', floorGrout: 'uFloorGrout',
+  floorLip: 'uFloorLip', frame: 'uFrame0', frameLight: 'uFrameLight', frameShade: 'uFrameShade', outline: 'uOutline',
+};
+const ca = new THREE.Color(), cb = new THREE.Color();
+/** Set the backdrop's colours to a blend of two palettes (t = 0 -> a, 1 -> b). */
+export function blendRoomPalette(mat: THREE.ShaderMaterial, a: RoomPalette, b: RoomPalette, t: number): void {
+  for (const k of Object.keys(UNIFORM_OF) as (keyof RoomPalette)[]) {
+    const u = mat.uniforms[UNIFORM_OF[k]];
+    if (!u) continue;
+    ca.setHex(a[k]); cb.setHex(b[k]);
+    (u.value as THREE.Color).copy(ca).lerp(cb, t);
+  }
+}
 
 const vertexShader = /* glsl */ `
 varying vec2 vWorld;

@@ -38,6 +38,9 @@ export interface World {
   onFight(cb: (p: FightPhase) => void): () => void;
   /** Hand gestures from the engine (grab, throw, swing, punch, whiff). */
   onHand(cb: (e: HandEvent) => void): () => void;
+  /** The room's time of day follows the round: 1 = day, 2 = sunset, 3+ = night. */
+  setRound(round: number): void;
+  readonly roomTime: 'day' | 'dusk' | 'night';
   /** Restore the creature to fresh. Returns false if the avatar can't heal. */
   heal(): boolean;
   /** The toolbox (engine list when available, else the UI's fallback list). */
@@ -73,6 +76,8 @@ export function createWorld(stage: HTMLElement): World {
   let setRoomPoster: ((m: VoxelModel | null) => void) | null = null;
   let roomImpact: ((strength: number, kind: string, x: number) => void) | null = null;
   let setRoomKos: ((n: number) => void) | null = null;
+  let setRoomTime: ((t: 'day' | 'dusk' | 'night') => void) | null = null;
+  let roomTime: 'day' | 'dusk' | 'night' = 'day';
   let kos = 0; // K.O.s of the current creature this session (stamped on the WANTED poster)
   let avatar: Avatar | null = null;
   let avatarError: unknown = null;
@@ -128,6 +133,8 @@ export function createWorld(stage: HTMLElement): World {
         setRoomPoster = roomMod.setRoomPoster;
         roomImpact = roomMod.roomImpact;
         setRoomKos = roomMod.setRoomKos;
+        setRoomTime = roomMod.setRoomTime;
+        if (roomTime !== 'day') setRoomTime(roomTime);
       } catch (err) {
         // A missing room is survivable: the creature can still be shown.
         console.warn('[ui] room failed:', err);
@@ -273,6 +280,13 @@ export function createWorld(stage: HTMLElement): World {
     onMood(cb) { moodCbs.add(cb); return () => moodCbs.delete(cb); },
     onHit(cb) { hitCbs.add(cb); return () => hitCbs.delete(cb); },
     onFight(cb) { fightCbs.add(cb); return () => fightCbs.delete(cb); },
+    setRound(round) {
+      const t = round >= 3 ? 'night' : round === 2 ? 'dusk' : 'day';
+      if (t === roomTime) return;
+      roomTime = t;
+      try { setRoomTime?.(t); } catch { /* cosmetic */ }
+    },
+    get roomTime() { return roomTime; },
     onHand(cb) { handCbs.add(cb); return () => handCbs.delete(cb); },
     heal() {
       if (!avatar || typeof avatar.heal !== 'function') return false;
