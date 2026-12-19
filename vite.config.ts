@@ -22,10 +22,28 @@ function dropBundledOrtWasm(): Plugin {
 
 // `npm run dev`        -> http://localhost:5173 (desktop testing, Playwright)
 // `npm run dev:phone`  -> https://<lan-ip>:5173 (camera + PWA need HTTPS on phones)
+/**
+ * Dev server only: /versions/v<N>/ (as the timeline and the snapshot badges link it) would fall
+ * back to the live game's index.html; serve the snapshot page instead, as production does.
+ */
+function serveVersionSnapshots(): Plugin {
+  return {
+    name: 'snapling:serve-version-snapshots',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const m = req.url?.match(/^\/versions\/(v\d+)\/(\?.*)?$/);
+        if (m) req.url = `/versions/${m[1]}/index.html${m[2] ?? ''}`;
+        next();
+      });
+    },
+  };
+}
+
 // `npm run build`      -> dist/ (deployed to Cloudflare Workers static assets, see wrangler.jsonc)
 // `npm run snapshot`   -> mode 'snapshot': a relative-base build saved as public/versions/v<N>/ (scripts/snapshot.mjs)
 export default defineConfig(({ mode }) => ({
-  plugins: [...(mode === 'phone' ? [basicSsl()] : []), dropBundledOrtWasm()],
+  plugins: [...(mode === 'phone' ? [basicSsl()] : []), dropBundledOrtWasm(), serveVersionSnapshots()],
   server: { host: true, port: 5173 },
   preview: { host: true, port: 4173 },
   optimizeDeps: { exclude: ['jolt-physics'] },

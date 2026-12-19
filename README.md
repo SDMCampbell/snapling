@@ -29,8 +29,16 @@ npm run build
 npm run smoke        # boots the app in local Chrome at phone size and walks every screen
 npm run test:beat    # real-app mouse + touch check that punches, slaps and throws land
 npm run test:tools   # every toolbox tool used on the real creature (mouse + touch), status effects, wet+zap combo
+npm run test:versions # after a build: every version snapshot boots, and the in-game timeline works
 ```
 Module harnesses (run `npx vite` and open the page): `src/engine/dev/`, `src/capture/dev/`, `src/avatar/dev/`.
+
+## Refinement runs (Agile Loops)
+The game is refined in versioned build, test and decide rounds. Every version stays playable at
+`/versions/v<N>/` and on the in-game timeline ("Versions" on the home screen). Start with
+`docs/HANDOFF-AGILE-LOOPS-RUN-1.md` (where run 1 ended and the brief for the next run), then
+`docs/AGILE-LOOPS.md` (how a cycle is run). State: `iteration-state.json`; history:
+`public/versions/timeline.json`; new snapshot: `npm run snapshot -- <N> "title"`.
 
 ## Layout
 See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contracts.ts` for the shared interfaces.

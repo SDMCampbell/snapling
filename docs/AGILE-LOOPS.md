@@ -27,7 +27,8 @@ Read them first. This file only adds what is specific to Snapling.
   `public/versions/v<N>/index.html` and adds changed chunks to the shared `public/versions/assets/` pool.
   Never edit an old snapshot.
 - `npm run build && npm run test:versions` opens every timeline entry from a production build and checks
-  that it boots.
+  that it boots, then walks the in-game timeline viewer (preselect, next, open, back to latest, return to
+  best) at desktop and phone size.
 - The in-game timeline viewer (built before round 1) reads `/versions/timeline.json`. The live game at `/`
   is always the strongest version, so "return to best" means going to `/`.
 
@@ -39,6 +40,10 @@ Read them first. This file only adds what is specific to Snapling.
   browser. Put screenshots and scratch scripts in `tests/out/` (gitignored); look at the screenshots.
 - Play it: create the demo creature (or upload `tests/fixtures/real-synth/*.jpg`), hit it with the hand
   and several tools, check sound and reactions, check the keyboard path through the menus.
+- Baselines: to compare with an older version, serve that version's commit from a git worktree on its
+  own port (snapshots have no `window.__snapling` hooks, so bots can't drive them). In dev, a snapshot
+  opens at `/versions/v<N>/` with the trailing slash (before 2026-12-19 that URL silently served the live
+  game, which made some cycle 4 comparisons compare the new code with itself).
 - Every round: `npm run typecheck` and `npm test` must pass. Run the e2e suites the change touches
   (`npm run smoke`, `npm run test:beat`, `npm run test:tools`). At the end of the cycle all of them must
   pass, plus `npm run build` and `npm run test:versions`. Update a test only when the experiment changed
