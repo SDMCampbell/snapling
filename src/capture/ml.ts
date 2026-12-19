@@ -1,92 +1,161 @@
 /**
  * On-device subject segmentation (transformers.js 4.x), worker only. 2D needs no depth model.
  *
- * Models (pick with MlConfig.segModel; default 'auto' = IS-Net fp16 on WebGPU+f16, else U^2-Net-p):
- *   - 'BritishWerewolf/U-2-Netp'   U^2-Net-p salient-object model, 4.6 MB fp32, Apache-2.0.
+ * Which model runs is decided in models.ts (chooseModel): the small U^2-Net-p everywhere by default,
+ * IS-Net fp16 only when the player opted in to the "Sharper cut-out" (WebGPU + shader-f16).
+ *   - 'BritishWerewolf/U-2-Netp'   U^2-Net-p salient-object model, 4.4 MB fp32, Apache-2.0.
  *       Not a transformers.js model type, so it is loaded as a generic single-session model and
  *       pre/post-processed here (320x320 input, ImageNet normalisation, sigmoid map output).
- *   - 'onnx-community/ISNet-ONNX'   IS-Net (DIS general use), fp16 88 MB / q8 44 MB. HF card: AGPL-3.0.
+ *   - 'onnx-community/ISNet-ONNX'   IS-Net (DIS general use), fp16 84 MB / q8 42 MB. HF card: AGPL-3.0.
  *   - 'briaai/RMBG-1.4'             IS-Net trained by BRIA, same sizes; non-commercial licence.
  *   - 'onnx-community/ormbg-ONNX'   IS-Net, Apache-2.0, weaker on non-human subjects.
- * Models are cached in module scope; model files are cached by transformers.js in the browser
- * Cache API (works offline after the first run).
+ * Loaded models are cached in module scope (a warm-up and a later photo share one load); model
+ * files and the ONNX runtime wasm are cached by transformers.js in the browser Cache API.
+ *
+ * Download progress is tracked per file in one shared table (model files through transformers.js
+ * progress callbacks, the runtime wasm through a counting env.fetch), so a photo that arrives while
+ * the warm-up is still downloading shows the real bytes instead of starting over.
  */
 import { pipeline, env, RawImage, AutoModel, Tensor } from '@huggingface/transformers';
 import type { MlConfig } from './protocol';
 import type { MlOutput, MlRunner } from './core';
+import { chooseModel, detectGpu, downloadProgress, fmtMB, isModelCached, RUNTIME_MB, RUNTIME_RAW_BYTES, type ModelChoice } from './models';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-export const ML_DEFAULTS = {
-  device: 'auto' as NonNullable<MlConfig['device']>,
-  /**
-   * 'auto': IS-Net fp16 (88 MB, best cutouts on the photo-like set) when WebGPU with shader-f16 is
-   * available (~0.2 s per photo on a desktop GPU); otherwise U^2-Net-p (4.6 MB), which is fast
-   * enough on WASM. See src/capture/dev/eval.mjs for the comparison.
-   */
-  segModel: 'auto',
-};
-const QUALITY_MODEL = 'onnx-community/ISNet-ONNX';
-const LIGHT_MODEL = 'BritishWerewolf/U-2-Netp';
+const MiB = 1048576;
 
-interface ModelInfo {
-  /** 'pipeline' = transformers.js background-removal pipeline; 'u2net' = manual pre/post. */
-  kind: 'pipeline' | 'u2net';
-  /** MB per dtype, for progress messages. */
-  mb: Record<string, number>;
-  /** dtype on WebGPU with shader-f16 / everywhere else. */
-  dtype: { gpu: string; cpu: string };
-  config?: Record<string, unknown>;
+// ---- shared download table ---------------------------------------------------------------------
+type FileBytes = { loaded: number; total: number };
+const files = new Map<string, FileBytes>(); // key: `${modelId}/${file}` or 'runtime', MiB
+const listeners = new Set<() => void>();
+let lastBytesAt = 0;
+const touched = (key: string, loaded: number, total: number) => {
+  files.set(key, { loaded, total });
+  lastBytesAt = Date.now();
+  for (const l of listeners) l();
+};
+
+/** Runtime wasm: count streamed (uncompressed) bytes and report them as transfer MiB. */
+let runtimeLoaded = false;
+const baseFetch = env.fetch.bind(env);
+env.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const res = await baseFetch(input as never, init as never) as Response;
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+  if (!/\.wasm(\?|$)/.test(url) || !res.ok || !res.body) return res;
+  // Content-Length is the transfer size; the stream gives uncompressed bytes. A length well under the
+  // raw wasm size means it came compressed, so scale the streamed bytes by the raw size instead.
+  const len = Number(res.headers.get('content-length')) || 0;
+  const raw = len > RUNTIME_RAW_BYTES * 0.6 ? len : RUNTIME_RAW_BYTES;
+  const total = len ? len / MiB : RUNTIME_MB;
+  let seen = 0;
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, ctl) {
+      seen += chunk.byteLength;
+      touched('runtime', Math.min(total, (seen / raw) * total), total);
+      ctl.enqueue(chunk);
+    },
+    flush() { touched('runtime', total, total); },
+  });
+  return new Response(res.body.pipeThrough(counter), { status: res.status, statusText: res.statusText, headers: res.headers });
+}) as typeof env.fetch;
+
+/** Is the runtime wasm already in transformers.js's cache (or loaded in this worker)? */
+async function runtimeCached(): Promise<boolean> {
+  if (runtimeLoaded) return true;
+  try {
+    const url = (env.backends.onnx as { wasm?: { wasmPaths?: { wasm?: string } | string } }).wasm?.wasmPaths;
+    const wasm = typeof url === 'object' ? url?.wasm : undefined;
+    if (!wasm || typeof caches === 'undefined') return false;
+    return !!(await (await caches.open(env.cacheKey)).match(wasm));
+  } catch { return false; }
 }
-
-const MODELS: Record<string, ModelInfo> = {
-  'BritishWerewolf/U-2-Netp': { kind: 'u2net', mb: { fp32: 4.6 }, dtype: { gpu: 'fp32', cpu: 'fp32' }, config: { model_type: 'isnet' } },
-  'onnx-community/ISNet-ONNX': { kind: 'pipeline', mb: { fp16: 88, q8: 44, fp32: 176 }, dtype: { gpu: 'fp16', cpu: 'q8' } },
-  'briaai/RMBG-1.4': { kind: 'pipeline', mb: { fp16: 88, q8: 44, fp32: 176 }, dtype: { gpu: 'fp16', cpu: 'q8' }, config: { model_type: 'isnet' } },
-  'onnx-community/ormbg-ONNX': { kind: 'pipeline', mb: { fp16: 88, q8: 44, fp32: 176 }, dtype: { gpu: 'fp16', cpu: 'q8' } },
-};
 
 type AnyModel = (...args: unknown[]) => Promise<unknown>;
 const cache = new Map<string, Promise<AnyModel>>();
+const ready = new Set<string>(); // loads that finished (cache may also hold in-flight ones)
+const keyOf = (c: ModelChoice) => `${c.id}|${c.dtype}|${c.device}`;
 
-let gpuInfo: Promise<{ ok: boolean; f16: boolean }> | null = null;
-function detectGpu(): Promise<{ ok: boolean; f16: boolean }> {
-  if (!gpuInfo) {
-    gpuInfo = (async () => {
-      try {
-        const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } }).gpu;
-        if (!gpu) return { ok: false, f16: false };
-        const adapter = await gpu.requestAdapter();
-        if (!adapter) return { ok: false, f16: false };
-        return { ok: true, f16: adapter.features.has('shader-f16') };
-      } catch {
-        return { ok: false, f16: false };
-      }
-    })();
-  }
-  return gpuInfo;
-}
-
-function load(id: string, info: ModelInfo, dtype: string, device: 'webgpu' | 'wasm', onBytes: (file: string, loaded: number, total: number) => void): Promise<AnyModel> {
-  const key = `${id}|${dtype}|${device}`;
+function load(c: ModelChoice): Promise<AnyModel> {
+  const key = keyOf(c);
   let p = cache.get(key);
   if (!p) {
     const opts = {
-      ...(info.config ? { config: info.config as never } : {}),
-      device,
-      dtype: dtype as never,
+      ...(c.info.config ? { config: c.info.config as never } : {}),
+      device: c.device,
+      dtype: c.dtype as never,
       progress_callback: (e: { status: string; file?: string; loaded?: number; total?: number }) => {
-        if (e.status === 'progress' && e.file && e.total) onBytes(`${id}/${e.file}`, e.loaded ?? 0, e.total);
+        if (e.status === 'progress' && e.file && e.total) touched(`${c.id}/${e.file}`, (e.loaded ?? 0) / MiB, e.total / MiB);
       },
     };
-    p = (info.kind === 'pipeline'
-      ? pipeline('background-removal', id, opts)
-      : AutoModel.from_pretrained(id, opts)) as unknown as Promise<AnyModel>;
-    p.catch(() => cache.delete(key));
+    p = (c.info.kind === 'pipeline'
+      ? pipeline('background-removal', c.id, opts)
+      : AutoModel.from_pretrained(c.id, opts)) as unknown as Promise<AnyModel>;
+    p.then(() => { runtimeLoaded = true; ready.add(key); }, () => cache.delete(key));
     cache.set(key, p);
   }
   return p;
+}
+
+async function choose(cfg: MlConfig): Promise<ModelChoice> {
+  const gpu = await detectGpu();
+  const wantsSharp = cfg.segModel === 'sharp-if-cached';
+  return chooseModel(cfg, gpu, wantsSharp ? await isModelCached(chooseModel({ ...cfg, segModel: 'sharp' }, gpu)) : false);
+}
+
+/**
+ * Load (download on first run) with live byte progress and a stall watchdog. Several callers may
+ * wait on the same load; each gets progress over what is still needed when it started waiting.
+ */
+async function loadWithProgress(c: ModelChoice, emit: MlProgress): Promise<{ model: AnyModel; ms: number }> {
+  const loaded = ready.has(keyOf(c));
+  const [modelCached, rtCached] = loaded ? [true, true] : await Promise.all([isModelCached(c), runtimeCached()]);
+  const expectMB = (modelCached ? 0 : c.mb) + (rtCached ? 0 : RUNTIME_MB);
+  const name = c.sharp ? 'the sharper cutter' : 'the cutter';
+  const mine = () => [...files].filter(([k]) => k === 'runtime' ? !rtCached : !modelCached && k.startsWith(`${c.id}/`)).map(([, v]) => v);
+  let lastEmit = 0;
+  const report = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastEmit < 150) return;
+    lastEmit = now;
+    const d = downloadProgress(mine(), expectMB);
+    if (d.loadedMB < 0.05) return;
+    emit(d.frac, `Downloading ${name} (${fmtMB(d.loadedMB)} / ${fmtMB(d.totalMB)} MB, one-time)`, { loaded: Math.round(d.loadedMB * MiB), total: Math.round(d.totalMB * MiB) });
+  };
+  emit(0, expectMB > 0 ? `Downloading ${name} (${fmtMB(expectMB)} MB, one-time)` : `Waking up ${name}`, expectMB > 0 ? { loaded: 0, total: Math.round(expectMB * MiB) } : undefined);
+  const t0 = performance.now();
+  const loading = load(c);
+  listeners.add(report);
+  report(true); // a warm-up may already be part-way
+  let iv = 0;
+  try {
+    const started = Date.now();
+    const watchdog = new Promise<never>((_, reject) => {
+      iv = setInterval(() => {
+        // Stalled = nothing arrived for 45 s while one of our files is part-way (or none has started
+        // 45 s in). Cached loads and session start-up after the download never trip this.
+        if (expectMB <= 0) return;
+        const fs = mine();
+        const waiting = fs.length === 0 || fs.some((f) => f.loaded < f.total);
+        if (waiting && Date.now() - Math.max(lastBytesAt, started) > 45000) reject(new Error('model download stalled'));
+      }, 1000) as unknown as number;
+    });
+    const model = await Promise.race([loading, watchdog]);
+    return { model, ms: performance.now() - t0 };
+  } finally {
+    clearInterval(iv);
+    listeners.delete(report);
+  }
+}
+
+type MlProgress = (frac: number, message: string, bytes?: { loaded: number; total: number }) => void;
+
+/** Warm-up: resolve the model this config would use and load it (download + session), no inference. */
+export async function warmMl(cfg: MlConfig): Promise<string> {
+  const c = await choose(cfg);
+  await loadWithProgress(c, () => {});
+  return `${c.id.split('/')[1]} ${c.device}/${c.dtype}`;
 }
 
 /** U^2-Net(-p): 320x320, rescale by max, ImageNet mean/std; output d0 (sigmoid), min-max normalised. */
@@ -127,46 +196,13 @@ async function runU2Net(model: AnyModel, img: { width: number; height: number; p
 }
 
 export const runMl: MlRunner = async (img, cfg, emit, check) => {
-  const gpu = await detectGpu();
-  let id = cfg.segModel ?? ML_DEFAULTS.segModel;
-  if (id === 'auto') id = gpu.ok && gpu.f16 && cfg.device !== 'wasm' && cfg.segDevice !== 'wasm' ? QUALITY_MODEL : LIGHT_MODEL;
-  const info: ModelInfo = MODELS[id] ?? { kind: 'pipeline', mb: {}, dtype: { gpu: 'fp16', cpu: 'q8' } };
-  const want = cfg.segDevice ?? cfg.device ?? ML_DEFAULTS.device;
-  // IS-Net q8 is slow everywhere (~5 s desktop); fp16 on WebGPU is ~0.2 s. U2-Netp is small enough for either.
-  const useGpu = want === 'webgpu' ? gpu.ok : want === 'wasm' ? false : gpu.ok && (info.kind === 'u2net' || gpu.f16);
-  const device: 'webgpu' | 'wasm' = useGpu ? 'webgpu' : 'wasm';
-  const dtype = cfg.segDtype ?? (useGpu && gpu.f16 ? info.dtype.gpu : info.dtype.cpu);
-  const mb = info.mb[dtype] ?? 30;
-  const mbText = mb < 10 ? mb.toFixed(1) : String(Math.round(mb));
+  const c = await choose(cfg);
+  const { info } = c;
 
-  // ---- load (download on first run) with byte progress + a stall watchdog --------------------
-  const files = new Map<string, { loaded: number; total: number }>();
-  let lastBytes = Date.now(), lastEmit = 0, downloading = false;
-  const onBytes = (file: string, loaded: number, total: number) => {
-    files.set(file, { loaded, total });
-    lastBytes = Date.now();
-    downloading = true;
-    if (lastBytes - lastEmit < 150) return;
-    lastEmit = lastBytes;
-    let l = 0, t = 0;
-    for (const f of files.values()) { l += f.loaded; t += f.total; }
-    const expected = Math.max(t, mb * 1e6);
-    emit({
-      stage: 'loading-models', progress: 0.05 + 0.4 * Math.min(1, l / expected),
-      message: `Downloading the cutter (${(l / 1e6).toFixed(1)} / ${(expected / 1e6).toFixed(1)} MB, one-time)`,
-    });
-  };
-  emit({ stage: 'loading-models', progress: 0.05, message: `Waking up the cutter (${mbText} MB on first run)` });
-  const t0 = performance.now();
-  const loading = load(id, info, dtype, device, onBytes);
-  const watchdog = new Promise<never>((_, reject) => {
-    const iv = setInterval(() => {
-      if (downloading && Date.now() - lastBytes > 45000) { clearInterval(iv); reject(new Error('model download stalled')); }
-    }, 1000);
-    loading.finally(() => clearInterval(iv)).catch(() => {});
-  });
-  const model = await Promise.race([loading, watchdog]);
-  const timings: Record<string, number> = { load: performance.now() - t0 };
+  // ---- load (download on first run) ----------------------------------------------------------
+  const { model, ms } = await loadWithProgress(c, (frac, message, bytes) =>
+    emit({ stage: 'loading-models', progress: 0.05 + 0.4 * frac, message, ...(bytes ? { bytes } : {}) }));
+  const timings: Record<string, number> = { load: ms };
   check();
 
   // ---- segmentation --------------------------------------------------------------------------
@@ -186,6 +222,6 @@ export const runMl: MlRunner = async (img, cfg, emit, check) => {
   }
   timings.segment = performance.now() - t1;
   check();
-  const result: MlOutput = { mask, timings, device: `${id.split('/')[1]} ${device}/${dtype}` };
+  const result: MlOutput = { mask, timings, device: `${c.id.split('/')[1]} ${c.device}/${c.dtype}` };
   return result;
 };

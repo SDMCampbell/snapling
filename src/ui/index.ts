@@ -11,6 +11,7 @@ import { BEAN_ID, createCreatures, withEyes } from './creatures';
 import { openEyeEditor } from './eyeeditor';
 import { errorMessage, h, nextFrame } from './dom';
 import { hardenPage } from './platform';
+import { warmCutter } from './cutter';
 import { createCapture } from './screens/capture';
 import { openGallerySheet } from './screens/gallery';
 import { createHome } from './screens/home';
@@ -78,7 +79,7 @@ export async function mountApp(root: HTMLElement): Promise<void> {
       }
     },
     startMaking(photo) { go('making', { photo }); },
-    pickPhoto(capture) { (capture ? fileCam : fileLib).click(); },
+    pickPhoto(capture) { (capture ? fileCam : fileLib).click(); warmCutter(); },
     openGallery() { openGallerySheet(app); },
     async renameCreature(id) {
       const entry = creatures.entries.find((e) => e.id === id);

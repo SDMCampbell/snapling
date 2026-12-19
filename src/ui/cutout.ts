@@ -4,13 +4,17 @@
  * brush (add / erase, size, undo, reset) drawn straight onto the image with finger or mouse, and a
  * live pixel preview of the creature it will become. "Bring it to life!" hands back the model.
  *
+ * "Sharper cut-out" (only where the device runs the sharp cutter well: WebGPU + shader-f16) says
+ * the download size up front, shows real byte progress, can be cancelled, then re-cuts the photo and
+ * replaces the cut (and says so if the player's touch-ups were dropped). Failure keeps the cut.
+ *
  * Rendering is ours (photo pixels + session.mask -> ImageData, ~2 ms at 512 px), so strokes stay
  * smooth; the true pixel preview comes from session.toModel(), debounced.
  */
-import type { CutoutSession } from '../capture';
+import type { CutoutSession, CutterInfo } from '../capture';
 import type { VoxelModel } from '../core/contracts';
 import { button } from './components';
-import { clear, h } from './dom';
+import { clear, h, isAbort } from './dom';
 import { icon } from './icons';
 import { buzz } from './platform';
 import { portraitDataUrl } from './portrait';
@@ -50,6 +54,10 @@ export function createCutoutEditor(opts: {
   photo: Blob;
   onConfirm: (model: VoxelModel | null) => void;
   onRetake: () => void;
+  /** Sharp cutter availability (null/undefined or unsupported = no offer). */
+  cutter?: Promise<CutterInfo | null> | null;
+  /** The sharp cutter downloaded and ran: remember it for later photos. */
+  onSharpened?: () => void;
 }): CutoutEditor {
   const s = opts.session;
   const W = s.width, H = s.height;
@@ -220,7 +228,113 @@ export function createCutoutEditor(opts: {
     });
   };
   const touchBtn = button({ label: 'Touch up', icon: 'pencil', variant: 'secondary', size: 'md', onClick: () => setTouching(true), testid: 'cutout-touchup', className: 'cutout__touchbtn' });
-  const pickPanel = h('div', { class: 'cutout__pick' }, candRow, touchBtn);
+  const sharpBtn = button({ label: 'Sharper cut-out', icon: 'star', variant: 'secondary', size: 'md', onClick: () => setSharpPanel(true), testid: 'cutout-sharp', className: 'cutout__sharpbtn' });
+  sharpBtn.hidden = true;
+  const pickPanel = h('div', { class: 'cutout__pick' }, candRow, h('div', { class: 'cutout__actions' }, touchBtn, sharpBtn));
+
+  // ---- Sharper cut-out (opt-in big model) -------------------------------------
+  let sharpInfo: CutterInfo | null = null;
+  let sharpCtrl: AbortController | null = null;
+  const sharpText = h('p', { class: 'sharp__text' });
+  const sharpWarn = h('p', { class: 'sharp__warn', hidden: true }, icon('alert', 18), h('span', null, 'Your touch-ups will be replaced by the new cut.'));
+  const sharpFill = h('div', { class: 'progress__fill' });
+  const sharpPct = h('span', { class: 'progress__pct' }, '0%');
+  const sharpBar = h('div', { class: 'progress sharp__bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', 'aria-label': 'Sharper cutter download', 'data-testid': 'sharp-progress', hidden: true }, sharpFill, sharpPct);
+  const sharpStatus = h('p', { class: 'sharp__status', 'aria-live': 'polite', 'data-testid': 'sharp-status', hidden: true });
+  const sharpGo = button({ label: 'Download', icon: 'download', variant: 'mint', size: 'md', onClick: () => runSharpen(), testid: 'sharp-go', className: 'sharp__go' });
+  const sharpNo = button({ label: 'Not now', variant: 'ghost', size: 'md', onClick: () => { setSharpPanel(false); sharpBtn.focus({ preventScroll: true }); }, testid: 'sharp-no' });
+  const sharpCancel = button({ label: 'Cancel', icon: 'close', variant: 'secondary', size: 'md', onClick: () => sharpCtrl?.abort(), testid: 'sharp-cancel', className: 'sharp__cancel' });
+  sharpCancel.hidden = true;
+  const sharpPanel = h('div', { class: 'sharp', hidden: true, 'data-testid': 'sharp-panel' },
+    h('p', { class: 'sharp__title' }, icon('star', 20), h('span', null, 'Sharper cut-out')),
+    sharpText, sharpWarn, sharpBar, sharpStatus,
+    h('div', { class: 'sharp__row' }, sharpGo, sharpNo, sharpCancel));
+  const setBar = (frac: number) => {
+    const v = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+    sharpFill.style.width = `${Math.max(4, v)}%`;
+    sharpPct.textContent = `${v}%`;
+    sharpBar.setAttribute('aria-valuenow', String(v));
+  };
+  const mbText = (mb: number) => (mb < 10 ? mb.toFixed(1) : String(Math.round(mb)));
+  const setSharpPanel = (on: boolean) => {
+    if (on && !sharpInfo) return;
+    if (on) {
+      controls.style.minHeight = `${controls.offsetHeight}px`;
+      const cached = sharpInfo!.sharpCached;
+      sharpText.textContent = cached
+        ? 'Cleaner edges from a bigger cutter. It is already on this device.'
+        : `Cleaner edges from a bigger cutter. One-time ${mbText(sharpInfo!.sharpMB)} MB download, best on Wi-Fi.`;
+      sharpGo.querySelector('.btn__label')!.textContent = cached ? 'Use it' : `Download ${mbText(sharpInfo!.sharpMB)} MB`;
+      sharpWarn.hidden = !s.edited;
+      sharpBar.hidden = true;
+      sharpStatus.hidden = true;
+      sharpGo.hidden = sharpNo.hidden = false;
+      sharpCancel.hidden = true;
+    }
+    sharpPanel.hidden = !on;
+    pickPanel.hidden = on;
+    root.dataset.sharp = on ? 'offer' : '';
+    if (on) requestAnimationFrame(() => sharpGo.focus({ preventScroll: true }));
+  };
+  async function runSharpen() {
+    if (sharpCtrl || !sharpInfo) return;
+    const ac = new AbortController();
+    sharpCtrl = ac;
+    root.dataset.sharp = 'busy';
+    sharpGo.hidden = sharpNo.hidden = true;
+    sharpCancel.hidden = false;
+    sharpWarn.hidden = true;
+    sharpBar.hidden = false;
+    sharpStatus.hidden = false;
+    setBar(0);
+    sharpStatus.textContent = sharpInfo.sharpCached ? 'Waking up the sharper cutter...' : `Starting the download (${mbText(sharpInfo.sharpMB)} MB)...`;
+    goBtn.disabled = true;
+    const hadEdits = s.edited;
+    let note = '';
+    try {
+      const { replacedEdits } = await s.sharpen({
+        signal: ac.signal,
+        onProgress: (p) => {
+          if (destroyed || ac.signal.aborted) return;
+          if (p.bytes && p.bytes.total > 0) {
+            setBar(p.bytes.loaded / p.bytes.total);
+            sharpStatus.textContent = `${mbText(p.bytes.loaded / 1048576)} / ${mbText(p.bytes.total / 1048576)} MB`;
+          } else if (p.stage === 'segmenting' || p.stage === 'done') {
+            setBar(1);
+            sharpStatus.textContent = 'Cutting it out again...';
+          }
+        },
+      });
+      if (destroyed) return;
+      opts.onSharpened?.();
+      sharpInfo = { ...sharpInfo, sharpCached: true };
+      sharpBtn.hidden = true;
+      note = replacedEdits || hadEdits ? 'Sharper cut-out ready. Your touch-ups were replaced.' : 'Sharper cut-out ready!';
+      buzz([10, 30, 10]);
+    } catch (e) {
+      if (destroyed) return;
+      note = isAbort(e) || ac.signal.aborted
+        ? 'Download cancelled. Keeping this cut-out.'
+        : "Couldn't get the sharper cutter right now. Keeping this cut-out.";
+      if (!isAbort(e)) console.warn('[ui] sharper cut-out failed:', e);
+    } finally {
+      if (sharpCtrl === ac) sharpCtrl = null;
+    }
+    if (destroyed) return;
+    goBtn.disabled = false;
+    setSharpPanel(false);
+    controls.style.minHeight = '';
+    changed();
+    hintText.textContent = note;
+    root.dataset.sharp = s.sharp ? 'done' : 'kept';
+    (sharpBtn.hidden ? goBtn : sharpBtn).focus({ preventScroll: true });
+  }
+  opts.cutter?.then((info) => {
+    if (destroyed || !info?.sharpSupported || s.sharp) return;
+    sharpInfo = info;
+    sharpBtn.hidden = false;
+    root.dataset.sharpOffer = info.sharpCached ? 'cached' : 'download';
+  }).catch(() => {});
 
   // ---- Tools (touch-up mode) -------------------------------------------------
   const modeBtn = (m: Mode, label: string, ico: 'plus' | 'close') => h('button', {
@@ -252,6 +366,7 @@ export function createCutoutEditor(opts: {
     touching = on;
     tools.hidden = !on;
     pickPanel.hidden = on;
+    if (on) sharpPanel.hidden = true;
     view.classList.toggle('is-painting', on);
     root.classList.toggle('is-touching', on);
     if (!on) ring.hidden = true;
@@ -262,7 +377,7 @@ export function createCutoutEditor(opts: {
   // ---- CTA ------------------------------------------------------------------
   const goBtn = button({ label: 'Bring it to life!', icon: 'sparkle', variant: 'primary', size: 'lg', className: 'btn--block cutout__go', onClick: () => confirm(), testid: 'cutout-go' });
 
-  const controls = h('div', { class: 'cutout__controls' }, pickPanel, tools);
+  const controls = h('div', { class: 'cutout__controls' }, pickPanel, tools, sharpPanel);
   const side = h('div', { class: 'cutout__side' },
     hint,
     controls,
@@ -301,6 +416,7 @@ export function createCutoutEditor(opts: {
     for (let i = 0; i < m.length; i += 4) sum += m[i];
     root.dataset.coverage = (sum / (m.length / 4)).toFixed(4);
     root.dataset.selected = String(s.selected);
+    root.dataset.cutter = s.sharp ? 'sharp' : 'small';
     renderCands();
     renderHint();
     refreshPreview();
@@ -333,6 +449,7 @@ export function createCutoutEditor(opts: {
     focus() { goBtn.focus({ preventScroll: true }); },
     destroy() {
       destroyed = true;
+      sharpCtrl?.abort(); // leaving mid-download stops it (the worker restarts)
       cancelAnimationFrame(raf);
       clearTimeout(previewTimer);
       window.removeEventListener('keydown', onKey);

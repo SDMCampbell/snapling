@@ -10,6 +10,7 @@ import { clear, errorMessage, h, isAbort, reducedMotion } from '../dom';
 import { icon } from '../icons';
 import { buzz } from '../platform';
 import { createCutoutEditor, type CutoutEditor } from '../cutout';
+import { chooseSharpCutter, sharpCutterChosen } from '../cutter';
 import { portraitDataUrl } from '../portrait';
 import { TEMPERS, temperOf, type TemperInfo } from '../../core/temper';
 
@@ -230,9 +231,11 @@ export function createMaking(app: App): Screen {
       const cap = await import('../../capture');
       if (my !== token) return;
       if (typeof cap.prepareCutout === 'function') {
-        const session = await cap.prepareCutout(blob, { signal: ac.signal, onProgress });
+        // Chose the sharp cutter on an earlier photo: keep using it while it is still downloaded.
+        const ml = sharpCutterChosen() ? { segModel: 'sharp-if-cached' } : undefined;
+        const session = await cap.prepareCutout(blob, { signal: ac.signal, onProgress, ml });
         if (my !== token) return;
-        model = await checkCutout(session, blob, my);
+        model = await checkCutout(session, blob, my, typeof cap.cutterInfo === 'function' ? cap.cutterInfo() : null);
         if (my !== token) return;
         if (!model) model = await session.toModel({ resolution: 32 });
       } else {
@@ -262,13 +265,15 @@ export function createMaking(app: App): Screen {
   }
 
   /** Show the cut-out step; resolves with the confirmed model (null = make it from the session). */
-  function checkCutout(session: import('../../capture').CutoutSession, blob: Blob, my: number): Promise<VoxelModel | null> {
+  function checkCutout(session: import('../../capture').CutoutSession, blob: Blob, my: number, cutter: Promise<import('../../capture').CutterInfo | null> | null): Promise<VoxelModel | null> {
     return new Promise((resolve) => {
       setStage({ stage: 'checking', progress: 0.7, message: '' });
       editor?.destroy();
       editor = createCutoutEditor({
         session,
         photo: blob,
+        cutter,
+        onSharpened: chooseSharpCutter,
         onRetake: () => { if (my === token) app.go('capture'); },
         onConfirm: (m) => {
           if (my !== token) return;

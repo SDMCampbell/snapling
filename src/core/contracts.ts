@@ -105,6 +105,8 @@ export interface PipelineProgress {
   progress: number;
   /** Short human text, e.g. "Downloading brain (12 MB)". */
   message: string;
+  /** While a model downloads: bytes so far / expected (for a real progress bar). */
+  bytes?: { loaded: number; total: number };
 }
 
 export interface PhotoToVoxelOptions {

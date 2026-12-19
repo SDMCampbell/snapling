@@ -11,6 +11,13 @@ Touch: tap = punch, hold = grab & throw, swipe = slap.
 
 The game is **2D**: a side-view room that always fits the screen, and the creature is your photo's cut-out turned into pixel art.
 After taking a photo you get a "Check the cut-out" step with alternative cut-outs and an add/erase brush.
+
+**Cut-out model and download size** — opening the game costs about 1.3 MB. The cutter (U-2-Netp, 4.4 MB,
+plus the ONNX runtime, 4.5–5.3 MB depending on how jsDelivr compresses it) starts downloading in the background when the player opens the camera or the
+photo picker (never on the home screen), so a first photo costs about 9–10 MB and its cut-out is near-instant.
+On devices with WebGPU + shader-f16 the check step offers a **"Sharper cut-out"** (IS-Net, one-time 84 MB
+download with a progress bar and Cancel); after that the device keeps using it. Model choice: `src/capture/models.ts`;
+measure with `npm run build && node tests/download-size.mjs [--gpu] [--sharp] [--wait=8]`.
 The earlier 3D version is kept at git tag `v0.2-3d`; see `docs/PLAN-2D.md` for the conversion.
 Mobile web game: Vite + TypeScript, three.js (orthographic, 2D), Jolt physics (WASM soft bodies locked to the 2D plane), on-device ML via transformers.js.
 
@@ -49,7 +56,7 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
 | Folder | What it does |
 |---|---|
 | `src/engine`, `src/room` | renderer, fixed-step Jolt world, touch input (grab/fling/orbit/pinch), particles, the blank room |
-| `src/capture`, `src/voxel` | photo -> cut-out candidates (IS-Net on WebGPU / U-2-Netp elsewhere / heuristic), touch-up session -> 2D pixel model; pixel mesher + outline |
+| `src/capture`, `src/voxel` | photo -> cut-out candidates (U-2-Netp by default, IS-Net when the player opts in / heuristic), touch-up session -> 2D pixel model; pixel mesher + outline |
 | `src/avatar` | soft-body lattice creature, GPU skinning, googly eyes, moods/brain, upright recovery (tuning in `tuning.ts`) |
 | `src/hand` | the 3D glove cursor: punch / slap / grab poses, hit detection, shake + hit-stop (tuning in `tuning.ts`) |
 | `src/avatar` (damage) | `damage.ts` bruises/dents/knocked-off voxels, `debris.ts` flying voxel chunks; constants in `tuning.ts` |
@@ -57,9 +64,11 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
 | `src/audio` | all sound effects, synthesized with WebAudio |
 
 ## Known decisions pending
-- **Segmentation model license:** on WebGPU devices the default cut-out model is IS-Net (AGPL-3.0 per its model card);
-  elsewhere U-2-Netp (Apache-2.0, 4.6 MB). Before a commercial release pick U-2-Netp everywhere or another permissive model
-  (`ML_DEFAULTS` / `segModel` in `src/capture/ml.ts`).
+- **Segmentation model licence:** the default path is Apache-2.0 only: every device cuts with U-2-Netp (Apache-2.0).
+  IS-Net (AGPL-3.0 per its model card) is fetched from Hugging Face only when a player taps "Sharper cut-out" and
+  accepts the 84 MB download (offered on WebGPU + shader-f16 only). Before a commercial release, decide whether to
+  keep that opt-in, swap it for a permissively licensed model, or remove it (`chooseModel` in `src/capture/models.ts`,
+  the offer in `src/ui/cutout.ts`).
 - Real-photo test set: drop photos into `tests/fixtures/real/` and run `node src/capture/dev/eval.mjs`.
 
 ## Deploy (Cloudflare Workers, static assets)
@@ -69,6 +78,6 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
 - Root directory: `/`
 
 Node is pinned by `.node-version`. `public/_headers` sets caching (hashed assets immutable, page + service worker revalidated).
-The ONNX Runtime WASM (~27 MB, over Cloudflare's 25 MiB per-file limit) is not bundled: transformers.js loads it from jsDelivr,
-and models come from Hugging Face, both cached by the browser after the first creature.
+The ONNX Runtime WASM (~27 MB raw, 4.5 MB compressed; over Cloudflare's 25 MiB per-file limit) is not bundled: transformers.js
+loads it from jsDelivr, and models come from Hugging Face, both cached by the browser (Cache API) after the first download.
 `npm run test:prod` checks a production build end to end (upload photo → cut-out → creature).

@@ -66,6 +66,8 @@ Read them first. This file only adds what is specific to Snapling.
 
 - No single built file over 20 MB (Cloudflare refuses files over 25 MiB).
 - Do not touch `C:\Users\samue\Desktop\Personal\UsefulRepos`.
-- Do not change the segmentation model choice or its licence situation (an open decision for the owner).
+- Do not change the segmentation model choice or its licence situation: U-2-Netp (Apache-2.0) is the
+  default everywhere, and IS-Net (AGPL-3.0, 84 MB) is fetched only when a player opts in to "Sharper
+  cut-out" (`src/capture/models.ts`). Keeping or replacing that opt-in is the owner's decision.
 - No new network services, accounts or paid APIs. New npm packages only if small and clearly worth it.
 - Sound must stay generated or bundled (no remote audio).

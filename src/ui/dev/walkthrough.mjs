@@ -325,6 +325,8 @@ async function newPage(browser, viewport, opts = {}) {
 async function portraitPass(browser) {
   console.log('\n== Portrait 390x844');
   const { ctx, page } = await newPage(browser, { width: 390, height: 844 });
+  const modelReqs = []; // the small cutter's model file (fetched from the capture worker)
+  ctx.on('request', (r) => { if (/U-2-Netp\/resolve\/[^/]+\/onnx\/model\.onnx/.test(r.url()) && !r.headers().range) modelReqs.push(r.url()); }); // (not the size probe)
   await page.goto(base);
   await page.waitForSelector('.screen-home.is-active');
   await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
@@ -333,6 +335,10 @@ async function portraitPass(browser) {
   await checkLayout(page, 'home portrait');
   expect(await page.locator('[data-testid=snap-btn]').isVisible(), 'home: snap button visible');
   expect((await page.locator('[data-testid=creature-card]').count()) >= 1, 'home: Bean in gallery strip');
+  if (!mockCapture) {
+    const st = await page.evaluate(async () => (await import('/src/capture/index.ts')).cutterStatus());
+    expect(st.starts === 0, 'home: the cutter is not downloaded on the home screen');
+  }
 
   // Storage round trip in the real page.
   const rt = await page.evaluate(async () => {
@@ -355,6 +361,22 @@ async function portraitPass(browser) {
   await shot(page, '02-capture');
   const mode = await page.evaluate(() => document.querySelector('.screen-capture').dataset.mode);
   console.log('  capture mode:', mode);
+
+  // Opening the camera screen warms the cutter up in its worker, once (not on the home screen).
+  if (!mockCapture) {
+    const status = () => page.evaluate(async () => (await import('/src/capture/index.ts')).cutterStatus());
+    let st = await status();
+    for (let i = 0; i < 40 && !st.starts; i++) { await sleep(250); st = await status(); }
+    expect(st.starts === 1 && st.state !== 'idle', `capture: opening the camera screen starts the cutter warm-up (${JSON.stringify(st)})`);
+    await page.click('[data-testid=capture-close]');
+    await page.waitForSelector('.screen-home.is-active');
+    await page.click('[data-testid=snap-btn]');
+    await page.waitForSelector('.screen-capture.is-active');
+    await page.waitForFunction(() => document.querySelector('.screen-capture')?.dataset.mode !== 'starting', null, { timeout: 15000 });
+    await sleep(1200);
+    st = await status();
+    expect(st.requests >= 2 && st.starts === 1, `capture: reopening it does not start a second warm-up (${st.requests} requests, ${st.starts} start)`);
+  }
 
   // Feed the photo through the file input (the camera fallback path).
   await page.setInputFiles('[data-testid=file-camera]', fixture);
@@ -379,6 +401,9 @@ async function portraitPass(browser) {
       await page.waitForSelector('[data-testid=making-done], [data-testid=making-error]', { timeout: 120000 }).catch(() => {});
     }
     console.log('  making result:', (await page.locator('[data-testid=making-done]').isVisible().catch(() => false)) ? 'done' : 'error card');
+    const st = await page.evaluate(async () => (await import('/src/capture/index.ts')).cutterStatus());
+    console.log('  cutter warm-up:', JSON.stringify(st));
+    expect(modelReqs.length === 1, `capture: the photo reused the warm-up's model download (${modelReqs.length} model request${modelReqs.length === 1 ? '' : 's'})`);
     if (await page.locator('[data-testid=making-error]').isVisible().catch(() => false)) {
       await shot(page, '04-making-error');
       await page.click('[data-testid=making-home]');

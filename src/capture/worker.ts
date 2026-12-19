@@ -2,6 +2,7 @@
 import { runPipeline, segmentCandidates, toSegmentResult, AbortedError } from './core';
 import type { MlRunner } from './core';
 import type { WorkerRequest, WorkerResponse } from './protocol';
+import { chooseModel, detectGpu, isModelCached, sharpSupported } from './models';
 
 interface WorkerScope {
   postMessage(msg: unknown, transfer: Transferable[]): void;
@@ -9,13 +10,15 @@ interface WorkerScope {
 }
 const scope = self as unknown as WorkerScope;
 const cancelled = new Set<number>();
-let mlPromise: Promise<MlRunner | null> | null = null;
+type MlModule = typeof import('./ml');
+let mlPromise: Promise<MlModule | null> | null = null;
 
 // transformers.js is loaded lazily so the heuristic path works even if it fails to load.
-function getMl(): Promise<MlRunner | null> {
-  if (!mlPromise) mlPromise = import('./ml').then((m) => m.runMl).catch((e) => { console.warn('[capture] ML unavailable', e); return null; });
+function getMlModule(): Promise<MlModule | null> {
+  if (!mlPromise) mlPromise = import('./ml').catch((e) => { console.warn('[capture] ML unavailable', e); return null; });
   return mlPromise;
 }
+const getMl = (): Promise<MlRunner | null> => getMlModule().then((m) => m?.runMl ?? null);
 
 const post = (msg: WorkerResponse, transfer: Transferable[] = []) => scope.postMessage(msg, transfer);
 
@@ -23,6 +26,23 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
   const msg = ev.data;
   if (msg.type === 'cancel') { cancelled.add(msg.id); return; }
   const { id } = msg;
+  if (msg.type === 'info') {
+    const gpu = await detectGpu();
+    const sharp = chooseModel({ segModel: 'sharp' }, gpu);
+    const ok = sharpSupported(gpu);
+    post({ type: 'info', id, result: { sharpSupported: ok, sharpCached: ok && sharp.sharp && await isModelCached(sharp), sharpMB: sharp.mb } });
+    return;
+  }
+  if (msg.type === 'warm') {
+    try {
+      const m = await getMlModule();
+      if (!m) throw new Error('ML unavailable');
+      post({ type: 'warmed', id, result: { ok: true, device: await m.warmMl(msg.ml ?? {}) } });
+    } catch (e) {
+      post({ type: 'warmed', id, result: { ok: false, error: e instanceof Error ? e.message : String(e) } });
+    }
+    return;
+  }
   if (msg.type === 'segment') {
     try {
       const ml = msg.quality === 'heuristic' ? null : await getMl();

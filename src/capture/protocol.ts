@@ -1,10 +1,15 @@
 import type { PipelineProgress, VoxelModel } from '../core/contracts';
+import type { CutterInfo } from './models';
 
 /** Model choices for the ML path (tunable from the dev harness; defaults in worker.ts). */
 export interface MlConfig {
   /** 'auto' = WebGPU when it helps (see ml.ts), else WASM. */
   device?: 'auto' | 'webgpu' | 'wasm';
-  /** Hugging Face model id for subject segmentation (see ml.ts for the supported list). */
+  /**
+   * 'auto' (default: small U^2-Net-p everywhere), 'sharp' (IS-Net on WebGPU+f16, downloads 84 MB if
+   * needed), 'sharp-if-cached' (IS-Net only if already downloaded), or a Hugging Face model id
+   * (see models.ts / ml.ts).
+   */
   segModel?: string;
   segDtype?: string;
   /** Override the device for segmentation. */
@@ -26,7 +31,11 @@ export interface RunRequest {
   debug?: boolean;
 }
 export interface CancelRequest { type: 'cancel'; id: number }
-export type WorkerRequest = RunRequest | SegmentRequest | CancelRequest;
+/** Download + start the cutter this config would use, without running it (capture screen opened). */
+export interface WarmRequest { type: 'warm'; id: number; ml?: MlConfig }
+/** Can this device use the sharp cutter, and is it downloaded already? */
+export interface InfoRequest { type: 'info'; id: number }
+export type WorkerRequest = RunRequest | SegmentRequest | CancelRequest | WarmRequest | InfoRequest;
 
 export interface RunResult {
   model: VoxelModel;
@@ -76,4 +85,6 @@ export type WorkerResponse =
   | { type: 'progress'; id: number; progress: PipelineProgress }
   | { type: 'result'; id: number; result: RunResult }
   | { type: 'segmented'; id: number; result: SegmentResult }
+  | { type: 'warmed'; id: number; result: { ok: boolean; device?: string; error?: string } }
+  | { type: 'info'; id: number; result: CutterInfo }
   | { type: 'error'; id: number; message: string; aborted?: boolean };

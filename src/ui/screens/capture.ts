@@ -5,6 +5,7 @@ import { button, toast } from '../components';
 import { h } from '../dom';
 import { icon } from '../icons';
 import { buzz } from '../platform';
+import { warmCutter } from '../cutter';
 
 const TIPS = [
   { ico: 'sparkle' as const, text: 'One thing, in the middle' },
@@ -131,6 +132,7 @@ export function createCapture(app: App): Screen {
     enter() {
       app.world.pause();
       start();
+      warmCutter(); // the player is about to take a photo: get the cutter ready in the background
     },
     leave() {
       stop();

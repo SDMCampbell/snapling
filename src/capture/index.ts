@@ -26,6 +26,17 @@
  *   s.crop()          // subject bounds, normalized { x, y, w, h } (null when empty)
  *   s.width/height    // working image size in pixels (longest side <= 512, EXIF-rotated)
  *   await s.toModel({ resolution?, name? }) -> VoxelModel (same pixelizer as photoToVoxel)
+ *   s.sharp           // true when the ML cut came from the sharp cutter (IS-Net)
+ *   await s.sharpen({ onProgress?, signal? })
+ *                     // re-cut with the sharp cutter (downloads 84 MB once; progress carries bytes).
+ *                     // Replaces the candidates and drops brush edits ({ replacedEdits }). Throws
+ *                     // (keeping the current cut) if it fails, stalls or is cancelled.
+ *
+ * Cutter lifecycle:
+ *   warmUpCapture({ sharp? })  // capture screen opened: download + start the cutter in the worker
+ *                              // (once; a photo arriving mid-way shares the same download)
+ *   await cutterInfo()         // { sharpSupported, sharpCached, sharpMB } for the "Sharper cut-out" offer
+ *   cutterStatus()             // warm-up state (tests)
  *
  * Main thread: decode (EXIF-aware) + downscale to <= 512 px. A module Web Worker runs the ML
  * segmenter (transformers.js, WebGPU or WASM), the heuristic segmenter and candidate scoring
@@ -34,9 +45,11 @@
 import type { PhotoToVoxel, PhotoToVoxelOptions, PipelineProgress, VoxelModel } from '../core/contracts';
 import { runPipeline, segmentCandidates, toSegmentResult } from './core';
 import { voxelize, EmptyMaskError } from '../voxel/voxelize';
-import type { MlConfig, RunRequest, RunResult, SegmentRequest, SegmentResult, WorkerResponse } from './protocol';
+import type { InfoRequest, MlConfig, RunRequest, RunResult, SegmentRequest, SegmentResult, WarmRequest, WorkerResponse } from './protocol';
+import type { CutterInfo } from './models';
 
 export type { MlConfig, RunResult, SegmentResult, CandidateInfo } from './protocol';
+export type { CutterInfo } from './models';
 
 const MAX_SIDE = 512;
 
@@ -78,8 +91,8 @@ function getWorker(): Worker | null {
     if (!p) return;
     if (msg.type === 'progress') { p.onProgress?.(msg.progress); return; }
     pending.delete(msg.id);
-    if (msg.type === 'result' || msg.type === 'segmented') p.resolve(msg.result);
-    else p.reject(msg.aborted ? abortError() : new Error(msg.message));
+    if (msg.type === 'error') p.reject(msg.aborted ? abortError() : new Error(msg.message));
+    else p.resolve(msg.result);
   };
   worker.onerror = (ev) => {
     console.warn('[capture] worker crashed', ev.message);
@@ -89,8 +102,30 @@ function getWorker(): Worker | null {
     const err = new WorkerCrash(ev.message || 'worker crashed');
     for (const p of pending.values()) p.reject(err);
     pending.clear();
+    forgetWorkerState();
   };
   return worker;
+}
+
+/**
+ * Stop the worker (and any model download in it) and start fresh on the next call. Used when the
+ * player cancels the sharp cutter's download or it fails: a fetch inside transformers.js can't be
+ * aborted any other way.
+ */
+function restartWorker(): void {
+  if (!worker) return;
+  worker.terminate();
+  worker = null;
+  for (const p of pending.values()) p.reject(abortError());
+  pending.clear();
+  forgetWorkerState();
+}
+
+function ask<T>(w: Worker, req: WarmRequest | InfoRequest): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    pending.set(req.id, { resolve: (r) => resolve(r as T), reject });
+    w.postMessage(req);
+  });
 }
 
 function callWorker<T>(w: Worker, req: RunRequest | SegmentRequest, signal: AbortSignal | undefined, onProgress?: (p: PipelineProgress) => void): Promise<T> {
@@ -302,17 +337,26 @@ export interface CutoutSession {
   readonly mask: Float32Array;
   /** Dev/eval only (with `debug: true`): full segment result incl. raw per-method masks. */
   readonly debug?: SegmentResult;
+  /** The ML cut came from the sharp cutter (IS-Net). */
+  readonly sharp: boolean;
+  /**
+   * Re-cut with the sharp cutter (one-time 84 MB download on WebGPU + shader-f16). On success the
+   * candidates are replaced and brush edits dropped; throws and keeps the current cut otherwise.
+   */
+  sharpen(opts?: { onProgress?: (p: PipelineProgress) => void; signal?: AbortSignal }): Promise<{ replacedEdits: boolean }>;
 }
 
 class Session implements CutoutSession {
   readonly width: number;
   readonly height: number;
-  readonly candidates: CutoutCandidate[];
+  candidates: CutoutCandidate[] = [];
   selected = 0;
   edited = false;
-  mask: Float32Array;
-  readonly debug?: SegmentResult;
-  private readonly masks: Float32Array[];
+  mask: Float32Array = new Float32Array(0);
+  sharp = false;
+  debug?: SegmentResult;
+  private masks: Float32Array[] = [];
+  private readonly max: number;
   private readonly img: Img;
   private undoStack: { mask: Float32Array; selected: number; edited: boolean }[] = [];
   private last: { x: number; y: number; mode: string } | null = null;
@@ -320,14 +364,48 @@ class Session implements CutoutSession {
   constructor(img: Img, seg: SegmentResult, max: number, debug: boolean) {
     this.img = img;
     this.width = img.width; this.height = img.height;
-    const top = seg.candidates.slice(0, Math.max(1, Math.min(3, max)));
+    this.max = max;
+    this.adopt(seg);
+    if (debug) this.debug = seg;
+  }
+
+  private adopt(seg: SegmentResult) {
+    const top = seg.candidates.slice(0, Math.max(1, Math.min(3, this.max)));
     this.masks = top.map((c) => Float32Array.from(c.mask, (v) => v / 255));
     this.candidates = top.map((c, i) => ({
       id: c.id, method: c.method, label: c.label, confidence: c.confidence, issues: c.issues,
-      preview: renderCutout(img, this.masks[i], 1, { maxSize: 240, checker: true }),
+      preview: renderCutout(this.img, this.masks[i], 1, { maxSize: 240, checker: true }),
     }));
+    this.selected = 0;
+    this.edited = false;
     this.mask = this.masks[0].slice();
-    if (debug) this.debug = seg;
+    this.undoStack = [];
+    this.last = null;
+    this.sharp = /^ISNet/.test(seg.device ?? '');
+  }
+
+  async sharpen(opts: { onProgress?: (p: PipelineProgress) => void; signal?: AbortSignal } = {}): Promise<{ replacedEdits: boolean }> {
+    const { signal, onProgress } = opts;
+    if (signal?.aborted) throw abortError();
+    const w = getWorker();
+    if (!w) throw new Error('The sharper cutter needs a background worker');
+    let seg: SegmentResult;
+    try {
+      seg = await callWorker<SegmentResult>(w, {
+        type: 'segment', id: nextId++, width: this.width, height: this.height, pixels: this.img.pixels.slice(), quality: 'auto', ml: { segModel: 'sharp' },
+      }, signal, onProgress);
+    } catch (e) {
+      restartWorker(); // cancelled or crashed: stop a download that may still be running
+      throw e;
+    }
+    if (!/^ISNet/.test(seg.device ?? '')) {
+      restartWorker();
+      throw new Error(seg.fallbackReason || 'the sharper cutter could not run here');
+    }
+    if (signal?.aborted) throw abortError();
+    const replacedEdits = this.edited;
+    this.adopt(seg);
+    return { replacedEdits };
   }
 
   get confidence() { return this.candidates[this.selected]?.confidence ?? 0; }
@@ -440,16 +518,61 @@ export async function prepareCutout(image: Blob | HTMLImageElement | ImageBitmap
   return s;
 }
 
+// ---------------------------------------------------------------------------
+// cutter warm-up + sharp cutter info
+
+export interface CutterStatus {
+  /** warmUpCapture() calls / warm-ups actually started (at most one per worker). */
+  requests: number;
+  starts: number;
+  state: 'idle' | 'warming' | 'ready' | 'failed';
+  device?: string;
+  error?: string;
+}
+const status: CutterStatus = { requests: 0, starts: 0, state: 'idle' };
+let warming: Promise<unknown> | null = null;
+let info: Promise<CutterInfo | null> | null = null;
+
+function forgetWorkerState() {
+  warming = null;
+  info = null;
+  if (status.state === 'warming') status.state = 'idle';
+}
+
+/** Warm-up state, for tests and the dev harness. */
+export function cutterStatus(): Readonly<CutterStatus> { return { ...status }; }
+
 /**
- * Optional: start downloading/compiling the ML model in the background (e.g. when the capture
- * screen opens) so the real photo is processed faster. Errors are ignored.
+ * The player opened the camera / photo picker: download and start the cutter in the worker now
+ * (runtime + model, no inference), so the first cut-out is near-instant. Runs at most once per
+ * worker; a photo that arrives mid-way waits on the same download and shows its real progress.
+ * `sharp`: the player chose the sharp cutter before (it is used only if it is still cached).
  */
-export function warmUpCapture(): void {
+export function warmUpCapture(opts: { sharp?: boolean } = {}): void {
+  status.requests++;
+  if (warming) return;
   const w = getWorker();
   if (!w) return;
-  const px = new Uint8ClampedArray(16 * 16 * 4).fill(128);
-  const id = nextId++;
-  pending.set(id, { resolve: () => {}, reject: () => {} });
-  const req: RunRequest = { type: 'run', id, width: 16, height: 16, pixels: px, resolution: 8, quality: 'auto' };
-  w.postMessage(req, [px.buffer]);
+  status.starts++;
+  status.state = 'warming';
+  const ml: MlConfig | undefined = opts.sharp ? { segModel: 'sharp-if-cached' } : undefined;
+  const p = ask<{ ok: boolean; device?: string; error?: string }>(w, { type: 'warm', id: nextId++, ml });
+  warming = p;
+  p.then((r) => {
+    if (warming !== p) return;
+    status.state = r.ok ? 'ready' : 'failed';
+    status.device = r.device;
+    status.error = r.error;
+    if (!r.ok) console.info('[capture] warm-up failed (the photo will retry):', r.error);
+  }, () => { /* worker restarted */ });
+}
+
+/** Can this device use the sharp cutter (WebGPU + shader-f16), and is it downloaded already? */
+export function cutterInfo(): Promise<CutterInfo | null> {
+  if (info) return info;
+  const w = getWorker();
+  if (!w) return Promise.resolve(null);
+  const p = ask<CutterInfo>(w, { type: 'info', id: nextId++ }).catch(() => null);
+  info = p;
+  return p;
 }

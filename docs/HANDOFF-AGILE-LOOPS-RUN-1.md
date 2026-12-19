@@ -123,8 +123,9 @@ The same brief is stored in `iteration-state.json` as `next_run_starting_brief`.
 
 ## Decisions and checks waiting on the owner
 
-- **Segmentation model licence.** IS-Net (used on WebGPU) is AGPL-3.0. Decide whether to keep it, or use
-  only U-2-Netp (Apache-2.0), which gives slightly weaker cut-outs.
+- **Segmentation model licence.** Since 2026-12-19 every device cuts with U-2-Netp (Apache-2.0, ~9 MB first
+  photo incl. the runtime); IS-Net (AGPL-3.0, 84 MB, sharper) is only fetched when a player opts in to
+  "Sharper cut-out" on the check step (WebGPU + shader-f16). Decide whether to keep that opt-in or replace it.
 - **A real-phone session**, with sound on. Check the voice, the material hits, the cannon boom, and
   whether the guard (NOPE!) annoys mashers.
 - **Optional:** real photos in `tests/fixtures/real/` to test cut-outs against. White objects on white
