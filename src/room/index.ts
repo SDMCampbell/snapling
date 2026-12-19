@@ -7,7 +7,8 @@ import {
 import { ROOM_PALETTE, ROOM_TIMES, blendRoomPalette, createRoomMaterial, type RoomPalette, type RoomTime } from './material';
 import { createDecor, type Decor } from './decor';
 import { createCanStack, type CanStack, type PropEvent } from './props';
-import type { VoxelModel } from '../core/contracts';
+import { createCannon, type Cannon } from './cannon';
+import type { Avatar, VoxelModel } from '../core/contracts';
 
 /** The live room's decor and the creature to show on its WANTED poster (set by the UI). */
 let liveDecor: Decor | null = null;
@@ -54,6 +55,15 @@ export function setRoomCreature(get: (() => { x: number; y: number } | null) | n
   creaturePos = get;
   liveCans?.setCreature(get);
 }
+let liveCannon: Cannon | null = null;
+let roomAvatar: Avatar | null = null;
+/** The creature the room's gadgets (the cannon) can grab and fire. */
+export function setRoomAvatar(a: Avatar | null): void {
+  roomAvatar = a;
+  try { liveCannon?.setAvatar(a); } catch (e) { console.warn('[room] cannon avatar:', e); }
+}
+/** Tests/debug: the live cannon. */
+export function getRoomCannon(): Cannon | null { return liveCannon; }
 /** Put the props back (a new round). */
 export function restackRoomProps(): void {
   try { liveCans?.restack(); } catch (e) { console.warn('[room] restack:', e); }
@@ -111,6 +121,14 @@ export const createRoom: CreateRoom = (game) => {
     cans.onEvent((e) => { for (const cb of propListeners) { try { cb(e); } catch (err) { console.error('[room] prop listener', err); } } });
     liveCans = cans;
   } catch (e) { console.warn('[room] props failed (the room works without them):', e); cans = null; }
+  let cannon: Cannon | null = null;
+  try {
+    cannon = createCannon(game);
+    group.add(cannon.group);
+    cannon.setAvatar(roomAvatar);
+    cannon.onEvent((e) => { for (const cb of propListeners) { try { cb(e); } catch (err) { console.error('[room] prop listener', err); } } });
+    liveCannon = cannon;
+  } catch (e) { console.warn('[room] cannon failed (the room works without it):', e); cannon = null; }
 
   const shadowMat = new THREE.ShadowMaterial({ color: 0x6e3448, opacity: 0.16, depthWrite: false });
   const catcher = new THREE.Mesh(quad, shadowMat);
@@ -197,6 +215,7 @@ export const createRoom: CreateRoom = (game) => {
     // same wainscot height as the backdrop shader
     decor.layout(b, b.floor + Math.min(0.7, Math.max(0.42, (b.ceiling - b.floor) * 0.2)), BACKDROP_Z + 0.005);
     cans?.layout(b);
+    cannon?.layout(b);
 
     key.target.position.set(mx, my, 0);
     key.position.copy(key.target.position).addScaledVector(LIGHT_DIR, 10);
@@ -243,6 +262,7 @@ export const createRoom: CreateRoom = (game) => {
     update(dt) {
       decor.update(dt);
       cans?.update(dt);
+      cannon?.update(dt);
       if (k < 1) { k = Math.min(1, k + dt / 1.2); const e = k * k * (3 - 2 * k); applyTime(e); if (k >= 1) applyTime(1); }
     },
     dispose() {
@@ -256,6 +276,8 @@ export const createRoom: CreateRoom = (game) => {
       if (liveDecor === decor) liveDecor = null;
       cans?.dispose();
       if (liveCans === cans) liveCans = null;
+      cannon?.dispose();
+      if (liveCannon === cannon) liveCannon = null;
       if (liveSetTime === setTime) liveSetTime = null;
       shadowMat.dispose();
       key.shadow.map?.dispose();

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type JoltNS from 'jolt-physics';
 import { LAYER_MOVING, type Game } from '../core/contracts';
 import type { RoomBounds } from '../engine/bounds';
+import type { CannonEvent } from './cannon';
 
 /**
  * A fairground tin-can pyramid (3-2-1) by the right-hand wall: real Plane2D Jolt bodies, drawn as
@@ -12,7 +13,8 @@ import type { RoomBounds } from '../engine/bounds';
 
 export type PropEvent =
   | { type: 'clank'; strength: number; x: number; y: number }
-  | { type: 'knock'; count: number; total: number; sweep: boolean; x: number; y: number };
+  | { type: 'knock'; count: number; total: number; sweep: boolean; x: number; y: number }
+  | CannonEvent;
 
 const ART_W = 10, ART_H = 14;
 const OUT = '#5a3442';

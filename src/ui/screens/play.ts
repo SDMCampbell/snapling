@@ -43,6 +43,12 @@ export function createPlay(app: App): Screen {
   hud.onRound((n) => setTimeout(() => {
     if (app.current === 'play') bubble.say(COMEBACKS[(n - 2) % COMEBACKS.length].replace('{n}', String(n)), 2600, { mood: 'angry' });
   }, 1300));
+  // Stuffed into the cannon: it protests from inside the barrel.
+  const CANNON_LINES = ['Wait. WAIT!', 'Not the cannon!', 'Let me OUT!', "It's dark in here!", 'Mmmf! MMMF!'];
+  let cannonLine = 0;
+  app.world.onProps((e) => {
+    if (e.type === 'cannon' && e.phase === 'load' && app.current === 'play') bubble.say(CANNON_LINES[cannonLine++ % CANNON_LINES.length], 1300, { mood: 'scared' });
+  });
   const toolbox = createToolbox(app);
   const statusBox = h('div', { class: 'play-status' });
   const coach = createCoach(app, {

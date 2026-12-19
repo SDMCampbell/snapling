@@ -54,6 +54,8 @@ export interface AvatarDebug {
 export type DebuggableAvatar = Avatar & { readonly debug: AvatarDebug };
 
 /** Finger tolerance around the silhouette for picking (m). */
+/** The first smash after a cannon shot deals this many times a normal smash (about a sixth of the bar). */
+const CANNON_SMASH = 3;
 const PICK_MARGIN = 0.03;
 
 export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): DebuggableAvatar => {
@@ -258,6 +260,8 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   let zapContact = 0;        // seconds of continuous zapping (scorch builds after a while)
   let shortCool = 0;         // s until the next short circuit may fire
   let batT = 0;              // s left in which a hard wall/ceiling smash counts as a home run
+  let cannonT = 0;           // s left in which the next smash is a cannon-shot smash
+  let cannonArmed = false;   // the smash being applied right now is the cannon shot
   let launchTool: ToolId = 'hand';
   let launchT = 0;           // smashes within this window carry launchTool
   const fxLast: Partial<Record<BurstKind, number>> = {};
@@ -444,7 +448,9 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       hitStop(110);
       flash = 1;
     }
-    const dealt = wasKO ? 0 : Math.min(1 - damage, toolDamage(kind, tool, strength, status.wet, zapDt) * (counter ? FIGHT.counterDamage : 1));
+    const cannonHit = kind === 'smash' && cannonArmed;
+    if (cannonHit) cannonArmed = false;
+    const dealt = wasKO ? 0 : Math.min(1 - damage, toolDamage(kind, tool, strength, status.wet, zapDt) * (counter ? FIGHT.counterDamage : 1) * (cannonHit ? CANNON_SMASH : 1));
     damage = Math.min(1, damage + dealt);
     brain.damage = damage;
     eyes.damage = damage;
@@ -502,7 +508,12 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     // a bat launch slamming hard into a wall or the ceiling: HOME RUN
     // (dir = the collision's push on the body: mostly +y for the floor, sideways for walls, -y for the ceiling)
     const homeRun = batT > 0 && speed >= TOOLS.homeRunSpeed && dir.y < 0.6;
-    applyHit('smash', at, dir, speed, homeRun ? Math.max(strength, 0.85) : strength, false, launchT > 0 ? launchTool : 'hand');
+    // fired out of the cannon: the first thing it hits is a full-strength smash (x3 damage, see CANNON_SMASH)
+    const cannonShot = cannonT > 0;
+    if (cannonShot) { cannonT = 0; cannonArmed = true; }
+    applyHit('smash', at, dir, speed, cannonShot ? Math.max(strength, 0.95) : homeRun ? Math.max(strength, 0.85) : strength, false, launchT > 0 ? launchTool : 'hand');
+    cannonArmed = false;
+    if (cannonShot) { fx('stars', at); fx('debris', at); shake(1); hitStop(120); }
     fx('impact', at);
     if (homeRun) {
       stats.homeRuns++;
@@ -540,6 +551,8 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   });
 
   let disposed = false;
+  /** Parked in a room gadget (the cannon): hidden, held at this centre point. */
+  let stowedAt: { x: number; y: number } | null = null;
   let bruiseT = 0;
   let tick = 0, dripT = 0, sparkT = 0;
   const B0f = () => bounds().floor;
@@ -565,6 +578,11 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
 
     update(dt: number, time: number) {
       if (disposed) return;
+      if (stowedAt) {
+        // In the cannon: parked (and hidden) at the muzzle; teleporting each frame holds it still.
+        motor.teleport(stowedAt.x, stowedAt.y, 0);
+        syncVisual();
+      }
       if (pendingTap) {
         const now = performance.now();
         if (Math.abs(lastHitAt - pendingTap.at) < 200) pendingTap = null;
@@ -577,7 +595,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       if (pendingAct && (pendingAct.run() || performance.now() > pendingAct.until)) pendingAct = null;
       // --- lingering tool effects ---
       status.update(dt);
-      shortCool -= dt; batT -= dt; launchT -= dt;
+      shortCool -= dt; batT -= dt; launchT -= dt; cannonT -= dt;
       const [fsx, fsy] = flatScale(status.flattened);
       motor.flatX = fsx; motor.flatY = fsy;
       sb.setRestScale(fsx, fsy);
@@ -745,8 +763,31 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
 
     get status(): Readonly<AvatarStatus> { return status; },
 
+    stow(at) {
+      if (disposed) return;
+      if (at && Number.isFinite(at.x + at.y)) {
+        stowedAt = { x: at.x, y: at.y };
+        object3d.visible = false;
+        motor.teleport(at.x, at.y, 0);
+        syncVisual();
+      } else if (stowedAt) {
+        stowedAt = null;
+        object3d.visible = true;
+      }
+    },
+
+    launch(vx, vy, spin = 0) {
+      if (disposed) return;
+      if (stowedAt) { stowedAt = null; object3d.visible = true; }
+      motor.launch(vx, vy, spin);
+      launchTool = 'hand'; launchT = 3; cannonT = 1.6;
+      brain.noteRelease(Math.min(Math.hypot(vx, vy), MOTION.maxReleaseSpeed));
+    },
+
     heal() {
       if (disposed) return;
+      // a fresh one comes out of the cannon (the cannon sees it visible again and stands down)
+      if (stowedAt) { stowedAt = null; object3d.visible = true; }
       damage = 0;
       flash = 0;
       wear.reset();

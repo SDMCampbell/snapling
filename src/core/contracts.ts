@@ -317,6 +317,13 @@ export interface Avatar extends Entity {
    * when something else (a zap, a grab, a K.O.) interrupts the wind-up.
    */
   onFightBack?(cb: (phase: FightPhase) => void): () => void;
+  /**
+   * Optional (room gadgets such as the cannon): hide the creature and park its centre at a world
+   * point every frame; null brings it back where it is.
+   */
+  stow?(at: Vec3 | null): void;
+  /** Optional: fire the whole creature at (vx, vy) m/s with a spin (rad/s); it smashes into the room as if thrown. */
+  launch?(vx: number, vy: number, spin?: number): void;
 }
 
 /** 'block': a plain punch bounced off its guard during the wind-up (slaps and tools break it). */

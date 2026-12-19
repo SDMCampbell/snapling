@@ -1,5 +1,5 @@
 {
-  "current_best": 18,
+  "current_best": 20,
   "versions": [
     {
       "version": 0,
@@ -239,6 +239,18 @@
       "featured": true,
       "note": "Lost to v18. A bot measured how much of the creature is under a hit word or speech bubble while tapping: on a phone 62% to 30% (masher 66% to 21%, swipes 54% to 12%, desktop 36% to 6%). But on side-by-side frame sheets at 390x844 the creature reads in both, and v18's big bursts on the blow look heavier, while v19's smaller words beside it often float in empty air after the creature is knocked away, and still overlap it near a wall. The biggest thing over its face in both is the speech bubble, not the words. Kept v18.",
       "path": "versions/v19/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 20,
+      "cycle": 4,
+      "title": "A cannon: stuff it in and fire it",
+      "direction": "core-interaction",
+      "hypothesis": "A circus cannon by the left wall changes the rules: drag the creature into its mouth and let go (or punch or throw it in) and it gets stuffed inside, peeks out and begs (Wait. WAIT!) while the fuse hisses, then BOOM: it is fired across the room into the far wall and the cans, a full-strength smash worth about a sixth of the bar.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The first thing in the room that does something to the creature for you. Played at 390x844 and 1280x800: dragged in, thrown in and punched in all load it; the shot aims itself for the room (steep in a tall phone room, flat and fast on a wide desktop) and each shot does 16-17% damage (a hard punch does about 4%), so it is a spectacle, not a shortcut: six shots K.O.'d Bean in 22 s against about 11 s of tapping. It only loads from the player's own punch, throw or drop, never from bouncing back after a shot, and Fresh one takes it out of a loaded cannon (the smoke test caught a heal followed by a shot). New optional Avatar.stow and Avatar.launch in the contracts. Sound (gulp, fuse hiss, boom) not heard by ear.",
+      "path": "versions/v20/index.html",
       "date": "2026-12-18"
     }
   ]

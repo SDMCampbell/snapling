@@ -122,6 +122,8 @@ export class Motor {
   private pokes: { p: THREE.Vector3; d: THREE.Vector3; s: number }[] = [];
   private hits: { p: THREE.Vector3; d: THREE.Vector3; s: number; k: number; w: number }[] = [];
   private pendingRelease: THREE.Vector3 | null = null;
+  /** A room gadget (the cannon) fires the whole body at this velocity next step, plus a spin (rad/s). */
+  private pendingLaunch: { vx: number; vy: number; w: number } | null = null;
 
   // recovery: folded cells / stuck lying down -> pop back into shape
   private foldT = 0;
@@ -251,6 +253,14 @@ export class Motor {
     this.pendingRelease = v;
   }
 
+  /** Fire the whole body at (vx, vy) m/s with a spin (rad/s), e.g. out of the cannon. Smashes count at once. */
+  launch(vx: number, vy: number, spin = 0): void {
+    if (!Number.isFinite(vx + vy + spin)) return;
+    this.grabbed = false; this.pendingRelease = null;
+    this.pendingLaunch = { vx, vy, w: spin };
+    this.hopPhase = 'none';
+  }
+
   /** Teleport the creature (rotated by `angle`, upright = 0) with its COM at (x, y), clamped into the room. */
   teleport(x: number, y: number, angle = 0): void {
     const sb = this.sb, b = this.bounds();
@@ -267,7 +277,7 @@ export class Motor {
     this.angle = this.prevAngle = angle; this.omega = 0;
     this.comVel.fill(0); this.postComVel.fill(0);
     this.hopPhase = 'none'; this.squash = 1; this.squashV = 0;
-    this.grabbed = false; this.pendingRelease = null; this.pokes.length = 0; this.hits.length = 0;
+    this.grabbed = false; this.pendingRelease = null; this.pendingLaunch = null; this.pokes.length = 0; this.hits.length = 0;
     this.impAcc.set(0, 0, 0); this.impArmed = 0; this.impCool = HIT.smashGrace;
     this.popT = 0; this.foldT = 0; this.stuckT = 0;
     this.lastSafe.set(x, y, 0);
@@ -498,6 +508,15 @@ export class Motor {
         vel[ix] += (dx - vel[ix]) * w; vel[ix + 1] += (dy - vel[ix + 1]) * w;
       }
       for (let i = 0; i < n; i++) vel[i * 3 + 1] += 9.81 * 0.35 * dt; // dangles, doesn't sag forever
+    }
+    if (this.pendingLaunch) {
+      const L = this.pendingLaunch, c = this.com;
+      for (let i = 0; i < n; i++) {
+        const rx = pos[i * 3] - c[0], ry = pos[i * 3 + 1] - c[1];
+        vel[i * 3] = L.vx - L.w * ry; vel[i * 3 + 1] = L.vy + L.w * rx;
+      }
+      this.pendingLaunch = null;
+      this.impCool = 0.06;
     }
     if (this.pendingRelease) {
       const rv = this.pendingRelease, f = MOTION.releaseCarry;

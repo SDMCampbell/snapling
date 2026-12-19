@@ -85,6 +85,7 @@ export function installSound(app: App): void {
   app.world.onProps((e) => {
     if (e.type === 'clank') sfx.clank(e.strength);
     else if (e.type === 'knock' && e.sweep) sfx.sweep();
+    else if (e.type === 'cannon') { if (e.phase === 'load') sfx.cannonLoad(); else sfx.cannonBoom(); }
   });
 
   // Leaving play (or hiding the tab) never leaves a buzz running.

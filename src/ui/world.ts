@@ -77,6 +77,7 @@ export function createWorld(stage: HTMLElement): World {
   let game: Game | null = null;
   let room: Entity | null = null;
   let setRoomPoster: ((m: VoxelModel | null) => void) | null = null;
+  let setRoomAvatar: ((a: Avatar | null) => void) | null = null;
   let roomImpact: ((strength: number, kind: string, x: number) => void) | null = null;
   let setRoomKos: ((n: number) => void) | null = null;
   let setRoomTime: ((t: 'day' | 'dusk' | 'night') => void) | null = null;
@@ -136,6 +137,7 @@ export function createWorld(stage: HTMLElement): World {
         room = roomMod.createRoom(game);
         game.add(room);
         setRoomPoster = roomMod.setRoomPoster;
+        setRoomAvatar = roomMod.setRoomAvatar;
         roomImpact = roomMod.roomImpact;
         setRoomKos = roomMod.setRoomKos;
         setRoomTime = roomMod.setRoomTime;
@@ -177,6 +179,7 @@ export function createWorld(stage: HTMLElement): World {
     unsubFight = null;
     const old = avatar;
     avatar = null;
+    try { setRoomAvatar?.(null); } catch { /* cosmetic */ }
     try { game?.remove(old); } catch (e) { console.warn('[ui] remove avatar:', e); }
     try { old.dispose(); } catch (e) { console.warn('[ui] dispose avatar:', e); }
   }
@@ -203,6 +206,7 @@ export function createWorld(stage: HTMLElement): World {
       }
       kos = 0;
       try { setRoomPoster?.(next); } catch { /* cosmetic */ }
+      try { setRoomAvatar?.(a); } catch (e) { console.warn('[ui] room avatar:', e); }
       emitMood(safeMood(a));
       emit();
       return true;

@@ -27,7 +27,7 @@ const THROTTLE: Record<string, number> = {
   boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
   growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
-  tink: 0.1, thump: 0.1, bwomp: 0.12,
+  tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8,
 };
 
 /** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
@@ -374,6 +374,26 @@ class SfxEngine {
       tone(bus, t, { type: 'triangle', from: f * m, to: f * m * 0.97, dur: 0.12 + 0.1 * s, gain: gain * (0.5 + 0.5 * s), attack: 0.001, pan });
     }
     noise(bus, t, { filter: 'bandpass', freq: 3200, q: 2.5, dur: 0.03, gain: 0.25 * (0.4 + 0.6 * s), pan });
+  }
+
+  /** Stuffed into the cannon: a muffled gulp, then the fuse hisses (about as long as the fuse). */
+  cannonLoad(fuseS = 1.1) {
+    const g = this.gate('gulp', fuseS + 0.2, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 320, to: 120, dur: 0.14, gain: 0.35, attack: 0.004 });
+    noise(bus, t, { filter: 'lowpass', freq: 700, dur: 0.1, gain: 0.25 });
+    noise(bus, t + 0.12, { filter: 'highpass', freq: 4200, dur: fuseS - 0.1, gain: 0.13, attack: 0.05 });
+    noise(bus, t + 0.12, { filter: 'bandpass', freq: 2600, freqTo: 3600, q: 4, dur: fuseS - 0.1, gain: 0.06, attack: 0.05 });
+  }
+
+  /** The cannon goes off: a deep boom, a bright crack and a puff. */
+  cannonBoom() {
+    const g = this.gate('cannon', 0.9, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 110, to: 30, glide: 0.5, dur: 0.7, gain: 0.85, attack: 0.002 });
+    noise(bus, t, { filter: 'bandpass', freq: 1800, q: 0.8, dur: 0.06, gain: 0.7 });
+    noise(bus, t, { filter: 'lowpass', freq: 1600, freqTo: 140, dur: 0.6, gain: 0.6, attack: 0.003 });
+    noise(bus, t + 0.04, { filter: 'bandpass', freq: 500, freqTo: 220, q: 1.2, dur: 0.45, gain: 0.2, attack: 0.04 });
   }
 
   /** Every can down: a fairground bell ding-ding and a little crowd "ooh". */
