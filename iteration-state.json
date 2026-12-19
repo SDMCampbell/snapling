@@ -10,10 +10,10 @@
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 22,
-  "strongest_version": 22,
+  "last_completed_version": 23,
+  "strongest_version": 23,
   "in_progress_round": null,
-  "next_round_brief": "Strongest is v22 (cannon loads only from a carry, 0 accidental loads per 30 s instead of 7; coach step 2 teaches the cannon, first BOOM at ~5.6 s). Big lesson: the dev server answers /versions/vN/ (trailing slash) with the LIVE game, so every 'BASE=/versions/vN/' comparison this cycle compared the live code with itself. True baselines need a git worktree of the old commit served on its own port (worktrees for v18, v19 and v21 are in the scratchpad). The v19 frame sheets were both v19: the real v18 sheet shows the big words and the bubble covering the creature in about half the frames, the real v19 sheet shows its face in every frame. Next (v23): re-judge v19 honestly and, if it still wins on a true head-to-head, combine its words-beside placement into v22 (direction: layout/readability). Protect: hit feel, K.O. loop, guard/counter, belt, cans, cannon (carry only), hollow-creature hits, tempers, materials.",
+  "next_round_brief": "Strongest is v23 (v22 + v19's hit words beside the creature, one at a time: creature hidden 60% to 20% of the time for a phone tapper, judged on a true head-to-head with v22 served from its own commit). Protect: hit feel, K.O. loop, guard/counter, belt, cans, cannon (carry only, taught by the coach), hollow-creature hits, words beside the creature, tempers, materials. Next (v24, last of cycle 4): a loose end with an observable payoff: tapping a can does nothing; make a whiffed tap on a can flick it with a clank (direction: content). Then the cycle review and full check.",
   "last_cycle_review": "Cycle 3 (v13-v18), all six kept again. Directions: core-interaction (v13 guard: plain punches bounce off the wind-up, slaps and tools break it; it now plants its feet between blows so tappers and mashers see wind-ups, smashes no longer count as counters), onboarding (v14 name its crime while it cuts: three quick chips, said back on the reveal; the tip carousel and cube art went), content (v15 a tin-can pyramid of real physics bodies to throw it into, with counts and a restack; v17 a temper per photo: Hothead, Drama queen, Smug, Cheeky), polish (v16 round 2 on, the K.O. is a 0.65 s snap instead of the 1.3 s show; K.O. time now stops at the blow), audio (v18 a material per photo: clink, whump, bwomp, squish, with matching hit words). Strongest is v18. Biggest difference: v13 (the fight-back now reaches every play style: masher 0 to 2-3 wind-ups a round, slow tapper accidental counters 10/10 to 0) and v15 (the throw finally has a target; the engine made a physical prop cheap). Head-to-heads this cycle: v13 timing-only vs guard (guard won), v16 full vs short repeat finisher (short won from round 2, full kept for the first K.O.); the try-to-lose round also found a stat bug. Repetitive: per-photo flavour (v17 temper, v18 material) both hash or read the photo and swap lines/sounds; a third such round would be more of the same. Still not honest enough: twelve keeps in a row across two cycles, all judged by me from bots, frame sheets and offline audio, none by a person; sound has never been heard. More ambitious next: a second situation that changes the rules (a seesaw or a cannon in the room, or a boss creature built from two photos), a real player session (the owner on a phone), and a deliberate discard: remove something (the tool belt to 5 tools, or the guard) and see if play gets better.",
   "unverified": [
     "Sound never checked by ear (WebAudio only checked for no errors; v7 voice and v12 boom checked by offline render or code, not by ear)",
@@ -32,5 +32,5 @@
     "v20: the cannon's gulp, fuse hiss and boom were never heard (WebAudio checked for no errors only); whether players find the cannon without being told is untested"
   ],
   "next_run_starting_brief": null,
-  "updated": "2026-12-19T04:06:24.042Z"
+  "updated": "2026-12-19T04:13:52.067Z"
 }

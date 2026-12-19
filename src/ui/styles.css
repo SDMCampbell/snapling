@@ -2211,3 +2211,5 @@ a.btn { text-decoration: none; }
 .beat-layer.is-finish::before, .beat-layer.is-finish::after { animation: letterbox 1.3s ease-in-out both; }
 @keyframes letterbox { 0% { height: 0; } 15% { height: 7vh; } 75% { height: 7vh; } 100% { height: 0; } }
 @media (prefers-reduced-motion: reduce) { .beat-layer.is-finish::before, .beat-layer.is-finish::after { animation: none; } }
+
+.popup.is-out { animation: popup-out 0.16s ease-in forwards; }

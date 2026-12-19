@@ -292,6 +292,16 @@ export function createBeatHud(app: App): BeatHud {
     setTimeout(() => el.remove(), 320);
   };
 
+  let lastWord: HTMLElement | null = null;
+  const cbox = { x: 0, y: 0 }, cbox2 = { x: 0, y: 0 };
+  const creatureRect = () => {
+    const a = app.world.avatar, m = app.world.model;
+    if (!a || !m) return null;
+    const hw = (m.size.x * m.voxelSize) / 2, hh = (m.size.y * m.voxelSize) / 2, p = a.position;
+    if (!app.world.screenPos({ x: p.x - hw, y: p.y + hh, z: 0 }, cbox) || !app.world.screenPos({ x: p.x + hw, y: p.y - hh, z: 0 }, cbox2)) return null;
+    return { l: Math.min(cbox.x, cbox2.x), r: Math.max(cbox.x, cbox2.x), t: Math.min(cbox.y, cbox2.y), b: Math.max(cbox.y, cbox2.y) };
+  };
+
   const popup = (r: HitResult, hold = false) => {
     const s = Math.max(0, Math.min(1, r.strength || 0));
     const words = wordsFor(r, materialOf(app.world.model));
@@ -303,14 +313,28 @@ export function createBeatHud(app: App): BeatHud {
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos(r.point, pos)) { x = pos.x; y = pos.y; }
     if (!hold && !r.blocked && s > 0.55 && !reducedMotion()) impact(x, y, s, r.kind === 'smash');
-    x += (Math.random() - 0.5) * 50;
-    y += (Math.random() - 0.5) * 30 - 30;
-    const size = hold ? 30 : r.blocked ? 30 : 26 + s * 46;
-    // Keep the starburst inside the room so it never sits on top of the HUD (bursts grow, so clamp
-    // them for their biggest size).
+    // v19: hit words sit beside the creature, never on its face, and smaller: the reaction is the show.
+    const size = hold ? 30 : r.blocked ? 26 : 20 + s * 22;
     const sb = app.stageBox;
     const room = hold ? 64 : size;
     const halfW = Math.min(room * 1.55, (sb.right - sb.left) / 2), halfH = Math.min(room * 1.1, (sb.bottom - sb.top) / 2);
+    const box = creatureRect();
+    if (box) {
+      const cx = (box.l + box.r) / 2;
+      const fits = (side: number) => (side < 0 ? box.l - sb.left : sb.right - box.r) >= halfW * 2 - 12;
+      let side = x < cx ? -1 : 1;
+      if (!fits(side) && fits(-side)) side = -side;
+      if (fits(side)) {
+        x = side < 0 ? box.l - halfW + 6 : box.r + halfW - 6;
+        y = Math.max(box.t + halfH * 0.6, Math.min(box.b - halfH, y - 20)) + (Math.random() - 0.5) * 16;
+      } else {
+        x = cx + (x < cx ? -1 : 1) * Math.min(40, halfW * 0.4);
+        y = box.t - halfH + 8;
+      }
+    } else {
+      x += (Math.random() - 0.5) * 50;
+      y += (Math.random() - 0.5) * 30 - 30;
+    }
     x = Math.max(sb.left + halfW, Math.min(sb.right - halfW, x));
     y = Math.max(sb.top + halfH, Math.min(sb.bottom - halfH, y));
     const tilt = (Math.random() - 0.5) * 36;
@@ -320,6 +344,10 @@ export function createBeatHud(app: App): BeatHud {
       style: `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;--size:${size.toFixed(0)}px;--tilt:${tilt.toFixed(1)}deg;--burst:${STARBURST}`,
       'data-word': word,
     }, h('span', { class: 'popup__burst' }), wordEl);
+    if (!hold) {
+      if (lastWord?.isConnected) { const old = lastWord; old.classList.add('is-out'); setTimeout(() => old.remove(), 160); }
+      lastWord = el;
+    }
     popups.appendChild(el);
     while (popups.childElementCount > MAX_POPUPS) popups.firstElementChild?.remove();
     if (hold) burst = { kind: r.kind, el, word: wordEl, n: 1, timer: window.setTimeout(endBurst, 520), x, y };
