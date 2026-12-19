@@ -57,6 +57,12 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
   const pos = { x: 0, y: 0 };
 
   const name = () => app.creatures.active.name;
+  /** The step's line, with the creature's current name (re-run after a rename or creature switch). */
+  const renderText = () => {
+    if (step < 0) return;
+    const s = STEPS[step];
+    text.textContent = (s.id === 'tools' && beltShown() ? 'More ways to vent: tap a tool below!' : (isMouseDevice() ? s.mouse : s.touch)).replace('{name}', name());
+  };
 
   const show = (i: number) => {
     step = i;
@@ -64,7 +70,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     clearTimeout(stepTimer);
     stepTimer = window.setTimeout(() => advance(s.id), s.timeout);
     clear(glyph); glyph.appendChild(icon(s.icon, 22));
-    text.textContent = (s.id === 'tools' && beltShown() ? 'More ways to vent: tap a tool below!' : (isMouseDevice() ? s.mouse : s.touch)).replace('{name}', name());
+    renderText();
     [...dots.children].forEach((d, j) => d.classList.toggle('is-on', j <= i));
     clear(ringGlyph);
     ringGlyph.appendChild(icon(s.id === 'punch' ? (isMouseDevice() ? 'fist' : 'finger') : s.icon, 26));
@@ -141,7 +147,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       punches = 0;
       skip.hidden = false;
       el.hidden = false;
-      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onProps(onProps), app.world.onTool(() => advance('tools'))];
+      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onProps(onProps), app.world.onTool(() => advance('tools')), app.creatures.onChange(renderText)];
       raf = requestAnimationFrame(tick);
       show(0);
       return true;

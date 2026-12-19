@@ -598,6 +598,10 @@ async function beatPass(browser) {
   // First play: the coach (one move at a time, in the room) replaces the auto-shown help card.
   expect(await page.locator('[data-testid=coach]').isVisible(), 'beat: first-play coach shown');
   expect(((await page.textContent('[data-testid=coach]')) ?? '').includes('Click Bean to punch'), 'beat: coach starts with the punch (mouse wording)');
+  // A rename while the coach is up shows the new name straight away (it used to keep the old one).
+  await page.evaluate(() => window.__snapling.app.creatures.rename(window.__snapling.app.creatures.activeId, 'Sir Wobbles'));
+  expect(((await page.textContent('[data-testid=coach]')) ?? '').includes('Click Sir Wobbles to punch'), 'beat: coach follows a rename');
+  await page.evaluate(() => window.__snapling.app.creatures.rename(window.__snapling.app.creatures.activeId, 'Bean'));
   expect(!(await page.locator('[data-testid=controls-help]').isVisible()), 'beat: no help card over the room on first play');
   await page.click('[data-testid=help-btn]');
   const helpText = (await page.textContent('[data-testid=controls-help]')) ?? '';
