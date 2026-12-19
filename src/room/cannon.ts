@@ -3,8 +3,8 @@ import type { Avatar, Game } from '../core/contracts';
 import type { RoomBounds } from '../engine/bounds';
 
 /**
- * A circus cannon by the left-hand wall. Throw the creature into its mouth (or knock it in, or drop
- * it there) and it gets stuffed in: the barrel shakes while the fuse burns, then BOOM, the creature
+ * A circus cannon by the left-hand wall. Drop the creature at its mouth (or fling it in from a grab)
+ * and it gets stuffed in (punches never load it, so a tapper keeps their target): the barrel shakes while the fuse burns, then BOOM, the creature
  * is fired across the room into the far wall and the tin cans. The cannon aims itself for the room
  * it is in (flat and fast in a wide room, steep in a tall phone room).
  *
@@ -21,12 +21,8 @@ export const CANNON = {
   px: 0.02,
   /** The creature's centre within this of the muzzle loads it (m). */
   loadRadius: 0.42,
-  /** A creature flying in on its own must be this fast (m/s) to get stuffed in (walking past never loads it). */
-  loadSpeed: 2.2,
-  /** After a player drops / throws it, this long (s) to reach the mouth and still count. */
+  /** After a player drops / throws it, this long (s) to reach the mouth and still count (punches never load it). */
   dropWindow: 0.9,
-  /** A flying creature only loads within this long (s) of the player's last punch / swing / throw. */
-  playerWindow: 1.3,
   /** Fuse time (s) from loading to the shot. */
   fuse: 1.1,
   /** Muzzle speed (m/s). */
@@ -188,13 +184,9 @@ export function createCannon(game: Game): Cannon {
   let state: 'idle' | 'loaded' | 'cooldown' = 'idle';
   let fuseT = 0, coolT = 0, recoil = 0, recoilV = 0, droppedT = -1, t = 0;
   let grabbed = false;
-  const lastPos = new THREE.Vector3();
-  let haveLast = false;
 
-  // Only the player's own doing loads it (a punch, a swing, a throw or a drop just now), never a bounce back from a shot.
-  let playerT = 99;
+  // Only a carry loads it: the creature dropped at the mouth, or flung into it, just after a grab.
   const unsubHand = game.onHand((e) => {
-    if (e.type === 'punch' || e.type === 'swing' || e.type === 'throw' || e.type === 'release' || e.type === 'grab') playerT = 0;
     if (e.type === 'grab') grabbed = true;
     else if (e.type === 'release' || e.type === 'throw') { if (grabbed) droppedT = 0; grabbed = false; }
   });
@@ -271,7 +263,6 @@ export function createCannon(game: Game): Cannon {
       recoilV += (-recoil * 140 - recoilV * 14) * dt;
       recoil += recoilV * dt;
       if (Math.abs(recoil) < 1e-4 && Math.abs(recoilV) < 1e-3) { recoil = 0; recoilV = 0; }
-      playerT += dt;
       if (droppedT >= 0) { droppedT += dt; if (droppedT > CANNON.dropWindow) droppedT = -1; }
       const a = avatar;
       if (state === 'loaded' && a && a.object3d.visible) {
@@ -290,12 +281,10 @@ export function createCannon(game: Game): Cannon {
         if (state === 'idle' && a && !grabbed) {
           const p = a.position;
           const d = Math.hypot(p.x - muzzle.x, p.y - muzzle.y);
-          let speed = 0;
-          if (haveLast && dt > 0) speed = Math.hypot(p.x - lastPos.x, p.y - lastPos.y) / dt;
-          if (d < CANNON.loadRadius && ((speed > CANNON.loadSpeed && playerT < CANNON.playerWindow) || droppedT >= 0)) { droppedT = -1; load(); }
+          // v22: only a carry loads it (dropped there, or flung in from a grab); punches and bounces never do
+          if (d < CANNON.loadRadius && droppedT >= 0) { droppedT = -1; load(); }
         }
       }
-      if (a) { lastPos.copy(a.position); haveLast = true; } else haveLast = false;
       place();
       // the barrel shudders harder as the fuse burns down
       if (state === 'loaded') pivot.rotation.z = angle + Math.sin(t * 55) * 0.03 * (1.3 - Math.max(0, fuseT) / CANNON.fuse);
@@ -303,7 +292,6 @@ export function createCannon(game: Game): Cannon {
     setAvatar(next) {
       if (avatar && avatar !== next && state === 'loaded') { try { avatar.stow?.(null); } catch { /* gone */ } state = 'idle'; spark.visible = false; peek.visible = false; }
       avatar = next;
-      haveLast = false;
     },
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     load,

@@ -1,23 +1,25 @@
 /**
  * First-play coach: teaches one move at a time, in the room, next to the creature, instead of a big
- * help card over the room. Punch -> grab & throw -> slap -> toolbox, each step advancing when the
+ * help card over the room. Punch -> grab it into the cannon -> slap -> toolbox, each step advancing when the
  * player actually does it (or after a while, so nobody gets stuck). A compact pill sits at the top of
  * the room; a pulsing target ring with a little gesture glyph follows the creature. Skippable; shown
  * once per device (the ? button still opens the full controls help).
  */
 import type { HandEvent, HitResult } from '../core/contracts';
+import type { PropEvent } from '../room/props';
 import type { App } from './app';
 import { isMouseDevice } from './beat';
 import { clear, h, reducedMotion } from './dom';
 import { icon, type IconName } from './icons';
 import { prefs } from './platform';
 
-type StepId = 'punch' | 'grab' | 'slap' | 'tools';
+type StepId = 'punch' | 'cannon' | 'slap' | 'tools';
 interface Step { id: StepId; icon: IconName; touch: string; mouse: string; ring: boolean; timeout: number }
 
 const STEPS: Step[] = [
   { id: 'punch', icon: 'fist', touch: 'Tap {name} to punch!', mouse: 'Click {name} to punch!', ring: true, timeout: 25000 },
-  { id: 'grab', icon: 'toss', touch: 'Hold {name}, then fling!', mouse: 'Drag {name} and let go to throw!', ring: true, timeout: 20000 },
+  // v22: the grab is taught by stuffing it into the cannon (the first BOOM comes in the first minute)
+  { id: 'cannon', icon: 'toss', touch: 'Hold {name} and drop it in the cannon!', mouse: 'Drag {name} into the cannon and let go!', ring: true, timeout: 25000 },
   { id: 'slap', icon: 'swipe', touch: 'Swipe across {name} to slap!', mouse: 'Hold the button, swipe across to slap!', ring: true, timeout: 20000 },
   { id: 'tools', icon: 'toolbox', touch: 'More ways to vent: open Tools', mouse: 'More ways to vent: Tools (or press T)', ring: false, timeout: 9000 },
 ];
@@ -41,7 +43,11 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
   const pill = h('div', { class: 'coach__pill', role: 'status', 'aria-live': 'polite', 'data-testid': 'coach' }, glyph, text, dots, skip);
   const ringGlyph = h('span', { class: 'coach-ring__glyph' });
   const ring = h('div', { class: 'coach-ring', 'aria-hidden': 'true' }, h('span', { class: 'coach-ring__pulse' }), ringGlyph);
-  const el = h('div', { class: 'coach', hidden: true }, pill, ring);
+  // the cannon step: a target on the cannon's mouth, and the glyph drags from the creature to it
+  const target = h('div', { class: 'coach-target', 'aria-hidden': 'true', hidden: true, 'data-testid': 'coach-target' }, h('span', { class: 'coach-target__pulse' }), h('span', { class: 'coach-target__dot' }));
+  const el = h('div', { class: 'coach', hidden: true }, pill, ring, target);
+  const tpos = { x: 0, y: 0 };
+  let throwsMissed = 0;
 
   let step = -1;
   let punches = 0;
@@ -64,6 +70,8 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     ringGlyph.appendChild(icon(s.id === 'punch' ? (isMouseDevice() ? 'fist' : 'finger') : s.icon, 26));
     ring.dataset.step = s.id;
     ring.hidden = !s.ring;
+    target.hidden = s.id !== 'cannon';
+    throwsMissed = 0;
     opts.toolboxButton.classList.toggle('is-coach', s.id === 'tools' && !beltShown());
     opts.belt?.classList.toggle('is-coach', s.id === 'tools');
     pill.classList.remove('is-in'); void pill.offsetWidth; pill.classList.add('is-in');
@@ -79,12 +87,16 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     if (step < 0) return;
     const id = STEPS[step].id;
     if (id === 'punch' && (r.kind === 'punch' || r.kind === 'whack')) { if (++punches >= PUNCHES) advance('punch'); }
-    else if (id === 'grab' && r.kind === 'smash') advance('grab');
     else if (id === 'slap' && (r.kind === 'slap' || r.kind === 'whip')) advance('slap');
   };
   const onHand = (e: HandEvent) => {
     if (step < 0) return;
-    if (STEPS[step].id === 'grab' && e.type === 'throw') advance('grab');
+    // thrown somewhere else twice: they've got the grab; move on (the cannon is still there)
+    if (STEPS[step].id === 'cannon' && e.type === 'throw') setTimeout(() => { if (step >= 0 && STEPS[step].id === 'cannon' && ++throwsMissed >= 2) advance('cannon'); }, 400);
+  };
+  const onProps = (e: PropEvent) => {
+    if (step < 0) return;
+    if (STEPS[step].id === 'cannon' && e.type === 'cannon' && e.phase === 'load') setTimeout(() => advance('cannon'), 1600);
   };
 
   const tick = () => {
@@ -93,6 +105,13 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     if (STEPS[step].id === 'tools' && opts.toolboxOpen()) { advance('tools'); return; }
     if (!ring.hidden && app.world.bodyScreenPos(pos)) {
       ring.style.transform = `translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
+    }
+    if (!target.hidden) {
+      if (app.world.cannonScreenPos(tpos)) {
+        target.style.transform = `translate(${tpos.x.toFixed(1)}px, ${tpos.y.toFixed(1)}px)`;
+        ring.style.setProperty('--to-x', `${(tpos.x - pos.x).toFixed(0)}px`);
+        ring.style.setProperty('--to-y', `${(tpos.y - pos.y).toFixed(0)}px`);
+      } else target.hidden = true;
     }
   };
 
@@ -103,6 +122,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     opts.toolboxButton.classList.remove('is-coach');
     opts.belt?.classList.remove('is-coach');
     ring.hidden = true;
+    target.hidden = true;
     step = -1;
     if (skipped) { api.stop(); return; }
     clear(glyph); glyph.appendChild(icon('check', 22));
@@ -121,7 +141,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       punches = 0;
       skip.hidden = false;
       el.hidden = false;
-      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onTool(() => advance('tools'))];
+      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onProps(onProps), app.world.onTool(() => advance('tools'))];
       raf = requestAnimationFrame(tick);
       show(0);
       return true;
@@ -133,6 +153,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       opts.toolboxButton.classList.remove('is-coach');
       opts.belt?.classList.remove('is-coach');
       step = -1;
+      target.hidden = true;
       el.hidden = true;
     },
   };

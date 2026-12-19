@@ -1,5 +1,5 @@
 {
-  "current_best": 21,
+  "current_best": 22,
   "versions": [
     {
       "version": 0,
@@ -237,7 +237,7 @@
       "hypothesis": "Subtraction, judged head-to-head against v18: only one hit word on screen at a time, a third smaller, placed beside the creature (or over its head when there is no room) instead of on the blow, so on a phone you can see its face react while you hit it.",
       "outcome": "discarded",
       "featured": true,
-      "note": "Lost to v18. A bot measured how much of the creature is under a hit word or speech bubble while tapping: on a phone 62% to 30% (masher 66% to 21%, swipes 54% to 12%, desktop 36% to 6%). But on side-by-side frame sheets at 390x844 the creature reads in both, and v18's big bursts on the blow look heavier, while v19's smaller words beside it often float in empty air after the creature is knocked away, and still overlap it near a wall. The biggest thing over its face in both is the speech bubble, not the words. Kept v18.",
+      "note": "Lost to v18. A bot measured how much of the creature is under a hit word or speech bubble while tapping: on a phone 62% to 30% (masher 66% to 21%, swipes 54% to 12%, desktop 36% to 6%). But on side-by-side frame sheets at 390x844 the creature reads in both, and v18's big bursts on the blow look heavier, while v19's smaller words beside it often float in empty air after the creature is knocked away, and still overlap it near a wall. The biggest thing over its face in both is the speech bubble, not the words. Kept v18. Correction (found in v22): the v18 frame sheet used for this judgement was of v19's own code (the dev server answers /versions/v18/ with the live game), so the side-by-side was not a real head-to-head. The occlusion numbers above were measured on the real v18 and v19. A true comparison is made in v23.",
       "path": "versions/v19/index.html",
       "date": "2026-12-18"
     },
@@ -261,8 +261,20 @@
       "hypothesis": "Headphones, a donut or anything with a hole: a tap in a gap the body wraps around (the body is there in at least three of four directions within about half its size) counts as a hit on it, so a player who taps the middle of their headphones hits them instead of whiffing.",
       "outcome": "kept",
       "featured": false,
-      "note": "Fixes the hollow-creature loose end from v18. A bot tapping the centre of the real-synth headphones creature 20 times: 0/20 landed in v20, 18/20 (phone) and 19/20 (desktop) in v21; a 28-pixel donut 0/20 to 19/20 and 20/20 (the misses are taps while it was still flying from the last blow). Bruises land on the band nearest the tap. No false hits: taps 6 cm outside Bean on four sides still whiff (0/20 in both). Grabs use the same pick, so holding the middle of a donut now picks it up too.",
+      "note": "Fixes the hollow-creature loose end from v18. A bot tapping the centre of the real-synth headphones creature 20 times: 0/20 landed in v20, 18/20 (phone) and 19/20 (desktop) in v21; a 28-pixel donut 0/20 to 19/20 and 20/20 (the misses are taps while it was still flying from the last blow). Bruises land on the band nearest the tap. No false hits: taps 6 cm outside Bean on four sides still whiff (0/20). Grabs use the same pick, so holding the middle of a donut now picks it up too.",
       "path": "versions/v21/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 22,
+      "cycle": 4,
+      "title": "The cannon only takes it when you carry it there",
+      "direction": "onboarding",
+      "hypothesis": "A player who is just punching never loses the creature to the cannon by accident; only dropping it at the mouth or flinging it in from a grab loads it. The first-play coach's grab step becomes 'Hold Bean and drop it in the cannon!' with a target on the cannon's mouth, so the first BOOM comes in the first few seconds, when the player chooses.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "Found by a bot playing v21 like a tapper: plain taps knocked the creature into the cannon 7 times in 30 s (phone and desktop, masher too), hiding it for a second each time. Now 0 in 30 s for tapper and masher at both sizes, while a drop or a throw still loads it (16-17% per shot). A literal first-time player who does what the coach says fires the cannon 5.6 s into play on a phone and 5.7 s on desktop; the v21 coach only said 'fling'. On the way: the v19 head-to-head turned out to be broken (the dev server answers /versions/v18/ with the live game), so v19 is re-judged in v23.",
+      "path": "versions/v22/index.html",
       "date": "2026-12-18"
     }
   ]

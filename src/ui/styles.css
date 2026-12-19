@@ -2022,7 +2022,18 @@ a.btn { text-decoration: none; }
   background: var(--paper); border: var(--bw) solid var(--ink); box-shadow: var(--lift-sm);
   animation: coach-tap 1.3s var(--ease) infinite;
 }
-.coach-ring[data-step='grab'] .coach-ring__glyph { animation-name: coach-fling; }
+.coach-ring[data-step='cannon'] .coach-ring__glyph { animation-name: coach-drag; animation-duration: 1.8s; }
+@keyframes coach-drag { 0%, 20% { translate: 0 0; opacity: 1; } 75% { translate: calc(var(--to-x, -80px) - 40px) calc(var(--to-y, 0px) - 26px); opacity: 1; } 100% { translate: calc(var(--to-x, -80px) - 40px) calc(var(--to-y, 0px) - 26px); opacity: 0; } }
+/* v22: the cannon's mouth, a target to drop it in */
+.coach-target { position: fixed; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.coach-target__pulse {
+  position: absolute; left: -34px; top: -34px; width: 68px; height: 68px; border-radius: 50%;
+  border: 4px dashed var(--coral); box-shadow: 0 0 0 3px var(--ink);
+  animation: coach-target 1.8s linear infinite;
+}
+.coach-target__dot { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--coral); border: 3px solid var(--ink); }
+@keyframes coach-target { 0% { transform: rotate(0deg) scale(1); } 50% { transform: rotate(90deg) scale(1.12); } 100% { transform: rotate(180deg) scale(1); } }
+.screen-play.is-ko .coach-target, .toolbox-open .coach-target { visibility: hidden; }
 .coach-ring[data-step='slap'] .coach-ring__glyph { animation-name: coach-swipe; }
 @keyframes coach-tap { 0%, 100% { translate: 14px -14px; } 40% { translate: 0 0; scale: 0.86; } 55% { translate: 0 0; scale: 1; } }
 @keyframes coach-fling { 0%, 25% { translate: 0 0; } 70% { translate: 40px -70px; } 100% { translate: 40px -70px; opacity: 0; } }
@@ -2030,7 +2041,7 @@ a.btn { text-decoration: none; }
 .toolbox-btn.is-coach { animation: coach-btn 1.1s ease-in-out infinite; }
 @keyframes coach-btn { 0%, 100% { box-shadow: var(--lift), 0 0 0 0 rgba(255, 210, 63, 0.9); } 50% { box-shadow: var(--lift), 0 0 0 10px rgba(255, 210, 63, 0); } }
 @media (prefers-reduced-motion: reduce) {
-  .coach-ring__pulse, .coach-ring__glyph, .toolbox-btn.is-coach { animation: none; }
+  .coach-ring__pulse, .coach-ring__glyph, .toolbox-btn.is-coach, .coach-target__pulse { animation: none; }
 }
 
 /* Impact frame on hard hits: radial speed lines + a white flash at the hit point */

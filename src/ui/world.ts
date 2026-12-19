@@ -60,6 +60,8 @@ export interface World {
   screenPos(p: { x: number; y: number; z: number }, out: { x: number; y: number }): boolean;
   /** Screen position of the creature's body center. */
   bodyScreenPos(out: { x: number; y: number }): boolean;
+  /** Screen position of the cannon's mouth (false if the room has no cannon). */
+  cannonScreenPos(out: { x: number; y: number }): boolean;
 }
 
 const BOOT_TIMEOUT_MS = 30000;
@@ -78,6 +80,7 @@ export function createWorld(stage: HTMLElement): World {
   let room: Entity | null = null;
   let setRoomPoster: ((m: VoxelModel | null) => void) | null = null;
   let setRoomAvatar: ((a: Avatar | null) => void) | null = null;
+  let getCannon: (() => { muzzle: { x: number; y: number; z: number } } | null) | null = null;
   let roomImpact: ((strength: number, kind: string, x: number) => void) | null = null;
   let setRoomKos: ((n: number) => void) | null = null;
   let setRoomTime: ((t: 'day' | 'dusk' | 'night') => void) | null = null;
@@ -138,6 +141,7 @@ export function createWorld(stage: HTMLElement): World {
         game.add(room);
         setRoomPoster = roomMod.setRoomPoster;
         setRoomAvatar = roomMod.setRoomAvatar;
+        getCannon = roomMod.getRoomCannon;
         roomImpact = roomMod.roomImpact;
         setRoomKos = roomMod.setRoomKos;
         setRoomTime = roomMod.setRoomTime;
@@ -320,6 +324,9 @@ export function createWorld(stage: HTMLElement): World {
     bodyScreenPos(out) {
       if (!avatar) return false;
       try { return this.screenPos(avatar.position, out); } catch { return false; }
+    },
+    cannonScreenPos(out) {
+      try { const c = getCannon?.(); return !!c && this.screenPos(c.muzzle, out); } catch { return false; }
     },
   };
 }
