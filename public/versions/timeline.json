@@ -1,5 +1,5 @@
 {
-  "current_best": 7,
+  "current_best": 8,
   "versions": [
     {
       "version": 0,
@@ -95,6 +95,18 @@
       "featured": true,
       "note": "The creature used to show its lines as silent captions, with one of six grunts on hits. Now it says every line aloud in cartoon gibberish, one blip per syllable (the same word always sounds the same), in a voice of its own that its mood bends: growly when angry, high and shaky when scared, slow and slurred after a K.O., cursing in sputters (@#%&!). The bubble types out with the voice and bumps on each syllable, so you see it talk even with the sound off.",
       "path": "versions/v7/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 8,
+      "cycle": 2,
+      "title": "All nine tools on the belt, portrait and landscape",
+      "direction": "layout",
+      "hypothesis": "A phone player sees and reaches all nine tools on the belt at once (the rag and feather were hidden off the end at 390 px with no scroll cue), and a landscape-phone player gets the same one-tap belt instead of opening the toolbox sheet.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The v5 belt was 438 px of buttons in a 350 px room on a 390 px phone, so the wet rag and feather sat hidden off the end with nothing telling you to scroll. The buttons now shrink to fit nine across (35 to 44 px wide from 360 to 430 px phones), landscape phones get a slim belt under the creature’s feet too, and pressing a belt button with the keyboard keeps focus on it.",
+      "path": "versions/v8/index.html",
       "date": "2026-12-18"
     }
   ]

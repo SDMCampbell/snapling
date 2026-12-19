@@ -2011,22 +2011,25 @@ a.btn { text-decoration: none; }
 @keyframes impact-flash { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
 
 /* --------------------------------------------------------------------------
-   Tool belt (phone portrait): every tool one tap away, over the room's floor band
+   Tool belt (phones, portrait and landscape): all nine tools one tap away, over the room's floor
+   band. The buttons shrink to fit the room's width (container units), so none hide off the end.
    -------------------------------------------------------------------------- */
 .tool-belt { display: none; }
-@media (max-width: 520px) and (orientation: portrait) {
+@media (max-width: 520px) and (orientation: portrait), (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
   .tool-belt {
+    --gap: 3px; --pad: 4px;
     display: block;
     position: absolute; z-index: 2;
-    left: calc(var(--stage-left, 0px) + 10px);
-    right: calc(var(--stage-right, 0px) + 10px);
+    left: calc(var(--stage-left, 0px) + 6px);
+    right: calc(var(--stage-right, 0px) + 6px);
     bottom: calc(var(--stage-bottom, 0px) + 6px);
     pointer-events: none;
+    container-type: inline-size;
   }
   .tool-belt__row {
-    display: flex; gap: 6px;
+    display: flex; gap: var(--gap);
     width: max-content; max-width: 100%; margin: 0 auto;
-    padding: 4px 6px;
+    padding: 3px var(--pad);
     overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
     touch-action: pan-x;
     border-radius: 999px;
@@ -2036,11 +2039,15 @@ a.btn { text-decoration: none; }
   }
   .tool-belt__row::-webkit-scrollbar { display: none; }
   .tool-belt__btn {
-    flex: none; width: 42px; height: 42px; padding: 0; border-radius: 50%;
+    /* nine across: (belt width - padding - eight gaps) / 9, never wider than 44px */
+    --w: min(44px, calc((100cqw - 2 * var(--pad) - 8 * var(--gap)) / 9));
+    flex: none; width: var(--w); height: 42px; padding: 0; border-radius: 999px;
     display: grid; place-items: center;
     border: 2px solid transparent; background: transparent; cursor: pointer;
     transition: transform 0.15s var(--spring), background-color 0.15s;
   }
+  .tool-belt__btn .tool-ico { width: min(30px, calc(var(--w) - 5px)) !important; height: min(30px, calc(var(--w) - 5px)) !important; }
+  .tool-belt__btn .tool-ico :is(canvas, svg) { width: 100%; height: 100%; }
   .tool-belt__btn:active { transform: scale(0.88); }
   .tool-belt__btn.is-on { background: var(--tint); border-color: var(--ink); transform: scale(1.06); }
   .tool-belt__btn:focus-visible { outline: 3px solid var(--grape-d); outline-offset: 1px; }
@@ -2049,7 +2056,12 @@ a.btn { text-decoration: none; }
 }
 @media (max-width: 520px) and (orientation: portrait) and (max-height: 700px) {
   .tool-belt { bottom: calc(var(--stage-bottom, 0px) + 4px); }
-  .tool-belt__row { padding: 2px 5px; gap: 4px; }
-  .tool-belt__btn { width: 36px; height: 36px; }
-  .tool-belt__btn .tool-ico { transform: scale(0.86); }
+  .tool-belt__row { padding: 2px var(--pad); }
+  .tool-belt__btn { height: 36px; }
+}
+/* Landscape phones: a short room, so a slim belt (the room is wide, so the buttons stay roomy). */
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  .tool-belt { bottom: calc(var(--stage-bottom, 0px) + 3px); }
+  .tool-belt__row { padding: 1px var(--pad); }
+  .tool-belt__btn { --w: 36px; height: 34px; }
 }

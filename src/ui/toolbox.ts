@@ -124,15 +124,22 @@ export function createToolbox(app: App): Toolbox {
   // ---- Tool belt (phone portrait): every tool one tap away, without covering the room -----
   const beltRow = h('div', { class: 'tool-belt__row' });
   const belt = h('nav', { class: 'tool-belt', 'aria-label': 'Quick tools', 'data-testid': 'tool-belt' }, beltRow);
+  // Built once and updated in place, so keyboard focus stays on the button you just pressed.
   const renderBelt = () => {
-    clear(beltRow);
-    for (const t of app.world.tools) {
-      const on = t.id === current;
-      beltRow.appendChild(h('button', {
-        type: 'button', class: `tool-belt__btn${on ? ' is-on' : ''}`, 'aria-pressed': String(on), 'aria-label': t.name,
-        title: t.name, 'data-testid': 'belt-tool', 'data-tool': t.id, style: `--tint:${TOOL_TINT[t.id] ?? 'var(--paper)'}`,
-        onClick: () => { if (t.id !== current) { buzz([8, 30, 14]); app.world.setTool(t.id); } },
-      }, toolIcon(t.id, 30)));
+    if (beltRow.childElementCount !== app.world.tools.length) {
+      clear(beltRow);
+      for (const t of app.world.tools) {
+        beltRow.appendChild(h('button', {
+          type: 'button', class: 'tool-belt__btn', 'aria-pressed': 'false', 'aria-label': t.name,
+          title: t.name, 'data-testid': 'belt-tool', 'data-tool': t.id, style: `--tint:${TOOL_TINT[t.id] ?? 'var(--paper)'}`,
+          onClick: () => { if (t.id !== current) { buzz([8, 30, 14]); app.world.setTool(t.id); } },
+        }, toolIcon(t.id, 30)));
+      }
+    }
+    for (const b of beltRow.querySelectorAll<HTMLElement>('.tool-belt__btn')) {
+      const on = b.dataset.tool === current;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', String(on));
     }
     const sel = beltRow.querySelector<HTMLElement>('.is-on');
     if (sel && belt.isConnected && belt.offsetParent) {
