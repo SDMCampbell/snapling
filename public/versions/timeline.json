@@ -228,6 +228,18 @@
       "note": "Before v18 every creature squished like jelly, mug or teddy. Rendered offline, the four body sounds sit in different places (jelly 260 Hz wobble, hard 2.1 kHz ring, plush 360 Hz thump, rubber 720 Hz falling squeak) at the same loudness as the old squish (RMS within 10%), so they colour the punch without drowning it. In play: the mug said KER-CLINK!/KLANG!, the teddy FWOOMP!/POOF!!, the headphones BWOOOMP!/SQUEEEAK! (phone and desktop, 0 errors). Eleven real-synth photos: 2 hard (mug, washer), 2 plush (bear, cat), 1 rubber (headphones), 6 jelly. A first try put the fabric breath at 1.3 kHz, hissier than jelly; it was cut to a pure low whump.",
       "path": "versions/v18/index.html",
       "date": "2026-12-18"
+    },
+    {
+      "version": 19,
+      "cycle": 4,
+      "title": "Hit words beside it, one at a time",
+      "direction": "polish",
+      "hypothesis": "Subtraction, judged head-to-head against v18: only one hit word on screen at a time, a third smaller, placed beside the creature (or over its head when there is no room) instead of on the blow, so on a phone you can see its face react while you hit it.",
+      "outcome": "discarded",
+      "featured": true,
+      "note": "Lost to v18. A bot measured how much of the creature is under a hit word or speech bubble while tapping: on a phone 62% to 30% (masher 66% to 21%, swipes 54% to 12%, desktop 36% to 6%). But on side-by-side frame sheets at 390x844 the creature reads in both, and v18's big bursts on the blow look heavier, while v19's smaller words beside it often float in empty air after the creature is knocked away, and still overlap it near a wall. The biggest thing over its face in both is the speech bubble, not the words. Kept v18.",
+      "path": "versions/v19/index.html",
+      "date": "2026-12-18"
     }
   ]
 }
