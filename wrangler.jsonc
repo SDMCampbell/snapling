@@ -8,6 +8,6 @@
   // Static site: `npm run build` produces dist/, Cloudflare serves it. No Worker script needed.
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "404-page"
   }
 }

@@ -4,7 +4,10 @@ import { registerServiceWorker } from './ui/pwa';
 
 const root = document.getElementById('app')!;
 
-mountApp(root).catch((err) => {
+mountApp(root).then(() => {
+  // The app started: allow index.html's one-time asset self-heal again for a future stale page.
+  try { sessionStorage.removeItem('snapling.reloadedForAssets'); } catch { /* storage blocked */ }
+}).catch((err) => {
   // Last-resort friendly card (the UI catches module failures itself; this is for a broken shell).
   console.error(err);
   document.getElementById('splash')?.remove();

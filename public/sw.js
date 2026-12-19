@@ -1,13 +1,17 @@
 /* Snapling service worker (registered in production builds only).
- *  - App shell: hashed build assets are cache-first (immutable); the page itself and other static
- *    files are served from cache instantly and refreshed in the background (stale-while-revalidate),
- *    so the game opens offline and still picks up new deploys on the next launch.
+ *  - The page itself (navigations) is network-first: every launch gets the current deploy's
+ *    index.html, whose hashed asset names exist on the server. The cached copy is only used offline.
+ *    (A cached page served first pointed at the previous deploy's assets, which no longer exist, so
+ *    the first launch after every deploy failed.)
+ *  - Hashed build assets (/assets/) are cache-first, but only real JS/CSS/WASM responses are cached,
+ *    never an HTML error page.
+ *  - Other static files are served from cache and refreshed in the background (stale-while-revalidate).
  *  - /versions/ (timeline snapshots of earlier builds): never touched, straight to the network.
  *  - Google Fonts: cache-first.
  *  - Everything else cross-origin (Hugging Face model files, ONNX runtime from CDNs) is NOT touched:
  *    transformers.js caches models itself.
  */
-const VERSION = 'snapling-v5';
+const VERSION = 'snapling-v6';
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
@@ -32,6 +36,23 @@ function cacheable(res) {
   return res && (res.ok || res.type === 'opaque');
 }
 
+function isHtml(res) {
+  return (res.headers.get('content-type') || '').includes('text/html');
+}
+
+async function cacheFirstAsset(req) {
+  const cache = await caches.open(VERSION);
+  const hit = await cache.match(req);
+  if (hit && !isHtml(hit)) return hit;
+  const res = await fetch(req);
+  if (isHtml(res)) {
+    // A hashed asset never is HTML: this is a "not found" page for a file from another deploy.
+    return new Response('Not found', { status: 404, statusText: 'Not Found' });
+  }
+  if (cacheable(res)) cache.put(req, res.clone());
+  return res;
+}
+
 async function cacheFirst(req) {
   const cache = await caches.open(VERSION);
   const hit = await cache.match(req);
@@ -39,6 +60,20 @@ async function cacheFirst(req) {
   const res = await fetch(req);
   if (cacheable(res)) cache.put(req, res.clone());
   return res;
+}
+
+async function networkFirstPage(req) {
+  const cache = await caches.open(VERSION);
+  try {
+    // No RequestInit here: a navigate-mode Request can't be re-made with one (that would throw
+    // and fall through to the stale copy). The page is sent with Cache-Control: no-cache anyway.
+    const res = await fetch(req);
+    if (res.ok) cache.put('/', res.clone());
+    return res;
+  } catch {
+    const hit = (await cache.match(req)) || (await cache.match('/'));
+    return hit || new Response('Offline', { status: 503, statusText: 'Offline' });
+  }
 }
 
 async function staleWhileRevalidate(event, req, fallbackKey) {
@@ -67,9 +102,9 @@ self.addEventListener('fetch', (event) => {
     // Old version snapshots on the timeline always come straight from the network.
     if (url.pathname.startsWith('/versions/')) return;
     if (req.mode === 'navigate') {
-      event.respondWith(staleWhileRevalidate(event, req, '/'));
+      event.respondWith(networkFirstPage(req));
     } else if (url.pathname.startsWith('/assets/')) {
-      event.respondWith(cacheFirst(req));
+      event.respondWith(cacheFirstAsset(req));
     } else if (!url.pathname.endsWith('/sw.js')) {
       event.respondWith(staleWhileRevalidate(event, req));
     }
