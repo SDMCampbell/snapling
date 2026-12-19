@@ -76,6 +76,8 @@ export const CANS = {
   maxDown: 7,
   /** A can moving faster than this (m/s) from rest makes a clank. */
   clankSpeed: 0.9,
+  /** A tapped can flies off at about this speed (m/s). */
+  flickSpeed: 3.2,
 };
 
 export function createCanStack(game: Game): CanStack {
@@ -171,6 +173,32 @@ export function createCanStack(game: Game): CanStack {
 
   const angleOf = (c: Can) => { const r = c.body.GetRotation(); return 2 * Math.atan2(r.GetZ(), r.GetW()); };
 
+  // v24: a tap that misses the creature but lands on a can flicks it (away from the finger, a bit up).
+  const tapAt = new THREE.Vector3();
+  const unsubTap = game.onTap((e) => {
+    if (!ready) return;
+    const dz = e.ray.direction.z;
+    const k = Math.abs(dz) > 1e-6 ? -e.ray.origin.z / dz : 0;
+    e.ray.at(k, tapAt);
+    let best: Can | null = null, bd = Infinity;
+    for (const c of cans) {
+      const bp = c.body.GetPosition();
+      const d = Math.hypot(tapAt.x - bp.GetX(), tapAt.y - bp.GetY());
+      if (d < Math.max(W, H) * 0.6 + 0.03 && d < bd) { bd = d; best = c; }
+    }
+    if (!best) return;
+    const bp = best.body.GetPosition();
+    const side = Math.sign(bp.GetX() - tapAt.x) || (Math.random() < 0.5 ? -1 : 1);
+    v.Set(side * CANS.flickSpeed * (0.8 + Math.random() * 0.4), CANS.flickSpeed * 0.9, 0);
+    bi.SetLinearVelocity(best.id, v);
+    v.Set(0, 0, -side * 9);
+    bi.SetAngularVelocity(best.id, v);
+    bi.ActivateBody(best.id);
+    if (downSince < 0) downSince = t;
+    tapAt.set(bp.GetX(), bp.GetY(), 0);
+    try { game.burst('impact', tapAt); } catch { /* cosmetic */ }
+  });
+
   const stack: CanStack = {
     group,
     layout(b) {
@@ -241,6 +269,7 @@ export function createCanStack(game: Game): CanStack {
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     setCreature(get) { creature = get; },
     dispose() {
+      unsubTap();
       for (const c of cans) {
         if (bi.IsAdded(c.id)) bi.RemoveBody(c.id);
         bi.DestroyBody(c.id);

@@ -1,5 +1,5 @@
 {
-  "current_best": 23,
+  "current_best": 24,
   "versions": [
     {
       "version": 0,
@@ -287,6 +287,18 @@
       "featured": true,
       "note": "v19 was discarded on a broken comparison (both frame sheets were v19's code). Redone properly, v22 served from its own commit on another port: the creature is hidden by words and bubble 60% to 20% of the time for a phone tapper, 68% to 19% for a masher, 33% to 13% for swipes, 41% to 13% on desktop. On the phone frame sheets the masher's v22 creature is buried under two to four bursts in seven of ten frames; in v23 its bruised face shows in most frames and the words still pop with the impact lines. The bigger bursts on the blow were louder, but they hid the thing you came to hit. Kept as a combine of v19 into v22.",
       "path": "versions/v23/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 24,
+      "cycle": 4,
+      "title": "Tap a can and it goes flying",
+      "direction": "content",
+      "hypothesis": "A tap that misses the creature but lands on one of the tin cans flicks that can off the pyramid with a clank (and the usual 2 CANS! count), so the room never ignores a tap.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "Since v15 tapping a can did nothing. A bot tapping three cans of the pyramid: v22 (served from its own commit) 0 clanks, 0 knocks; v24 5 clanks and 2 cans knocked per run on a phone, 5 clanks and two bursts of 2 on desktop, no hits on the creature. A can tapped dead centre flies a random way and can land behind the creature by the cannon; the pyramid restacks as before.",
+      "path": "versions/v24/index.html",
       "date": "2026-12-18"
     }
   ]
