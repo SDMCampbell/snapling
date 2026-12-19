@@ -12,6 +12,7 @@ import { icon, type IconName } from './icons';
 import { buzz, prefs } from './platform';
 import { howParts, STATUS_KEYS, TICK_KINDS } from './tools';
 import { toolIcon } from './toolart';
+import { openKoShare } from './share';
 
 const COMBO_WINDOW_MS = 1500;
 const MAX_POPUPS = 9;
@@ -366,6 +367,19 @@ export function createBeatHud(app: App): BeatHud {
         ? h('p', { class: 'ko__record ko__record--best', 'data-testid': 'ko-record' }, icon('star', 18), `NEW BEST! ${(prevBest - secs).toFixed(1)}s faster`)
         : h('p', { class: 'ko__record', 'data-testid': 'ko-record' }, `Best: ${prevBest.toFixed(1)}s · ${(secs - prevBest).toFixed(1)}s off the pace`);
     const next = stats.round + 1;
+    // Share: a picture of the pulped critter + this round's numbers (Web Share, or save the PNG).
+    const facts = { name, grudge: app.creatures.active.grudge, round: stats.round, secs, hits: stats.hits, bestCombo: stats.bestCombo, best: (prevBest === null ? 'first' : isBest ? 'new' : 'none') as 'first' | 'new' | 'none', prevBest };
+    let sharing = false;
+    const shareBtn = button({
+      icon: 'share', label: 'Share', variant: 'sky', size: 'md', className: 'ko__share', testid: 'ko-share', aria: 'Share this K.O. as a picture',
+      onClick: () => {
+        if (sharing) return;
+        sharing = true;
+        shareBtn.setAttribute('aria-busy', 'true');
+        void openKoShare(app, koHost, facts, () => { shareBtn.focus({ preventScroll: true }); })
+          .finally(() => { sharing = false; shareBtn.removeAttribute('aria-busy'); });
+      },
+    });
     const card = h('div', { class: 'ko', role: 'dialog', 'aria-label': 'Knock out', 'data-testid': 'ko-banner' },
       h('div', { class: 'ko__title', 'aria-hidden': 'true' }, 'K.O.!'),
       h('div', { class: 'card ko__card' },
@@ -377,7 +391,9 @@ export function createBeatHud(app: App): BeatHud {
           stat('best combo', String(stats.bestCombo), 'ko-combo'),
         ),
         h('div', { class: 'ko__actions' },
-          button({ label: `Round ${next}`, icon: 'fist', variant: 'primary', size: 'md', className: 'btn--block ko__next', testid: 'ko-fresh', onClick: () => { close(); hud.heal(); } }),
+          h('div', { class: 'ko__row' },
+            button({ label: `Round ${next}`, icon: 'fist', variant: 'primary', size: 'md', className: 'btn--block ko__next', testid: 'ko-fresh', onClick: () => { close(); hud.heal(); } }),
+            shareBtn),
           button({ label: 'Keep whacking', variant: 'pink', size: 'md', className: 'btn--block', testid: 'ko-keep', onClick: close }),
           button({ label: 'Snap another', variant: 'secondary', size: 'md', className: 'btn--block', testid: 'ko-snap', onClick: () => { close(); app.go('capture'); } }),
         ),

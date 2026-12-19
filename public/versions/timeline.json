@@ -1,5 +1,5 @@
 {
-  "current_best": 9,
+  "current_best": 10,
   "versions": [
     {
       "version": 0,
@@ -119,6 +119,18 @@
       "featured": true,
       "note": "The creature only ever took hits. Now, once angry, it sometimes winds up (red bubble, shaking, a rising growl; the first time a hint says to hit it before it pounces). Catch it mid wind-up for COUNTER!: a ding-ding, 2.5x damage and spiral eyes. Leave it be and it leaps at the screen: the glass cracks, SMACK!, and it gloats. Button-mashers never see a wind-up (it is never on its feet long enough); a steady tapper usually counters it; a player who stops to switch tools gets lunged at.",
       "path": "versions/v9/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 10,
+      "cycle": 2,
+      "title": "Share your K.O.: a picture of the pulped critter",
+      "direction": "content",
+      "hypothesis": "After a K.O. a player can show someone what they did in two taps: Share turns the moment into a picture (the pulped creature photographed in the room, stamped CAUGHT, with the time, hits, combo and any new best) and hands it to the phone’s share sheet, or saves it as a PNG where sharing files is not possible.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The K.O. was gone the moment you pressed Round 2. Now a Share button sits beside Round N: it photographs the pulped creature right where it lies, frames it as a tilted evidence photo with a red CAUGHT stamp, adds the round’s numbers (and a FIRST K.O. or NEW BEST ribbon) and shows a preview. Share hands the 1080x1350 PNG to the phone’s share sheet (Web Share API); desktops get Save. Everything is drawn on the device; nothing is uploaded.",
+      "path": "versions/v10/index.html",
       "date": "2026-12-18"
     }
   ]

@@ -10,10 +10,10 @@
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 9,
-  "strongest_version": 9,
+  "last_completed_version": 10,
+  "strongest_version": 10,
   "in_progress_round": null,
-  "next_round_brief": "Strongest: v9 = v8 (voice + typewriter bubbles, nine-tool belt in portrait and landscape) + the creature fights back (v9): once angry it may wind up (1 s, red bubble, growl), a hit in that window is COUNTER! (2.5x damage, dizzy), otherwise it lunges and cracks the glass with a taunt. v9 taught: measured play: mashing never triggers a wind-up, a 650 ms tapper counters both wind-ups, a pause gets a lunge; K.O. time unchanged for mashers (6.4-6.8 s). Possible e2e flake in test:tools (1 of 4). Protect: hit feel, K.O. loop, coach, decor, belt, voice, fight-back. Next (v10, content/social): a shareable K.O. card: a Share button on the K.O. card makes a 1080x1350 picture (the pulped creature captured from the room as an evidence photo, CAUGHT stamp, time/hits/combo, NEW BEST ribbon, crime) and shares it with the Web Share API (files) or saves it as a PNG; a preview sheet shows it first. Then a second room (visual-style) and a cycle-closing round.",
+  "next_round_brief": "Strongest: v10 = v9 (voice, nine-tool belt, fight-back) + a Share button on the K.O. card that makes a 1080x1350 picture of the pulped creature (photographed from the live room, CAUGHT stamp, numbers, ribbon) and shares it (Web Share files) or saves it (v10). v10 taught: capturing the WebGL canvas right after a render works without preserveDrawingBuffer; the K.O. card has no spare width on a 390 px phone (a fourth button truncated the others until Share moved into the Round N row). Protect: hit feel, K.O. loop, coach, decor, belt, voice, fight-back, share. Next (v11, visual-style, could lose): rounds change the hour: Round 1 day, Round 2 sunset, Round 3+ night (wall, floor and frame palettes tween during the ROUND N call; the window shows a low orange sun, then a moon and stars), so each round reads as a new stage. Judge: does the creature still read clearly on the darker rooms, and does it feel like progression rather than a mood dimmer? Discard if contrast or charm suffers.",
   "last_cycle_review": "Cycle 1 (v1-v6), all six kept (v6 a combine). Directions: core-interaction (v1 K.O. rounds with a personal best), onboarding (v2 four-step first-play coach replacing the help card), visual-style (v3 pixel window + WANTED poster with the creature's mugshot), polish (v4 impact lines + decor rattle), layout (v5 phone tool belt), combine (v6 CAUGHT stamp + K.O. tally on the poster). Strongest is v6. What worked: every win either removed something covering the room on a phone (help card, full-room K.O. card, toolbox sheet) or gave the player one clear next action (Round N+1, coach steps, one-tap tools). The room decor turned out to be a cheap carrier for feedback: v4 and v6 both reuse it. Nothing was discarded this cycle, which means the bar was low: the v0 game had obvious friction. Weak spots still open: sound was never audibly checked (WebAudio only verified to not error); no real-device touch test; the coach and belt were tested at 390x844 and 360x640 only; the poster is hidden in very narrow rooms; landscape phone gets no belt. Next cycle should take bigger swings with an honest chance of losing: e.g. a second room/arena, creature reactions with more personality (dodging, taunting between rounds), sound variety per material, or a share card of the K.O.",
   "unverified": [
     "Sound never checked by ear (WebAudio only checked for no errors; v7 voice checked by offline render: levels and spectrogram, not by ear)",
@@ -23,5 +23,5 @@
     "v9: npm run test:tools failed once in four runs after v9 (passed 3 times; failing line not captured); a lunge mid-test may move the creature away from a swipe"
   ],
   "next_run_starting_brief": null,
-  "updated": "2026-12-18T19:49:35-05:00"
+  "updated": "2026-12-18T20:00:05-05:00"
 }

@@ -720,6 +720,9 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
 .ko__label { font: 500 13px var(--font); color: var(--ink-soft); }
 .ko__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ko__actions .ko__next { grid-column: 1 / -1; }
+/* Share sits at the end of the Round N row: [Round N][share] / [Keep whacking][Snap another] */
+.ko__row { grid-column: 1 / -1; display: flex; gap: 8px; }
+.ko__row .ko__next { flex: 1; min-width: 0; }
 .ko__actions .btn { min-height: 50px; font-size: 16px; padding: 0 8px; }
 .ko__actions .ko__next { min-height: 56px; font-size: 19px; }
 
@@ -1412,7 +1415,11 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
   .ko__value { font-size: 22px; }
   .ko__actions .ico { display: none; }
   .ko__card { padding: 12px; gap: 8px; }
-  .ko__actions { grid-template-columns: 1fr 1fr 1fr; }
+  .ko__actions { grid-template-columns: 1.35fr 1fr 1fr; }
+  .ko__actions .ko__row { grid-column: auto; }
+  .ko__actions .ko__share .ico { display: inline-flex; }
+  .ko__actions .ko__share { width: 50px; padding: 0; justify-content: center; flex: none; }
+  .ko__actions .ko__share .btn__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .ko__actions .ko__next { grid-column: auto; min-height: 50px; font-size: 16px; }
   .ko__actions .btn { font-size: 15px; padding: 0 8px; }
   .play-status { left: auto; right: calc(var(--sr) + 14px); bottom: calc(var(--sb) + 12px); width: min(400px, 50vw); }
@@ -2109,3 +2116,33 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .bubble.bubble--windup .bubble__line, .fight-crack, .fight-call, .fight-hint.is-in { animation: none; }
 }
+
+/* --------------------------------------------------------------------------
+   K.O. share: button on the K.O. card + the preview sheet
+   -------------------------------------------------------------------------- */
+.ko__actions .ko__share { padding: 0 14px; gap: 6px; }
+@media (max-width: 520px) {
+  .ko__actions .ko__share { width: 54px; padding: 0; justify-content: center; }
+  .ko__actions .ko__share .btn__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+.share-sheet { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; pointer-events: auto; }
+.share-sheet__scrim { position: absolute; inset: 0; background: rgba(43, 34, 56, 0.55); animation: fade-in 0.2s ease-out both; }
+.share-sheet__card {
+  position: relative; display: flex; flex-direction: column; gap: 12px; align-items: stretch;
+  width: min(420px, 100%); max-height: calc(var(--app-h, 100vh) - 32px); padding: 14px;
+  animation: share-in 0.32s var(--spring) both;
+}
+.share-sheet__img {
+  display: block; width: 100%; height: auto; min-height: 0; flex: 1 1 auto; object-fit: contain;
+  border-radius: 14px; border: 3px solid var(--ink); background: var(--paper);
+}
+.share-sheet__actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.share-sheet__actions .btn { min-height: 50px; font-size: 16px; padding: 0 10px; }
+.share-sheet.is-out { opacity: 0; transition: opacity 0.18s; }
+@keyframes share-in { 0% { opacity: 0; transform: translateY(24px) scale(0.94); } 100% { opacity: 1; transform: none; } }
+@media (orientation: landscape) and (max-height: 520px) {
+  .share-sheet__card { flex-direction: row; width: auto; max-width: 100%; height: calc(var(--app-h, 100vh) - 32px); }
+  .share-sheet__img { width: auto; height: 100%; }
+  .share-sheet__actions { grid-auto-flow: row; grid-auto-columns: auto; align-content: end; min-width: 170px; }
+}
+@media (prefers-reduced-motion: reduce) { .share-sheet__card, .share-sheet__scrim { animation: none; } }
