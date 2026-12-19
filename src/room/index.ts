@@ -6,6 +6,7 @@ import {
 } from '../engine/bounds';
 import { ROOM_PALETTE, ROOM_TIMES, blendRoomPalette, createRoomMaterial, type RoomPalette, type RoomTime } from './material';
 import { createDecor, type Decor } from './decor';
+import { createCanStack, type CanStack, type PropEvent } from './props';
 import type { VoxelModel } from '../core/contracts';
 
 /** The live room's decor and the creature to show on its WANTED poster (set by the UI). */
@@ -38,6 +39,25 @@ const LIGHT: Record<RoomTime, { hemi: number; key: number; shadow: number }> = {
   dusk: { hemi: 0xffe7d8, key: 0xffd9b8, shadow: 0x7a3a3e },
   night: { hemi: 0xd8d6ff, key: 0xc8c4ff, shadow: 0x1e1840 },
 };
+
+/** The room's prop (a tin-can pyramid): its events (clanks, knocked cans) for the HUD and sound. */
+export type { PropEvent };
+let liveCans: CanStack | null = null;
+const propListeners = new Set<(e: PropEvent) => void>();
+export function onRoomProps(cb: (e: PropEvent) => void): () => void {
+  propListeners.add(cb);
+  return () => propListeners.delete(cb);
+}
+let creaturePos: (() => { x: number; y: number } | null) | null = null;
+/** Where the creature is, so props never restack on top of it. */
+export function setRoomCreature(get: (() => { x: number; y: number } | null) | null): void {
+  creaturePos = get;
+  liveCans?.setCreature(get);
+}
+/** Put the props back (a new round). */
+export function restackRoomProps(): void {
+  try { liveCans?.restack(); } catch (e) { console.warn('[room] restack:', e); }
+}
 
 export function setRoomPoster(model: VoxelModel | null): void {
   posterKos = 0;
@@ -82,6 +102,15 @@ export const createRoom: CreateRoom = (game) => {
   liveDecor = decor;
   if (posterModel) decor.setPoster(posterModel);
   if (posterKos) decor.setKos(posterKos);
+
+  let cans: CanStack | null = null;
+  try {
+    cans = createCanStack(game);
+    group.add(cans.group);
+    cans.setCreature(creaturePos);
+    cans.onEvent((e) => { for (const cb of propListeners) { try { cb(e); } catch (err) { console.error('[room] prop listener', err); } } });
+    liveCans = cans;
+  } catch (e) { console.warn('[room] props failed (the room works without them):', e); cans = null; }
 
   const shadowMat = new THREE.ShadowMaterial({ color: 0x6e3448, opacity: 0.16, depthWrite: false });
   const catcher = new THREE.Mesh(quad, shadowMat);
@@ -167,6 +196,7 @@ export const createRoom: CreateRoom = (game) => {
     u.uPxPerM.value = b.pxPerMeter;
     // same wainscot height as the backdrop shader
     decor.layout(b, b.floor + Math.min(0.7, Math.max(0.42, (b.ceiling - b.floor) * 0.2)), BACKDROP_Z + 0.005);
+    cans?.layout(b);
 
     key.target.position.set(mx, my, 0);
     key.position.copy(key.target.position).addScaledVector(LIGHT_DIR, 10);
@@ -212,6 +242,7 @@ export const createRoom: CreateRoom = (game) => {
     object3d: group,
     update(dt) {
       decor.update(dt);
+      cans?.update(dt);
       if (k < 1) { k = Math.min(1, k + dt / 1.2); const e = k * k * (3 - 2 * k); applyTime(e); if (k >= 1) applyTime(1); }
     },
     dispose() {
@@ -223,6 +254,8 @@ export const createRoom: CreateRoom = (game) => {
       backMat.dispose();
       decor.dispose();
       if (liveDecor === decor) liveDecor = null;
+      cans?.dispose();
+      if (liveCans === cans) liveCans = null;
       if (liveSetTime === setTime) liveSetTime = null;
       shadowMat.dispose();
       key.shadow.map?.dispose();

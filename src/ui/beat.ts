@@ -4,6 +4,7 @@
  * events except real buttons, so the hand keeps working everywhere else.
  */
 import type { AvatarStatus, HitResult, ToolId, ToolInfo } from '../core/contracts';
+import type { PropEvent } from '../room/props';
 import { sfx } from '../audio';
 import type { App } from './app';
 import { button } from './components';
@@ -348,6 +349,28 @@ export function createBeatHud(app: App): BeatHud {
     if (r.ko) { finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : FINISH.cardMs); }
   };
 
+  /** The tin-can pyramid: "3 CANS!" where they flew, "CLEAN SWEEP!" when every can is down. */
+  const onProps = (e: PropEvent) => {
+    if (e.type !== 'knock' || koOpen) return;
+    let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
+    if (app.world.screenPos({ x: e.x, y: e.y + 0.35, z: 0 }, pos)) { x = pos.x; y = pos.y; }
+    const word = e.sweep ? 'CLEAN SWEEP!' : e.count === 1 ? 'CLONK!' : `${e.count} CANS!`;
+    const size = e.sweep ? 40 : 26 + Math.min(5, e.count) * 3;
+    const sb = app.stageBox;
+    const halfW = Math.min(size * 2.4, (sb.right - sb.left) / 2), halfH = Math.min(size * 1.1, (sb.bottom - sb.top) / 2);
+    x = Math.max(sb.left + halfW, Math.min(sb.right - halfW, x));
+    y = Math.max(sb.top + halfH, Math.min(sb.bottom - halfH, y));
+    const el = h('div', {
+      class: `popup popup--cans${e.sweep ? ' popup--huge popup--sweep' : ''}`,
+      style: `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;--size:${size.toFixed(0)}px;--tilt:${(e.sweep ? -6 : 8).toFixed(1)}deg;--burst:${STARBURST}`,
+      'data-word': word, 'data-testid': 'cans-popup',
+    }, h('span', { class: 'popup__burst' }), h('span', { class: 'popup__word' }, word));
+    popups.appendChild(el);
+    while (popups.childElementCount > MAX_POPUPS) popups.firstElementChild?.remove();
+    setTimeout(() => el.remove(), e.sweep ? 1400 : 1000);
+    buzz(e.sweep ? [20, 40, 60] : 10);
+  };
+
   const finisher = (r: HitResult) => {
     if (reducedMotion()) return;
     const g = app.world.game;
@@ -455,6 +478,7 @@ export function createBeatHud(app: App): BeatHud {
       raf = requestAnimationFrame(tick);
       if (!unsubs.length) {
         unsubs.push(app.world.onHit(onHit));
+        unsubs.push(app.world.onProps(onProps));
         unsubs.push(app.creatures.onChange(renderMeterText));
       }
     },

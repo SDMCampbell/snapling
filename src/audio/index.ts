@@ -26,7 +26,7 @@ const THROTTLE: Record<string, number> = {
   // tools
   boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
-  growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06,
+  growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
 };
 
 /** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
@@ -327,6 +327,30 @@ class SfxEngine {
       tone(bus, t + dt, { from: f, dur: 0.6, gain: 0.2, attack: 0.002 });
       tone(bus, t + dt, { type: 'triangle', from: f * 2.76, dur: 0.3, gain: 0.06, attack: 0.002 });
     }
+  }
+
+  /** A tin can knocked flying: a hollow, slightly detuned tin clank (stronger = brighter, louder). */
+  clank(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('clank', 0.35); if (!g) return;
+    const [bus, t] = g;
+    const f = 520 + Math.random() * 260 + s * 200;
+    const pan = Math.random() * 1.2 - 0.6;
+    for (const [m, gain] of [[1, 0.16], [2.71, 0.09], [4.13, 0.05]] as const) {
+      tone(bus, t, { type: 'triangle', from: f * m, to: f * m * 0.97, dur: 0.12 + 0.1 * s, gain: gain * (0.5 + 0.5 * s), attack: 0.001, pan });
+    }
+    noise(bus, t, { filter: 'bandpass', freq: 3200, q: 2.5, dur: 0.03, gain: 0.25 * (0.4 + 0.6 * s), pan });
+  }
+
+  /** Every can down: a fairground bell ding-ding and a little crowd "ooh". */
+  sweep() {
+    const g = this.gate('sweep', 1.4, true); if (!g) return;
+    const [bus, t] = g;
+    for (const [dt, f] of [[0, 1568], [0.12, 2093], [0.24, 2637]] as const) {
+      tone(bus, t + dt, { from: f, dur: 0.5, gain: 0.16, attack: 0.002 });
+      tone(bus, t + dt, { type: 'triangle', from: f * 2.01, dur: 0.25, gain: 0.04, attack: 0.002 });
+    }
+    noise(bus, t + 0.15, { filter: 'bandpass', freq: 1000, q: 0.6, dur: 1.0, gain: 0.1, attack: 0.3 });
   }
 
   /** A blow bounces off its guard: a dull tonk and a short metal ping. */

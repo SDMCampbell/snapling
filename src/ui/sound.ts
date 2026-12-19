@@ -78,6 +78,12 @@ export function installSound(app: App): void {
     }
   });
 
+  // The tin-can pyramid: every can that goes flying clanks; a clean sweep rings the bell.
+  app.world.onProps((e) => {
+    if (e.type === 'clank') sfx.clank(e.strength);
+    else if (e.type === 'knock' && e.sweep) sfx.sweep();
+  });
+
   // Leaving play (or hiding the tab) never leaves a buzz running.
   document.addEventListener('visibilitychange', () => { if (document.hidden) sfx.stopAllLoops(); });
 

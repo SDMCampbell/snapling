@@ -1,5 +1,5 @@
 {
-  "current_best": 14,
+  "current_best": 15,
   "versions": [
     {
       "version": 0,
@@ -179,6 +179,18 @@
       "featured": true,
       "note": "The first creature waits 12-14 s on desktop (an 88 MB one-time download, longer on a phone) while the player watches a progress bar, then the reveal asks for the grudge with a 7 s auto-advance racing them. Now the wait asks \"While it cuts: what did it do to you?\" with a field and three one-tap quick grudges (Stubbed my toe, Ate my sock, Looks smug...), replacing the hopping cubes and rotating tips. The reveal says it back (CRIME \"Ate my sock\", tap to change) instead of showing a form. Played with real-synth photos at phone, landscape phone and desktop; keyboard reaches the field and chips; skipping it leaves the old reveal unchanged.",
       "path": "versions/v14/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 15,
+      "cycle": 3,
+      "title": "A tin-can pyramid to throw it into",
+      "direction": "content",
+      "hypothesis": "The room gets its first situation: a player who grabs and flings the creature has a target, sees tin cans clatter everywhere with real physics, gets a count (3 CANS!, CLEAN SWEEP! with a bell) and finds the pyramid restacked a few seconds later, without the cans getting in the way of punching.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "Throwing was the one move with no aim: the creature just hit a wall. Now a fairground pyramid of six pixel-art tin cans (3-2-1) stands by the right wall. They are real Plane2D Jolt bodies (0.35 kg each) that the soft-body creature shoves around, so flinging it in, punching it into them or a lunge sends cans flying. Every flying can clanks (a detuned tin sound); a burst is counted as CLONK!, 3 CANS! or CLEAN SWEEP! (bell ding-ding), and once they settle the pyramid restacks with a puff, never on top of the creature, and on every new round. Played at phone, landscape phone and desktop: a desktop throw got a clean sweep; idle creature knocked 2 cans in 15 s. At 4x CPU throttle on phone it costs about 0.5 ms of render per frame (physics unchanged).",
+      "path": "versions/v15/index.html",
       "date": "2026-12-18"
     }
   ]

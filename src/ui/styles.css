@@ -2128,6 +2128,9 @@ a.btn { text-decoration: none; }
   -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink);
 }
 @keyframes fight-crack { 0% { opacity: 1; scale: 0.4; } 10% { scale: 1.08; } 16% { scale: 1; } 70% { opacity: 1; } 100% { opacity: 0; scale: 1; } }
+.popup--cans .popup__burst::after { background: radial-gradient(circle, #fff 0 18%, #d9dde8 62%); }
+.popup--cans.popup--sweep .popup__burst::after { background: radial-gradient(circle, #fff 0 16%, var(--sun) 44%, var(--mint) 80%); }
+.popup--sweep { --tilt: -6deg; width: calc(var(--size) * 5.2); margin-left: calc(var(--size) * -2.6); animation-duration: 1.35s; }
 .popup--blocked .popup__burst::after { background: radial-gradient(circle, #fff 0 20%, #c9c3d6 70%); }
 .popup--blocked .popup__word { color: #6d6580; }
 .screen-play.is-ko .fight-host { visibility: hidden; }

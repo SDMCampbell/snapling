@@ -4,6 +4,7 @@
  * the UI can render, never an uncaught exception or a white screen.
  * Heavy modules (three, Jolt, avatar) are imported lazily so the UI paints first.
  */
+import type { PropEvent } from '../room/props';
 import type { Avatar, AvatarStatus, Entity, FightPhase, Game, HandEvent, HitResult, Mood, ToolId, ToolInfo, VoxelModel } from '../core/contracts';
 import { FALLBACK_TOOLS } from './tools';
 import type * as ThreeNS from 'three';
@@ -38,8 +39,10 @@ export interface World {
   onFight(cb: (p: FightPhase) => void): () => void;
   /** Hand gestures from the engine (grab, throw, swing, punch, whiff). */
   onHand(cb: (e: HandEvent) => void): () => void;
-  /** The room's time of day follows the round: 1 = day, 2 = sunset, 3+ = night. */
+  /** The room's time of day follows the round: 1 = day, 2 = sunset, 3+ = night. Props restack. */
   setRound(round: number): void;
+  /** The room's prop (the tin-can pyramid): clanks and knocked-can counts. */
+  onProps(cb: (e: PropEvent) => void): () => void;
   readonly roomTime: 'day' | 'dusk' | 'night';
   /** Restore the creature to fresh. Returns false if the avatar can't heal. */
   heal(): boolean;
@@ -91,6 +94,8 @@ export function createWorld(stage: HTMLElement): World {
   let unsubHit: (() => void) | null = null;
   let unsubFight: (() => void) | null = null;
   const fightCbs = new Set<(p: FightPhase) => void>();
+  const propCbs = new Set<(e: PropEvent) => void>();
+  let restackProps: (() => void) | null = null;
   const emitFight = (p: FightPhase) => fightCbs.forEach((cb) => { try { cb(p); } catch (e) { console.error(e); } });
   let tmp: ThreeNS.Vector3 | null = null;
 
@@ -134,6 +139,9 @@ export function createWorld(stage: HTMLElement): World {
         roomImpact = roomMod.roomImpact;
         setRoomKos = roomMod.setRoomKos;
         setRoomTime = roomMod.setRoomTime;
+        restackProps = roomMod.restackRoomProps;
+        roomMod.setRoomCreature(() => (avatar ? { x: avatar.position.x, y: avatar.position.y } : null));
+        roomMod.onRoomProps((e) => propCbs.forEach((cb) => { try { cb(e); } catch (er) { console.error(er); } }));
         if (roomTime !== 'day') setRoomTime(roomTime);
       } catch (err) {
         // A missing room is survivable: the creature can still be shown.
@@ -280,7 +288,9 @@ export function createWorld(stage: HTMLElement): World {
     onMood(cb) { moodCbs.add(cb); return () => moodCbs.delete(cb); },
     onHit(cb) { hitCbs.add(cb); return () => hitCbs.delete(cb); },
     onFight(cb) { fightCbs.add(cb); return () => fightCbs.delete(cb); },
+    onProps(cb) { propCbs.add(cb); return () => propCbs.delete(cb); },
     setRound(round) {
+      if (round > 1) { try { restackProps?.(); } catch { /* cosmetic */ } }
       const t = round >= 3 ? 'night' : round === 2 ? 'dusk' : 'day';
       if (t === roomTime) return;
       roomTime = t;
