@@ -1,5 +1,5 @@
 {
-  "current_best": 15,
+  "current_best": 16,
   "versions": [
     {
       "version": 0,
@@ -191,6 +191,18 @@
       "featured": true,
       "note": "Throwing was the one move with no aim: the creature just hit a wall. Now a fairground pyramid of six pixel-art tin cans (3-2-1) stands by the right wall. They are real Plane2D Jolt bodies (0.35 kg each) that the soft-body creature shoves around, so flinging it in, punching it into them or a lunge sends cans flying. Every flying can clanks (a detuned tin sound); a burst is counted as CLONK!, 3 CANS! or CLEAN SWEEP! (bell ding-ding), and once they settle the pyramid restacks with a puff, never on top of the creature, and on every new round. Played at phone, landscape phone and desktop: a desktop throw got a clean sweep; idle creature knocked 2 cans in 15 s. At 4x CPU throttle on phone it costs about 0.5 ms of render per frame (physics unchanged).",
       "path": "versions/v15/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 16,
+      "cycle": 3,
+      "title": "Round 2 on: a short K.O. snap",
+      "direction": "polish",
+      "hypothesis": "Tried to lose on purpose against v15: the first K.O. of a creature keeps the full finisher, and from round 2 the K.O. is a short snap (0.4x for 0.38 s, a light punch-in, no letterbox) so the round loop keeps its pace without losing the moment. Also the K.O. time is measured to the blow, not to the card.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "In v12-v15 every K.O. took 1.3 s from the last blow to the card, round after round, about a sixth of a masher’s 7 s round. Frame sheets of rounds 1 and 3 side by side showed the short snap still reads as a hit (slow BAM, punch-in) and the card lands at 0.65 s instead of 1.3 s (phone and desktop, rounds 2-4: 600-680 ms). The first K.O. of each creature is unchanged. Fixed on the way: the time-to-K.O. stat included the finisher wait (1.3 s), so a shorter finisher would have faked a NEW BEST; it now stops at the K.O. blow.",
+      "path": "versions/v16/index.html",
       "date": "2026-12-18"
     }
   ]

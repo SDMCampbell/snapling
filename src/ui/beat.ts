@@ -18,6 +18,9 @@ import { openKoShare } from './share';
 const COMBO_WINDOW_MS = 1500;
 /** The K.O. blow is a finisher: slow motion + a camera punch-in, then the K.O. card. */
 const FINISH = { scale: 0.22, slowMs: 850, zoom: 1.45, zoomMs: 1200, cardMs: 1300 };
+/** Round 2+ of the same creature: a short snap (no letterbox) instead of the full show, so the loop keeps its pace. */
+const FINISH_SHORT = { scale: 0.4, slowMs: 380, zoom: 1.2, zoomMs: 650, cardMs: 650 };
+const finishFor = (round: number) => (round >= 2 ? FINISH_SHORT : FINISH);
 const MAX_POPUPS = 9;
 const BLOCK_WORDS = ['BLOCKED!', 'NOPE!', 'TINK!'];
 
@@ -189,6 +192,7 @@ export function createBeatHud(app: App): BeatHud {
 
   const stats: BeatStats = { hits: 0, bestCombo: 0, firstHitAt: 0, round: 1 };
   let koThisRound = false;
+  let koHitAt = 0;
   const roundFns: ((n: number) => void)[] = [];
   let comboCount = 0;
   let comboTimer = 0;
@@ -317,7 +321,7 @@ export function createBeatHud(app: App): BeatHud {
     // Tick tools (taser, spray, feather) count once per burst for combo/hits and share one popup.
     if (TICK_KINDS.has(r.kind)) {
       const fresh = tickPopup(r);
-      if (r.ko) { restart(flash, 'is-on'); buzz([40, 60, 80]); finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : FINISH.cardMs); }
+      if (r.ko) { restart(flash, 'is-on'); buzz([40, 60, 80]); finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : finishFor(stats.round).cardMs); }
       if (!fresh) return;
     }
     const now = performance.now();
@@ -346,7 +350,7 @@ export function createBeatHud(app: App): BeatHud {
       restart(flash, 'is-on');
       buzz(r.ko ? [40, 60, 80] : 28);
     } else buzz(12);
-    if (r.ko) { finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : FINISH.cardMs); }
+    if (r.ko) { finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : finishFor(stats.round).cardMs); }
   };
 
   /** The tin-can pyramid: "3 CANS!" where they flew, "CLEAN SWEEP!" when every can is down. */
@@ -372,11 +376,14 @@ export function createBeatHud(app: App): BeatHud {
   };
 
   const finisher = (r: HitResult) => {
+    koHitAt = performance.now();
     if (reducedMotion()) return;
     const g = app.world.game;
     try {
-      g?.slowMo?.(FINISH.scale, FINISH.slowMs);
-      g?.zoomPunch?.(app.world.avatar?.position ?? r.point, FINISH.zoom, FINISH.zoomMs);
+      const f = finishFor(stats.round);
+      g?.slowMo?.(f.scale, f.slowMs);
+      g?.zoomPunch?.(app.world.avatar?.position ?? r.point, f.zoom, f.zoomMs);
+      if (f === FINISH_SHORT) { sfx.finisher(); return; }
     } catch { /* cosmetic */ }
     sfx.finisher();
     restart(layer, 'is-finish');
@@ -388,7 +395,8 @@ export function createBeatHud(app: App): BeatHud {
     setKoOpen(true);
     koThisRound = true;
     help.hidden = true;
-    const secs = stats.firstHitAt ? (performance.now() - stats.firstHitAt) / 1000 : 0;
+    // Time to the K.O. blow itself (not to the card: the finisher's length must not count).
+    const secs = stats.firstHitAt ? ((koHitAt || performance.now()) - stats.firstHitAt) / 1000 : 0;
     const name = app.creatures.active.name;
     const id = app.creatures.activeId;
     const prevBest = readBestKo(id);
@@ -495,7 +503,7 @@ export function createBeatHud(app: App): BeatHud {
     reset() {
       stats.round = 1;
       koThisRound = false;
-      stats.hits = 0; stats.bestCombo = 0; stats.firstHitAt = 0;
+      stats.hits = 0; stats.bestCombo = 0; stats.firstHitAt = 0; koHitAt = 0;
       comboCount = 0;
       combo.classList.remove('is-on');
       shown = trailV = app.world.damage;

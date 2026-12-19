@@ -10,10 +10,10 @@
   "run_number": 1,
   "run_start_version": 0,
   "target_version": 36,
-  "last_completed_version": 15,
-  "strongest_version": 15,
+  "last_completed_version": 16,
+  "strongest_version": 16,
   "in_progress_round": null,
-  "next_round_brief": "Strongest is v15 (v14 + a tin-can pyramid by the right wall: real Jolt bodies, clank sounds, CLONK!/3 CANS!/CLEAN SWEEP! counts, restacks when settled and each round). Learned (v15): the engine made a physical prop cheap (soft body shoves rigid bodies two-way); a target turns the aimless throw into a goal. Cost at 4x throttle: ~0.5 ms render per frame. Protect: hit feel, K.O. loop, finisher, guard/counter, belt, voice, share, hours, grudge flow, cans. Next (v16): try to lose on purpose against v15 on the finisher: a shorter repeat finisher (full slow-mo + punch-in on the first K.O. of a creature, a 0.4 s snap on later rounds) judged by K.O.-hit-to-card time and by watching rounds 3-5 at speed (Playwright video). Discard if the short version loses the climax. Still queued: per-photo personality (temper by photo hash), material sounds, maybe cans counted on the K.O. card.",
+  "next_round_brief": "Strongest is v16 (v15 + round-2-on short K.O. snap; K.O. time measured to the blow). Learned (v16): trying to lose on purpose found a stat bug (time-to-K.O. included the finisher) and the short repeat held up in frame sheets. Protect: hit feel, K.O. loop + first-K.O. finisher, guard/counter, belt, voice, share, hours, grudge flow, cans. Next (v17): per-photo personality: hash the creature's pixels to a temper (e.g. Hothead: angers fast, winds up often; Drama: big hurt lines, sulks; Smug: taunts, shrugs off light hits; Scaredy: flinches, hides from the hand) that changes its lines, voice pace and fight timing, shown on the reveal and the name pill. Judge: do two creatures feel different within 10 s of play, without breaking the guard/counter or K.O. budget. Then v18: material sounds or a second room situation, or a head-to-head on anything still open.",
   "last_cycle_review": "Cycle 2 (v7-v12), all six kept. Directions: audio (v7 the creature babbles its lines, typewriter in sync), layout (v8 all nine tools on the phone belt, portrait and landscape; fixed the rag and feather being cut off), core-interaction (v9 the creature winds up and lunges at the glass; hit it during the wind-up for a counter), content (v10 a shareable K.O. card: photo of the pulped critter, stats, Web Share or download), visual-style (v11 rounds change the hour: day, sunset, night), polish (v12 the K.O. blow is a finisher: slow motion, camera punch-in, letterbox, boom). Strongest is v12. What worked: giving the creature agency (voice, fighting back) and giving the K.O. weight (finisher, share card, the hours as a visible arc across rounds); the engine/room were already built so that a palette table, a time scale or a camera zoom was a small change with a large visible payoff. What did not get tested honestly: nothing was discarded again, and every keep was judged by me from screenshots, offline renders and scripted play, not by a player. v9 and v12 are the riskiest keeps: a steady tapper counters by accident and a masher never sees a wind-up; the finisher adds ~0.4 s before the K.O. card. Still open: sound never heard by ear, no real-device test, poster hidden in narrow rooms. Next cycle should include a round that tries to lose on purpose against the current best (e.g. a shorter finisher or no letterbox, judged side by side), and new swings: a second arena or prop the creature can be thrown into, material-specific sound, or creature personalities that differ by photo.",
   "unverified": [
     "Sound never checked by ear (WebAudio only checked for no errors; v7 voice and v12 boom checked by offline render or code, not by ear)",
@@ -21,11 +21,12 @@
     "WANTED poster hides in very narrow rooms, so the CAUGHT stamp is not seen there",
     "v9: npm run test:tools failed once in four runs after v9 (passed every later run; failing line not captured); a lunge mid-test may move the creature away from a swipe",
     "v11: night/sunset contrast judged from screenshots of one creature (Bean) only; darker photos on the night wall not checked",
-    "v12: finisher judged from frame stills, not watched at speed; landscape phone and prefers-reduced-motion paths checked in code only, not in a browser",
     "v13: guard/counter judged by scripted players (tapper, masher, slow tapper, a bot that slaps 250 ms after the wind-up), not by people; whether 17 NOPE!s per round annoy a masher before they learn to slap is untested",
     "v14: whether players notice the grudge question during the wait is untested with people; on a real phone the on-screen keyboard over the making screen was not checked (headless emulation has no keyboard)",
-    "v15: can clank and sweep bell checked for no errors only, not by ear; tapping a can does nothing (the hand only hits the creature), untested whether players expect it to"
+    "v15: can clank and sweep bell checked for no errors only, not by ear; tapping a can does nothing (the hand only hits the creature), untested whether players expect it to",
+    "v12/v16: finisher judged from frame sheets (one frame per ~110 ms) and timings, not watched at speed by a person; whether the round-2+ snap feels too small is a judgement call",
+    "v16: K.O. bests saved before v16 include the 1.3 s finisher wait, so the first K.O. after the update will likely show NEW BEST"
   ],
   "next_run_starting_brief": null,
-  "updated": "2026-12-19T02:20:36.345Z"
+  "updated": "2026-12-19T02:30:19.013Z"
 }
