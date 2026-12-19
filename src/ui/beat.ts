@@ -14,6 +14,7 @@ import { buzz, prefs } from './platform';
 import { howParts, STATUS_KEYS, TICK_KINDS } from './tools';
 import { toolIcon } from './toolart';
 import { openKoShare } from './share';
+import { materialOf, type Material } from '../core/material';
 
 const COMBO_WINDOW_MS = 1500;
 /** The K.O. blow is a finisher: slow motion + a camera punch-in, then the K.O. card. */
@@ -44,8 +45,18 @@ const TOOL_WORDS: Partial<Record<ToolId, Words>> = {
   rag: WORDS.whip,
   feather: WORDS.tickle,
 };
-const wordsFor = (r: HitResult): Words =>
-  (r.kind !== 'smash' && r.tool && TOOL_WORDS[r.tool]) || WORDS[r.kind] || WORDS.punch;
+/** Bare-hand hits on a creature that isn't jelly sometimes say what it's made of. */
+const MATERIAL_WORDS: Record<Exclude<Material, 'jelly'>, Words> = {
+  hard: { soft: ['TINK!', 'CLINK!', 'TING!'], hard: ['KLANG!', 'CLONK!!', 'KER-CLINK!'] },
+  plush: { soft: ['FWUMP!', 'FLUMF!', 'PFFT!'], hard: ['FWOOMP!', 'POOF!!', 'WHUMPF!'] },
+  rubber: { soft: ['BWOMP!', 'SQUEAK!', 'BOIP!'], hard: ['BWOOOMP!', 'SQUEEEAK!', 'BA-BOING!'] },
+};
+const wordsFor = (r: HitResult, mat: Material = 'jelly'): Words => {
+  const tool = r.kind !== 'smash' && r.tool ? TOOL_WORDS[r.tool] : undefined;
+  if (tool) return tool;
+  if (mat !== 'jelly' && (r.kind === 'punch' || r.kind === 'slap') && Math.random() < 0.45) return MATERIAL_WORDS[mat];
+  return WORDS[r.kind] || WORDS.punch;
+};
 
 /** Growing word for a coalesced tick burst (n = ticks so far). */
 function burstWord(kind: HitResult['kind'], n: number, wet: boolean): string {
@@ -283,7 +294,7 @@ export function createBeatHud(app: App): BeatHud {
 
   const popup = (r: HitResult, hold = false) => {
     const s = Math.max(0, Math.min(1, r.strength || 0));
-    const words = wordsFor(r);
+    const words = wordsFor(r, materialOf(app.world.model));
     const pool = s > 0.55 ? words.hard : words.soft;
     let word = pool[(Math.random() * pool.length) | 0];
     if (r.blocked) word = BLOCK_WORDS[(Math.random() * BLOCK_WORDS.length) | 0];

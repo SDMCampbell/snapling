@@ -1,5 +1,5 @@
 {
-  "current_best": 17,
+  "current_best": 18,
   "versions": [
     {
       "version": 0,
@@ -215,6 +215,18 @@
       "featured": true,
       "note": "Before v17 every creature behaved like Bean except for name and voice pitch. Now the reveal stamps a temper with a one-line warning (HOTHEAD: two hits and it snaps), and in play: a hothead gets angry after 2 hits and winds up about a second in, with 2-3 wind-ups in 14 s of steady tapping against 1 for the others, and shouts its own lines (You. Me. NOW. / Eat glass!); a drama queen wails (The pain! The PAIN!), a smug one shrugs (Was that a punch? / Cute.). Eleven real-synth photos gave all four tempers. Fixed on the way: in landscape phone the reveal pushed Meet below the fold (scroll 535 of 390 px); the creature now shrinks on short screens and everything fits.",
       "path": "versions/v17/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 18,
+      "cycle": 3,
+      "title": "A mug goes KLANG, a teddy goes FWUMP",
+      "direction": "audio",
+      "hypothesis": "Each photo creature gets a material guessed from its colours (pale/grey = hard, browns and gingers = plush, very dark = rubber, the rest and Bean = jelly) and every hit answers in it: a short bell-like ring, a padded whump or a squeaky bwomp instead of the jelly squish, and bare-hand hits sometimes say KLANG!, FWOOMP! or BWOOOMP!, so a mug feels like a mug.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "Before v18 every creature squished like jelly, mug or teddy. Rendered offline, the four body sounds sit in different places (jelly 260 Hz wobble, hard 2.1 kHz ring, plush 360 Hz thump, rubber 720 Hz falling squeak) at the same loudness as the old squish (RMS within 10%), so they colour the punch without drowning it. In play: the mug said KER-CLINK!/KLANG!, the teddy FWOOMP!/POOF!!, the headphones BWOOOMP!/SQUEEEAK! (phone and desktop, 0 errors). Eleven real-synth photos: 2 hard (mug, washer), 2 plush (bear, cat), 1 rubber (headphones), 6 jelly. A first try put the fabric breath at 1.3 kHz, hissier than jelly; it was cut to a pure low whump.",
+      "path": "versions/v18/index.html",
       "date": "2026-12-18"
     }
   ]

@@ -2,6 +2,7 @@
 import type { HitResult } from '../core/contracts';
 import { installAudioUnlock, sfx } from '../audio';
 import type { App } from './app';
+import { materialOf } from '../core/material';
 
 export function installSound(app: App): void {
   installAudioUnlock();
@@ -48,7 +49,9 @@ export function installSound(app: App): void {
     else if (r.kind === 'punch') sfx.punch(s);
     else if (r.kind === 'slap') sfx.slap(s);
     else sfx.punch(s);
-    setTimeout(() => sfx.squish(s), 45);
+    // Its body answers in its own material (a mug clinks, a teddy thumps); Bean squishes.
+    const mat = materialOf(app.world.model);
+    setTimeout(() => sfx.body(mat, s), mat === 'jelly' ? 45 : 10);
     if (r.voxelsLost > 0) setTimeout(() => sfx.clatter(r.voxelsLost), 30);
     if (r.ko) {
       sfx.ko();

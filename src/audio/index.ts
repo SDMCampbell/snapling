@@ -27,6 +27,7 @@ const THROTTLE: Record<string, number> = {
   boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
   growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
+  tink: 0.1, thump: 0.1, bwomp: 0.12,
 };
 
 /** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
@@ -153,6 +154,39 @@ class SfxEngine {
     const g = this.gate('squish', 0.45); if (!g) return;
     const [bus, t] = g;
     tone(bus, t, { from: 260 * vary(0.1), to: 150, dur: 0.3 + s * 0.15, gain: 0.12 + s * 0.12, vibrato: { rate: 13 + Math.random() * 4, depth: 40 + s * 40 } });
+  }
+
+  /**
+   * What the creature's body sounds like after an impact (its material, guessed from its colours):
+   * jelly squishes (the classic), hard things clink, plush things thump, rubbery things bwomp.
+   */
+  body(material: 'jelly' | 'hard' | 'plush' | 'rubber', strength: number) {
+    const s = clamp01(strength);
+    if (material === 'hard') {
+      // a struck mug: a short inharmonic ring (bell-ish partials), brighter when harder
+      const g = this.gate('tink', 0.35); if (!g) return;
+      const [bus, t] = g;
+      const f = 1250 * vary(0.08) * (1 + s * 0.15);
+      tone(bus, t, { type: 'sine', from: f, dur: 0.22 + s * 0.12, gain: 0.13 + s * 0.12, attack: 0.002 });
+      tone(bus, t, { type: 'sine', from: f * 2.76, dur: 0.12 + s * 0.06, gain: 0.06 + s * 0.05, attack: 0.002 });
+      tone(bus, t, { type: 'sine', from: f * 5.4, dur: 0.06, gain: 0.03 + s * 0.03, attack: 0.001 });
+      noise(bus, t, { filter: 'highpass', freq: 4500, dur: 0.02, gain: 0.12 + s * 0.1 });
+    } else if (material === 'plush') {
+      // a punched cushion: a dull, padded whump (all low end, no ring)
+      const g = this.gate('thump', 0.3); if (!g) return;
+      const [bus, t] = g;
+      noise(bus, t, { filter: 'lowpass', freq: 380, freqTo: 110, q: 0.5, dur: 0.16 + s * 0.08, gain: 0.4 + s * 0.3, attack: 0.008 });
+      tone(bus, t, { from: 105 * vary(0.08), to: 58, dur: 0.14 + s * 0.06, gain: 0.2 + s * 0.14, attack: 0.004 });
+    } else if (material === 'rubber') {
+      // a rubber toy: a squeaky pitch-bend bwomp
+      const g = this.gate('bwomp', 0.4); if (!g) return;
+      const [bus, t] = g;
+      const p = vary(0.1);
+      tone(bus, t, { type: 'triangle', from: 380 * p, to: 140 * p, glide: 0.2, dur: 0.24 + s * 0.1, gain: 0.16 + s * 0.14 });
+      tone(bus, t, { type: 'sine', from: 760 * p, to: 280 * p, glide: 0.18, dur: 0.16, gain: 0.04 + s * 0.04 });
+    } else {
+      this.squish(s);
+    }
   }
 
   /** Voxel chunks knocked off: little plastic clicks clattering away. */
