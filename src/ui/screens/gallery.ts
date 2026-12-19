@@ -1,4 +1,4 @@
-/** Gallery bottom sheet: all critters; tap to switch, "..." to rename / delete. */
+/** Gallery bottom sheet: all critters; tap to switch, "..." to rename / move eyes / delete. */
 import type { App } from '../app';
 import { actionSheet, button, sheet } from '../components';
 import { clear, h } from '../dom';
@@ -21,10 +21,12 @@ export function openGallerySheet(app: App): void {
           const choice = await actionSheet(e.name, [
             { id: 'play', label: 'Play', icon: 'play' },
             { id: 'rename', label: 'Rename', icon: 'pencil' },
+            { id: 'eyes', label: 'Move eyes', icon: 'eyes' },
             ...(e.demo ? [] : [{ id: 'delete', label: 'Delete', icon: 'trash' as const, danger: true }]),
           ]);
           if (choice === 'play') pick(e.id);
           else if (choice === 'rename') await app.renameCreature(e.id);
+          else if (choice === 'eyes') await app.editEyes(e.id);
           else if (choice === 'delete') await app.deleteCreature(e.id);
         },
       }, icon('more', 22));

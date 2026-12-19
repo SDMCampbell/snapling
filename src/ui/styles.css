@@ -2213,3 +2213,77 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { .beat-layer.is-finish::before, .beat-layer.is-finish::after { animation: none; } }
 
 .popup.is-out { animation: popup-out 0.16s ease-in forwards; }
+
+/* --------------------------------------------------------------------------
+   Eye editor ("Move the eyes"): the creature big and crisp, googly eyes to drag
+   -------------------------------------------------------------------------- */
+.eyeed { gap: 10px; }
+.eyeed__hint { margin: -4px 0 0; font: 500 16px / 1.3 var(--font); color: var(--ink-soft); }
+.eyeed__hint strong { color: var(--ink); }
+.eyeed__stage {
+  position: relative; flex: none;
+  height: min(50vh, 440px); min-height: 200px;
+  border: var(--bw) solid var(--ink-faint); border-radius: 22px;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 70%),
+    repeating-conic-gradient(var(--cream) 0% 25%, var(--cream-2) 0% 50%) 0 0 / 28px 28px;
+  overflow: hidden;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+  cursor: crosshair;
+}
+.eyeed__canvas { position: absolute; inset: 0; display: block; }
+.eyeed__eye {
+  position: absolute; transform: translate(-50%, -50%);
+  margin: 0; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: grab; touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.eyeed__eye:focus { outline: none; }
+.eyeed__eye:focus-visible { outline: 3px dashed var(--grape-d); outline-offset: -2px; background: rgba(169, 147, 255, 0.18); }
+.eyeed__eye.is-active { cursor: grabbing; background: rgba(169, 147, 255, 0.22); }
+.eyeed__row { display: flex; align-items: center; gap: 12px; }
+.eyeed__size { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.eyeed__dot { flex: none; border-radius: 50%; background: #fff; border: 2.5px solid var(--ink); box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 20px var(--ink); }
+.eyeed__dot--s { width: 14px; height: 14px; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 20px var(--ink); }
+.eyeed__dot--l { width: 28px; height: 28px; box-shadow: inset 0 0 0 5px #fff, inset 0 0 0 20px var(--ink); }
+.eyeed__slider {
+  flex: 1; min-width: 0; height: 44px; margin: 0;
+  -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer;
+}
+.eyeed__slider::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: var(--cream-2); border: 2.5px solid var(--ink); }
+.eyeed__slider::-moz-range-track { height: 12px; border-radius: 6px; background: var(--cream-2); border: 2.5px solid var(--ink); }
+.eyeed__slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 30px; height: 30px; margin-top: -11.5px; border-radius: 50%;
+  background: var(--sun); border: var(--bw) solid var(--ink); box-shadow: 0 3px 0 var(--ink);
+}
+.eyeed__slider::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--sun); border: var(--bw) solid var(--ink); }
+.eyeed__slider:focus-visible { outline: 3px solid var(--grape); outline-offset: 2px; border-radius: 12px; }
+.eyeed__auto { flex: none; }
+.eyeed__auto[aria-pressed='true'] { background: var(--mint-l); }
+.dialog__eyes { min-height: 52px; }
+.reveal__art { position: relative; display: flex; justify-content: center; }
+.reveal .reveal__art .reveal__eyes {
+  position: absolute; z-index: 2; right: -18px; bottom: 4px;
+  min-height: 44px; padding: 0 14px 0 10px; gap: 6px; font-size: 16px;
+  animation: pop-in 0.5s var(--spring) 0.9s both;
+}
+.reveal__eyes { min-height: 48px; }
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .modal--eyes { max-width: 760px; }
+  .eyeed {
+    display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-areas: 'grip grip' 'head head' 'stage hint' 'stage row' 'stage actions';
+    grid-template-rows: auto auto auto 1fr auto; column-gap: 16px;
+  }
+  .eyeed > .sheet__grip { grid-area: grip; }
+  .eyeed > .sheet__head { grid-area: head; }
+  .eyeed > .eyeed__hint { grid-area: hint; margin: 0; }
+  .eyeed > .eyeed__stage { grid-area: stage; height: calc(var(--app-h) - 150px); min-height: 160px; }
+  .eyeed > .eyeed__row { grid-area: row; flex-wrap: wrap; align-self: center; }
+  .eyeed > .dialog__actions { grid-area: actions; }
+  /* the reveal's portrait is small here: the button sits beside it, not on it */
+  .reveal__art { align-items: flex-end; gap: 10px; }
+  .reveal .reveal__art .reveal__eyes { position: static; }
+}

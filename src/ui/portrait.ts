@@ -5,6 +5,8 @@
  * Pure canvas 2D, no three.js, ~5-20 ms for a 32^3 model.
  */
 import type { VoxelModel } from '../core/contracts';
+import { placeEyes } from '../avatar/eyeplace';
+import { toPixels } from '../avatar/lattice';
 
 const INK = '#2a2140';
 
@@ -144,16 +146,25 @@ function drawEyes(
     return -1;
   };
   let eyes: { x: number; y: number }[];
-  const hint = model.meta.eyeHint;
-  if (hint) eyes = [hint.left, hint.right].map((e) => ({ x: e.x, y: e.y }));
-  else {
-    const cx = (x0 + x1 + 1) / 2, ey = y0 + height * 0.68;
-    const dx = Math.max(1.6, width * 0.17);
-    eyes = [{ x: cx - dx, y: ey }, { x: cx + dx, y: ey }];
+  let rad: number;
+  const flat = sz <= 1;
+  if (flat) {
+    // Same placement and size as the live creature (and the eye editor).
+    const e = placeEyes(model, toPixels(model));
+    eyes = [e.left, e.right];
+    rad = e.radiusPx * s;
+  } else {
+    const hint = model.meta.eyeHint;
+    if (hint) eyes = [hint.left, hint.right].map((e) => ({ x: e.x, y: e.y }));
+    else {
+      const cx = (x0 + x1 + 1) / 2, ey = y0 + height * 0.68;
+      const dx = Math.max(1.6, width * 0.17);
+      eyes = [{ x: cx - dx, y: ey }, { x: cx + dx, y: ey }];
+    }
+    rad = Math.min(Math.max(1.4, width * 0.11), height * 0.16) * s;
   }
-  const rad = Math.min(Math.max(1.4, width * 0.11), height * 0.16) * s;
   for (const e of eyes) {
-    const z = frontZ(e.x, e.y);
+    const z = flat ? 0 : frontZ(e.x, e.y);
     if (z < 0) continue;
     const d = sz - 1 - z;
     const [px, py] = proj(e.x, e.y, d - 0.15);

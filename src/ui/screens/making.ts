@@ -1,7 +1,7 @@
 /**
  * Making: the photo (with a scan line), honest stage-by-stage progress with playful copy, "what did it
  * do to you?" while it works (type it or tap a quick grudge), cancel,
- * then "Check the cut-out" (pick / touch up, live pixel preview), then pixelate + reveal.
+ * then "Check the cut-out" (pick / touch up, live pixel preview), then pixelate + reveal (with "Move eyes").
  */
 import type { PipelineProgress, PipelineStage, VoxelModel } from '../../core/contracts';
 import type { App, Screen } from '../app';
@@ -189,14 +189,26 @@ export function createMaking(app: App): Screen {
         onClick: () => { hold(); said?.remove(); field.hidden = false; grudge.focus(); },
       }, h('span', { class: 'reveal__said-label' }, 'Crime'), h('span', { class: 'reveal__said-q' }, `“${told}”`), h('span', { class: 'reveal__said-edit' }, icon('pencil', 16), 'change'));
     }
+    const img = portrait ? h('img', { class: 'reveal__img', src: portrait, alt: '' }) : null;
+    // Move the eyes before meeting it (pauses the auto-advance; the creature in the room respawns with them).
+    const eyesBtn = button({
+      label: 'Move eyes', icon: 'eyes', variant: 'secondary', size: 'md', className: 'reveal__eyes', testid: 'reveal-eyes',
+      onClick: async () => {
+        hold();
+        const next = await app.editEyes(id);
+        if (next && img) img.src = portraitDataUrl(next, 480) || img.src;
+      },
+    });
     result.appendChild(h('div', { class: 'reveal', 'data-testid': 'making-done' },
       h('div', { class: 'reveal__burst', 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('span', { style: `--k:${i}` }))),
-      portrait ? h('img', { class: 'reveal__img', src: portrait, alt: '' }) : null,
+      // (a badge on the portrait: the eyes are right there, and it costs the card no height)
+      img ? h('div', { class: 'reveal__art' }, img, eyesBtn) : null,
       h('h2', { class: 'reveal__title' }, "It's alive!"),
       h('p', { class: 'reveal__sub' }, 'Say hi to ', h('strong', null, name)),
       h('p', { class: 'reveal__temper', 'data-testid': 'reveal-temper', 'data-temper': temper.id }, h('span', { class: 'reveal__temper-tag' }, temper.label), temper.blurb),
       said, field,
       button({ label: `Meet ${name}`, icon: 'fist', variant: 'primary', size: 'lg', className: 'btn--block', onClick: meet, testid: 'meet-btn' }),
+      img ? null : eyesBtn,
     ));
     result.hidden = false;
     buzz([10, 40, 10, 40, 30]);

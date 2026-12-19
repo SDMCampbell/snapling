@@ -2,7 +2,7 @@
  * The player's creature collection: Bean (the built-in demo, always present) + saved photo creatures.
  * Keeps a small in-memory index for fast rendering; models are decoded on demand.
  */
-import type { VoxelModel } from '../core/contracts';
+import type { EyeHint, VoxelModel, VoxelModelMeta } from '../core/contracts';
 import { createDemoModel } from '../voxel/demo';
 import { uid } from './dom';
 import { flattenModel } from './flatten';
@@ -33,6 +33,11 @@ export interface Creatures {
   rename(id: string, name: string): Promise<void>;
   /** Set or clear the grudge text. */
   setGrudge(id: string, grudge: string): Promise<void>;
+  /**
+   * Where the eyes go: a placement the player chose, or null for the automatic one. Saves it (Bean's in
+   * prefs, photo creatures in IndexedDB), refreshes the portrait, and resolves the updated model.
+   */
+  setEyes(id: string, eyes: EyeHint | null): Promise<VoxelModel>;
   remove(id: string): Promise<void>;
   setActive(id: string): void;
   onChange(cb: () => void): () => void;
@@ -52,6 +57,32 @@ export function cleanGrudge(text: string): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
+/**
+ * Meta with the eyes the player chose (null = back to the automatic placement). The placement the
+ * creature was born with is kept in eyeHintAuto (null when it had none) so "Auto" can restore it.
+ */
+export function withEyes(meta: VoxelModelMeta, eyes: EyeHint | null): VoxelModelMeta {
+  const m = { ...meta };
+  const born = m.eyeHintAuto !== undefined ? m.eyeHintAuto : (m.eyeHint ?? null);
+  m.eyeHintAuto = born;
+  if (eyes) m.eyeHint = eyes;
+  else if (born) m.eyeHint = born;
+  else delete m.eyeHint;
+  return m;
+}
+
+/** Bean's eyes if the player moved them (prefs 'beanEyes'), else null. */
+function beanEyes(): EyeHint | null {
+  try {
+    const raw = prefs.get('beanEyes');
+    if (!raw) return null;
+    const e = JSON.parse(raw) as EyeHint;
+    const ok = (v: unknown): v is { x: number; y: number } => !!v && Number.isFinite((v as { x: number }).x) && Number.isFinite((v as { y: number }).y);
+    if (!ok(e?.left) || !ok(e?.right)) return null;
+    return { left: { x: e.left.x, y: e.left.y, z: 0 }, right: { x: e.right.x, y: e.right.y, z: 0 }, ...(Number.isFinite(e.radius) ? { radius: e.radius } : {}) };
+  } catch { return null; }
+}
+
 export async function createCreatures(): Promise<Creatures> {
   const store: CreatureStore = await openCreatureStore();
   let saved: CreatureEntry[] = [];
@@ -66,10 +97,12 @@ export async function createCreatures(): Promise<Creatures> {
     if (n) m.meta.name = n;
     const g = prefs.get('beanGrudge');
     if (g) m.meta.grudge = g;
+    const eyes = beanEyes();
+    if (eyes) { m.meta.eyeHintAuto = m.meta.eyeHint ?? null; m.meta.eyeHint = eyes; }
     return m;
   };
   const bean = (): CreatureEntry => {
-    if (!beanPortrait) beanPortrait = portraitDataUrl(createDemoModel(), 192);
+    if (!beanPortrait) beanPortrait = portraitDataUrl(beanModel(), 192);
     return { id: BEAN_ID, name: prefs.get('beanName') || 'Bean', portrait: beanPortrait, createdAt: 0, demo: true, grudge: prefs.get('beanGrudge') ?? '' };
   };
   const all = () => [bean(), ...saved];
@@ -162,6 +195,26 @@ export async function createCreatures(): Promise<Creatures> {
         saved = saved.map((e) => (e.id === id ? { ...e, grudge: g } : e));
       }
       emit();
+    },
+    async setEyes(id, eyes) {
+      if (id === BEAN_ID) {
+        if (eyes) prefs.set('beanEyes', JSON.stringify(eyes)); else prefs.remove('beanEyes');
+        const m = beanModel();
+        beanPortrait = portraitDataUrl(m, 192);
+        emit();
+        return m;
+      }
+      const r = await store.get(id);
+      if (!r) throw new Error('That creature has wandered off (not found).');
+      r.meta = withEyes(r.meta, eyes);
+      const model = flattenModel(recordToModel(r));
+      const portrait = portraitDataUrl(model, 192);
+      if (portrait) r.portrait = portrait;
+      r.updatedAt = Date.now();
+      await store.put(r);
+      saved = saved.map((e) => (e.id === id ? { ...e, portrait: portrait || e.portrait } : e));
+      emit();
+      return model;
     },
     async remove(id) {
       if (id === BEAN_ID) return;

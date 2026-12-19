@@ -10,7 +10,8 @@
  */
 import * as THREE from 'three';
 import type { VoxelModel } from '../core/contracts';
-import { pixelAt, pixelBounds, type Pixels } from './lattice';
+import type { Pixels } from './lattice';
+import { placeEyes } from './eyeplace';
 
 export type EyeMode = 'normal' | 'dizzy' | 'scared' | 'happy' | 'sleep' | 'hurt' | 'angry' | 'ko'
   | 'shocked'  // tased: wide open, tiny pupils whizzing round
@@ -26,32 +27,13 @@ export interface EyeAnchors {
   radiusPx: number;
 }
 
-/** Eye placement from meta.eyeHint, else the upper part of the silhouette. */
+/**
+ * Eye placement from meta.eyeHint (with the player's chosen radius, if any), else the upper part of
+ * the silhouette. The math lives in eyeplace.ts (pure, shared with the UI's portrait and eye editor).
+ */
 export function computeEyeAnchors(model: VoxelModel, p: Pixels): EyeAnchors {
-  const hint = model.meta.eyeHint;
-  if (hint) {
-    const l = new THREE.Vector2(hint.left.x, hint.left.y);
-    const r = new THREE.Vector2(hint.right.x, hint.right.y);
-    const sep = l.distanceTo(r);
-    if (sep > 0.5) return { left: l, right: r, radiusPx: Math.max(1.3, Math.min(5, sep * 0.36)) };
-  }
-  const b = pixelBounds(p)!;
-  const H = b[3] - b[1] + 1;
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const y = Math.min(b[3], Math.max(b[1], Math.round(b[1] + H * (0.7 - attempt * 0.04))));
-    let x0 = Infinity, x1 = -1;
-    for (let x = 0; x < p.w; x++) if (pixelAt(p, x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
-    if (x1 < 0) continue;
-    const W = x1 - x0 + 1;
-    const rPx = Math.max(1.3, Math.min(5, W * 0.13, H * 0.14));
-    const cx = (x0 + x1 + 1) / 2;
-    const half = Math.max(rPx * 1.15, W * 0.2);
-    if (!pixelAt(p, Math.floor(cx - half), y) || !pixelAt(p, Math.floor(cx + half - 1e-3), y)) continue;
-    const top = Math.min(y + 0.5, b[3] + 1 - rPx * 0.9);
-    return { left: new THREE.Vector2(cx + half, top), right: new THREE.Vector2(cx - half, top), radiusPx: rPx };
-  }
-  const cx = (b[0] + b[2] + 1) / 2, y = b[1] + H * 0.7;
-  return { left: new THREE.Vector2(cx + 2, y), right: new THREE.Vector2(cx - 2, y), radiusPx: 1.5 };
+  const e = placeEyes(model, p);
+  return { left: new THREE.Vector2(e.left.x, e.left.y), right: new THREE.Vector2(e.right.x, e.right.y), radiusPx: e.radiusPx };
 }
 
 const DISC = new THREE.CircleGeometry(1, 28);

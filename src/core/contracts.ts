@@ -46,7 +46,24 @@ export interface VoxelModelMeta {
   /** Optional "what did it do to you?" text the player typed (venting flavour). */
   grudge?: string;
   /** Where the eyes should sit, in voxel coordinates (float). Optional hint. */
-  eyeHint?: { left: Vec3; right: Vec3 };
+  eyeHint?: EyeHint;
+  /**
+   * The automatic placement the creature was born with (the pipeline's eyeHint, or null for "no hint,
+   * use the silhouette"), kept once the player has moved the eyes so "Auto" can restore it.
+   * Undefined = the player never moved them (eyeHint, if any, is still the automatic one).
+   */
+  eyeHintAuto?: EyeHint | null;
+}
+
+/**
+ * Eye centers in pixel space (pixel (x, y) spans [x, x+1] x [y, y+1], y = 0 is the bottom row).
+ * left = the creature's left = the viewer's right (+X).
+ */
+export interface EyeHint {
+  left: Vec3;
+  right: Vec3;
+  /** Eye radius in pixels (set when the player picked a size). Absent: derived from the eye spacing. */
+  radius?: number;
 }
 
 export interface Vec3 { x: number; y: number; z: number }

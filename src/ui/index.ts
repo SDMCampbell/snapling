@@ -6,7 +6,9 @@
 import { sfx } from '../audio';
 import type { App, Screen, ScreenName } from './app';
 import { button, confirmDialog, creatureDialog, errorCard, setModalLayer, setToastHost, sheet, toast } from './components';
-import { BEAN_ID, createCreatures } from './creatures';
+import type { VoxelModel } from '../core/contracts';
+import { BEAN_ID, createCreatures, withEyes } from './creatures';
+import { openEyeEditor } from './eyeeditor';
 import { errorMessage, h, nextFrame } from './dom';
 import { hardenPage } from './platform';
 import { createCapture } from './screens/capture';
@@ -81,7 +83,7 @@ export async function mountApp(root: HTMLElement): Promise<void> {
     async renameCreature(id) {
       const entry = creatures.entries.find((e) => e.id === id);
       if (!entry) return;
-      const res = await creatureDialog({ name: entry.name, grudge: entry.grudge });
+      const res = await creatureDialog({ name: entry.name, grudge: entry.grudge, eyes: true });
       if (!res) return;
       try {
         if (res.name.trim() && res.name.trim() !== entry.name) await creatures.rename(id, res.name);
@@ -93,6 +95,30 @@ export async function mountApp(root: HTMLElement): Promise<void> {
       } catch (err) {
         toast(`Couldn't rename: ${errorMessage(err)}`, 'error');
       }
+      if (res.eyes) await app.editEyes(id);
+    },
+    async editEyes(id) {
+      const entry = creatures.entries.find((e) => e.id === id);
+      if (!entry) return null;
+      const active = id === creatures.activeId;
+      let model: VoxelModel;
+      try { model = await creatures.model(id); } catch (err) {
+        // A creature that never made it into storage still lives in the room this session.
+        if (active && world.model) model = world.model;
+        else { toast(`Couldn't load that critter: ${errorMessage(err)}`, 'error'); return null; }
+      }
+      const res = await openEyeEditor({ model, name: entry.name });
+      if (!res) return null;
+      let next: VoxelModel;
+      try {
+        next = await creatures.setEyes(id, res.eyes);
+      } catch (err) {
+        console.warn('[ui] eyes not saved:', err);
+        toast("Couldn't save the eyes; they'll reset next time", 'error');
+        next = { ...model, meta: withEyes(model.meta, res.eyes) };
+      }
+      if (active) await world.setCreature(next);
+      return next;
     },
     async deleteCreature(id) {
       const entry = creatures.entries.find((e) => e.id === id);

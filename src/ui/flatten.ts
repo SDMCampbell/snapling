@@ -32,7 +32,7 @@ export function flattenModel(m: VoxelModel): VoxelModel {
   const meta = { ...m.meta };
   if (meta.eyeHint) {
     const shift = (e: { x: number; y: number; z?: number }) => ({ ...e, x: e.x - x0, z: 0 });
-    meta.eyeHint = { left: shift(meta.eyeHint.left), right: shift(meta.eyeHint.right) } as typeof meta.eyeHint;
+    meta.eyeHint = { ...meta.eyeHint, left: shift(meta.eyeHint.left), right: shift(meta.eyeHint.right) } as typeof meta.eyeHint;
   }
   return { ...m, size: { x: w, y: hgt, z: 1 }, data, meta };
 }

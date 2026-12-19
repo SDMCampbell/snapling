@@ -7,6 +7,8 @@ Snap a photo of the thing that wronged you and it becomes a living, squishy voxe
 **Controls** — mouse: click = punch, drag the creature = grab & throw, hold button & swipe = slap.
 Touch: tap = punch, hold = grab & throw, swipe = slap.
 
+**Eyes** — put the googly eyes anywhere on the creature and pick their size: "Move eyes" on the reveal card, in the name pill's dialog, or in the gallery's ⋯ menu (`src/ui/eyeeditor.ts`; placement math in `src/avatar/eyeplace.ts`).
+
 The game is **2D**: a side-view room that always fits the screen, and the creature is your photo's cut-out turned into pixel art.
 After taking a photo you get a "Check the cut-out" step with alternative cut-outs and an add/erase brush.
 The earlier 3D version is kept at git tag `v0.2-3d`; see `docs/PLAN-2D.md` for the conversion.

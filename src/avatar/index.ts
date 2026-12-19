@@ -49,6 +49,8 @@ export interface AvatarDebug {
   stats: { hits: number; smashes: number; remeshes: number; remeshMs: number; lastRemeshMs: number; boundsClamps: number; zaps: number; shorts: number; homeRuns: number };
   /** Live (mutable) status object. */
   statusFx: StatusFx;
+  /** Where the eyes were placed (pixel space; left = creature's left = +X) and their radius in pixels. */
+  eyes: { left: { x: number; y: number }; right: { x: number; y: number }; radiusPx: number };
 }
 
 export type DebuggableAvatar = Avatar & { readonly debug: AvatarDebug };
@@ -872,6 +874,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       },
       stats,
       statusFx: status,
+      eyes: { left: { x: anchors.left.x, y: anchors.left.y }, right: { x: anchors.right.x, y: anchors.right.y }, radiusPx: anchors.radiusPx },
     },
   };
   return avatar;

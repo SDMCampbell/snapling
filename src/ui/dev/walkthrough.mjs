@@ -203,6 +203,82 @@ async function cutoutFlow(page, prefix, { full = true } = {}) {
 }
 
 /** The room frame must never sit under the HUD, and the creature must be visible and reachable. */
+const avatarEyes = (page) => page.evaluate(() => window.__snapling.app.world.avatar?.debug.eyes ?? null);
+const eyesMoved = (a, b) => !!a && !!b && (Math.hypot(a.left.x - b.left.x, a.left.y - b.left.y) > 1 || Math.hypot(a.right.x - b.right.x, a.right.y - b.right.y) > 1);
+/** Open the eye editor from the name pill's dialog. */
+async function openEyes(page) {
+  await page.click('[data-testid=name-pill]');
+  await page.waitForSelector('[data-testid=edit-eyes]');
+  await sleep(300);
+  await page.click('[data-testid=edit-eyes]');
+  await page.waitForSelector('[data-testid=eye-editor]');
+  await sleep(600);
+}
+/** Done in the editor, then wait for the respawned avatar. */
+async function eyesDone(page) {
+  await page.evaluate(() => { window.__eyesAvatar = window.__snapling.app.world.avatar; });
+  await page.click('[data-testid=eye-done]');
+  await page.waitForFunction(() => { const a = window.__snapling.app.world.avatar; return !!a && a !== window.__eyesAvatar; }, null, { timeout: 10000 }).catch(() => {});
+  await sleep(700);
+}
+/** Saved placement (IndexedDB for photo creatures, prefs for Bean) matches the live avatar's anchors. */
+async function eyesSaved(page, live) {
+  const saved = await page.evaluate(async () => { const a = window.__snapling.app; return (await a.creatures.model(a.creatures.activeId)).meta.eyeHint ?? null; });
+  return !!saved && !!live && Math.abs(saved.left.x - live.left.x) < 0.02 && Math.abs(saved.left.y - live.left.y) < 0.02
+    && Math.abs(saved.right.x - live.right.x) < 0.02 && Math.abs((saved.radius ?? 0) - live.radiusPx) < 0.02;
+}
+
+/** Drag the left eye onto the lower body with a finger (or the mouse), save, check the live creature. */
+async function eyesFlow(page, label, { touch = false } = {}) {
+  const before = await avatarEyes(page);
+  await openEyes(page);
+  const hb = await page.locator('[data-testid=eye-handle-left]').boundingBox();
+  const st = await page.locator('[data-testid=eye-stage]').boundingBox();
+  expect(!!hb && hb.width >= 44 && hb.height >= 44, `${label} eyes: eye handle is thumb-sized (${hb && Math.round(hb.width)} px)`);
+  if (hb && st) {
+    const x0 = hb.x + hb.width / 2, y0 = hb.y + hb.height / 2, x1 = st.x + st.width * 0.5, y1 = st.y + st.height * 0.62;
+    const cdp = touch ? await page.context().newCDPSession(page) : null;
+    const at = (t) => ({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t });
+    if (cdp) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(0)] });
+      for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i / 12)] }); await sleep(16); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await page.mouse.move(x0, y0); await page.mouse.down();
+      for (let i = 1; i <= 12; i++) { const p = at(i / 12); await page.mouse.move(p.x, p.y); await sleep(16); }
+      await page.mouse.up();
+    }
+  }
+  await sleep(250);
+  await shot(page, `eyes-${label}1-editor`);
+  await eyesDone(page);
+  const after = await avatarEyes(page);
+  expect(eyesMoved(before, after), `${label} eyes: dragging an eye moves the live creature's eye anchors (${JSON.stringify(before?.left)} -> ${JSON.stringify(after?.left)})`);
+  expect(await eyesSaved(page, after), `${label} eyes: the new placement is saved with the creature`);
+  await shot(page, `eyes-${label}2-room`);
+}
+
+/** Keyboard: Esc cancels; arrow keys nudge the focused eye; the size slider; Done saves (Bean, in prefs). */
+async function eyesKeyboard(page) {
+  const before = await avatarEyes(page);
+  await openEyes(page);
+  await page.focus('[data-testid=eye-handle-right]');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  expect(!(await page.locator('[data-testid=eye-editor]').isVisible().catch(() => false)) && !eyesMoved(before, await avatarEyes(page)), 'eyes: Esc cancels without changing the creature');
+  await openEyes(page);
+  await page.focus('[data-testid=eye-handle-right]');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowDown');
+  await page.locator('[data-testid=eye-size]').fill('4');
+  await sleep(200);
+  await shot(page, 'eyes-D1-keyboard');
+  await eyesDone(page);
+  const after = await avatarEyes(page);
+  expect(eyesMoved(before, after) && Math.abs(after.radiusPx - 4) < 0.01, `eyes: arrow keys + size slider move and resize the eyes (radius ${after?.radiusPx})`);
+  expect(await eyesSaved(page, after) && !!(await page.evaluate(() => localStorage.getItem('snapling.beanEyes'))), 'eyes: Bean keeps its new eyes (prefs)');
+}
+
 async function checkLayout(page, label) {
   const r = await page.evaluate(() => {
     const box = (sel) => { const e = document.querySelector(sel); if (!e || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
@@ -310,6 +386,7 @@ async function portraitPass(browser) {
       await page.click('[data-testid=play-btn]');
     } else {
       await shot(page, '04-reveal');
+      expect(await page.locator('[data-testid=reveal-eyes]').isVisible(), 'reveal: "Move eyes" offered');
       await page.waitForSelector('.screen-play.is-active', { timeout: 10000 });
     }
   }
@@ -335,6 +412,9 @@ async function portraitPass(browser) {
   await page.click('[data-testid=rename-save]');
   await sleep(500);
   expect((await page.textContent('.namepill__text'))?.trim() === 'Sir Wobbles', 'play: rename updates name pill');
+
+  // Eyes: name pill -> Move eyes -> drag an eye (touch) -> Done
+  await eyesFlow(page, 'P', { touch: true });
 
   // Gallery
   await page.click('[data-testid=play-gallery]');
@@ -695,6 +775,7 @@ async function desktopPass(browser) {
   await shot(page, 'D5-dialog');
   await page.keyboard.press('Escape');
   await sleep(300);
+  await eyesKeyboard(page);
   await page.click('[data-testid=play-back]');
   await page.waitForSelector('.screen-home.is-active');
   await page.setInputFiles('[data-testid=file-library]', fixture);

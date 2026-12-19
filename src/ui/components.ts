@@ -34,14 +34,14 @@ export function button(opts: {
 let layer: HTMLElement | null = null;
 export function setModalLayer(el: HTMLElement) { layer = el; }
 
-interface ModalHandle { el: HTMLElement; close(): void }
+export interface ModalHandle { el: HTMLElement; close(): void }
 
-function openModal(content: HTMLElement, opts: { sheet?: boolean; onDismiss?: () => void; label?: string } = {}): ModalHandle {
+export function openModal(content: HTMLElement, opts: { sheet?: boolean; onDismiss?: () => void; label?: string; className?: string } = {}): ModalHandle {
   const host = layer ?? document.body;
   const prevFocus = document.activeElement as HTMLElement | null;
   const backdrop = h('div', { class: 'modal-backdrop' });
   const box = h('div', {
-    class: opts.sheet ? 'modal modal--sheet' : 'modal',
+    class: [opts.sheet ? 'modal modal--sheet' : 'modal', opts.className ?? ''].join(' ').trim(),
     role: 'dialog',
     'aria-modal': 'true',
     'aria-label': opts.label,
@@ -144,8 +144,11 @@ export function grudgeField(value: string): HTMLInputElement {
   });
 }
 
-/** Name + grudge editor. Resolves the new values, or null when cancelled. */
-export function creatureDialog(opts: { name: string; grudge: string }): Promise<{ name: string; grudge: string } | null> {
+/**
+ * Name + grudge editor. Resolves the new values, or null when cancelled. With `eyes`, it also offers
+ * "Move eyes", which saves the fields and resolves with eyes: true (the caller opens the eye editor).
+ */
+export function creatureDialog(opts: { name: string; grudge: string; eyes?: boolean }): Promise<{ name: string; grudge: string; eyes?: boolean } | null> {
   return new Promise((resolve) => {
     let m: ModalHandle;
     const nameInput = h('input', {
@@ -159,6 +162,10 @@ export function creatureDialog(opts: { name: string; grudge: string }): Promise<
       h('h2', { class: 'dialog__title' }, 'Your critter'),
       h('label', { class: 'dialog__label' }, h('span', null, 'Name'), nameInput),
       h('label', { class: 'dialog__label' }, h('span', null, 'What did it do to you?', h('em', null, ' (optional)')), grudge),
+      opts.eyes ? button({
+        label: 'Move eyes', icon: 'eyes', variant: 'secondary', size: 'md', className: 'btn--block dialog__eyes', testid: 'edit-eyes',
+        onClick: () => { m.close(); resolve({ name: nameInput.value, grudge: grudge.value, eyes: true }); },
+      }) : null,
       h('div', { class: 'dialog__actions' },
         button({ label: 'Cancel', variant: 'ghost', onClick: () => done(null) }),
         h('button', { type: 'submit', class: 'btn btn--primary', 'data-testid': 'rename-save' }, h('span', { class: 'btn__label' }, 'Save')),

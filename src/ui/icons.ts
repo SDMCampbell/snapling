@@ -28,6 +28,7 @@ const P: Record<string, string> = {
   trash:
     '<path d="M4.5 7h15"/><path d="M9.5 7V4.6h5V7"/><path d="M6.6 7l.9 12a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5l.9-12"/><path d="M10.2 11v5.5M13.8 11v5.5"/>',
   more: '<circle cx="5.5" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.9" fill="currentColor" stroke="none"/>',
+  eyes: '<circle cx="7.2" cy="12.4" r="4.4"/><circle cx="16.8" cy="11.6" r="4.4"/><circle cx="8" cy="13.6" r="1.5" fill="currentColor"/><circle cx="17.6" cy="12.8" r="1.5" fill="currentColor"/>',
   check: '<path d="M5 12.6 9.6 17 19 7.4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   alert: '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.8v5"/><circle cx="12" cy="16.3" r=".5" fill="currentColor"/>',

@@ -1,4 +1,5 @@
 /** Shared app context passed to every screen. */
+import type { VoxelModel } from '../core/contracts';
 import type { Creatures } from './creatures';
 import type { StageLayout } from './stagebox';
 import type { World } from './world';
@@ -30,6 +31,8 @@ export interface App {
   pickPhoto(capture: boolean): void;
   openGallery(): void;
   renameCreature(id: string): Promise<void>;
+  /** Open the eye editor for `id`; saves the choice and respawns the live creature. Resolves the updated model, or null if nothing changed. */
+  editEyes(id: string): Promise<VoxelModel | null>;
   deleteCreature(id: string): Promise<boolean>;
   showEngineError(): void;
   /** Re-fit the room area to the active screen's HUD (call after the HUD changes size). */
