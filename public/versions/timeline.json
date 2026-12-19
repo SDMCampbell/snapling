@@ -1,5 +1,5 @@
 {
-  "current_best": 20,
+  "current_best": 21,
   "versions": [
     {
       "version": 0,
@@ -251,6 +251,18 @@
       "featured": true,
       "note": "The first thing in the room that does something to the creature for you. Played at 390x844 and 1280x800: dragged in, thrown in and punched in all load it; the shot aims itself for the room (steep in a tall phone room, flat and fast on a wide desktop) and each shot does 16-17% damage (a hard punch does about 4%), so it is a spectacle, not a shortcut: six shots K.O.'d Bean in 22 s against about 11 s of tapping. It only loads from the player's own punch, throw or drop, never from bouncing back after a shot, and Fresh one takes it out of a loaded cannon (the smoke test caught a heal followed by a shot). New optional Avatar.stow and Avatar.launch in the contracts. Sound (gulp, fuse hiss, boom) not heard by ear.",
       "path": "versions/v20/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 21,
+      "cycle": 4,
+      "title": "Tap the middle of a hollow thing and it lands",
+      "direction": "core-interaction",
+      "hypothesis": "Headphones, a donut or anything with a hole: a tap in a gap the body wraps around (the body is there in at least three of four directions within about half its size) counts as a hit on it, so a player who taps the middle of their headphones hits them instead of whiffing.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "Fixes the hollow-creature loose end from v18. A bot tapping the centre of the real-synth headphones creature 20 times: 0/20 landed in v20, 18/20 (phone) and 19/20 (desktop) in v21; a 28-pixel donut 0/20 to 19/20 and 20/20 (the misses are taps while it was still flying from the last blow). Bruises land on the band nearest the tap. No false hits: taps 6 cm outside Bean on four sides still whiff (0/20 in both). Grabs use the same pick, so holding the middle of a donut now picks it up too.",
+      "path": "versions/v21/index.html",
       "date": "2026-12-18"
     }
   ]

@@ -243,9 +243,34 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     if (t < 0) return null;
     const point = ray.at(t, new THREE.Vector3());
     point.z = 0;
-    const h = invert(point.x, point.y, PICK_MARGIN);
-    if (!h || !solidNear(h.x, h.y, 0.5 + PICK_MARGIN / s)) return null;
+    if (!onBody(point.x, point.y) && !enclosed(point.x, point.y)) return null;
     return { distance: t, point };
+  };
+  /** Is the world point (x, y) on the creature's pixels (with the pick margin)? */
+  const onBody = (x: number, y: number): boolean => {
+    const h = invert(x, y, PICK_MARGIN);
+    return !!h && solidNear(h.x, h.y, 0.5 + PICK_MARGIN / s);
+  };
+  /**
+   * Hollow and ring-shaped creatures (headphones, a donut, a stool's legs): a point in a gap the
+   * body wraps around counts as on it, the way a person taps "the middle". Looks out in four
+   * directions; the body must be there within about half its size in at least three.
+   */
+  const enclosed = (x: number, y: number): boolean => {
+    const P = sb.pos;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i++) { const px = P[i * 3], py = P[i * 3 + 1]; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
+    if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+    const reach = 0.55 * Math.max(width, height), step = Math.max(s, cellM * 0.4);
+    let sides = 0;
+    for (let d = 0; d < 4; d++) {
+      const dx = d === 0 ? 1 : d === 1 ? -1 : 0, dy = d === 2 ? 1 : d === 3 ? -1 : 0;
+      for (let k = step; k <= reach; k += step) {
+        if (onBody(x + dx * k, y + dy * k)) { sides++; break; }
+      }
+      if (sides + (3 - d) < 3) return false; // can't reach three any more
+    }
+    return sides >= 3;
   };
 
   // ------------------------------------------------------------------ hits & damage
