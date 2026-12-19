@@ -29,6 +29,7 @@ import { buildPixelGeometry, LatticeSkin } from './skin';
 import { createSoftBody, type SoftBody } from './softbody';
 import { flatScale, StatusFx } from './status';
 import { bodyTuning, DAMAGE, FIGHT, HIT, LOOK, MOTION, SIM, TOOLS } from './tuning';
+import { TEMPERS, temperOf } from '../core/temper';
 
 /** Extra handles for dev tools / tests (not part of the contract). */
 export interface AvatarDebug {
@@ -155,6 +156,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   };
 
   const brain = new Brain(game, motor, () => computeHead().clone(), bounds);
+  brain.temper = TEMPERS[temperOf(model)];
   const status = new StatusFx();
   brain.status = status;
   motor.events.onLand = (speed, at, own) => brain.noteLand(speed, at.clone(), own);

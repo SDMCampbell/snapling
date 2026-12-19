@@ -9,11 +9,17 @@ import type { App } from './app';
 import type { Bubble } from './bubble';
 import { h, reducedMotion } from './dom';
 import { buzz, prefs } from './platform';
+import { TEMPER_LINES, temperOf } from '../core/temper';
 
 const WINDUP_LINES = ['Grrr...', 'Oh, it is ON.', 'Here I come!', 'Rrraaagh...', "That's it!"];
 const COUNTER_LINES = ['Ow ow ow... no fair!', 'How did you...?!', 'Stars... so many stars...', 'Okay, okay! Truce?'];
 const LUNGE_LINES = ['Ha! Too slow!', 'Boop! Gotcha!', 'Bet you flinched!', 'Mwahaha!'];
 const pick = (a: string[]) => a[(Math.random() * a.length) | 0];
+/** Mostly its temper's own line (from its photo), sometimes the shared one. */
+const pickFor = (app: App, kind: 'windup' | 'lunge', shared: string[]) => {
+  const own = TEMPER_LINES[temperOf(app.world.model)][kind];
+  return pick(own && Math.random() < 0.65 ? own : shared);
+};
 
 /** Cartoon crack in the "glass" (the screen): radial shards + a ring, drawn once as SVG. */
 const CRACK_SVG = (() => {
@@ -62,7 +68,7 @@ export function createFightFx(app: App, bubble: Bubble): FightFx {
     el.dataset.phase = p;
     if (p === 'windup') {
       windups++;
-      bubble.say(pick(WINDUP_LINES), 1400, { mood: 'angry' });
+      bubble.say(pickFor(app, 'windup', WINDUP_LINES), 1400, { mood: 'angry' });
       bubble.el.classList.add('bubble--windup');
       sfx.growl();
       buzz(10);
@@ -100,7 +106,7 @@ export function createFightFx(app: App, bubble: Bubble): FightFx {
         try { app.world.game?.shake(0.6); } catch { /* cosmetic */ }
         sfx.glassHit();
         buzz([20, 30, 40]);
-        later(350, () => { if (app.current === 'play') bubble.say(pick(LUNGE_LINES), 2000, { mood: 'happy' }); });
+        later(350, () => { if (app.current === 'play') bubble.say(pickFor(app, 'lunge', LUNGE_LINES), 2000, { mood: 'happy' }); });
       });
     } else if (p === 'cancel') {
       bubble.hide();

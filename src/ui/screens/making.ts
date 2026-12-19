@@ -11,6 +11,7 @@ import { icon } from '../icons';
 import { buzz } from '../platform';
 import { createCutoutEditor, type CutoutEditor } from '../cutout';
 import { portraitDataUrl } from '../portrait';
+import { TEMPERS, temperOf, type TemperInfo } from '../../core/temper';
 
 /** The pipeline's stages plus our own "checking" pause for the cut-out step. */
 type UiStage = PipelineStage | 'checking';
@@ -156,7 +157,7 @@ export function createMaking(app: App): Screen {
     buzz([30, 60, 30]);
   };
 
-  const showDone = (id: string, name: string, portrait: string) => {
+  const showDone = (id: string, name: string, portrait: string, temper: TemperInfo) => {
     working.hidden = true;
     polaroid.classList.add('is-done');
     clear(result);
@@ -193,6 +194,7 @@ export function createMaking(app: App): Screen {
       portrait ? h('img', { class: 'reveal__img', src: portrait, alt: '' }) : null,
       h('h2', { class: 'reveal__title' }, "It's alive!"),
       h('p', { class: 'reveal__sub' }, 'Say hi to ', h('strong', null, name)),
+      h('p', { class: 'reveal__temper', 'data-testid': 'reveal-temper', 'data-temper': temper.id }, h('span', { class: 'reveal__temper-tag' }, temper.label), temper.blurb),
       said, field,
       button({ label: `Meet ${name}`, icon: 'fist', variant: 'primary', size: 'lg', className: 'btn--block', onClick: meet, testid: 'meet-btn' }),
     ));
@@ -240,7 +242,7 @@ export function createMaking(app: App): Screen {
       if (my !== token) return;
       app.creatures.setActive(entry.id);
       app.world.setCreature(model); // spawns while the reveal plays
-      showDone(entry.id, entry.name, portraitDataUrl(model, 480) || entry.portrait);
+      showDone(entry.id, entry.name, portraitDataUrl(model, 480) || entry.portrait, TEMPERS[temperOf(model)]);
     } catch (err) {
       console.warn('[ui] saving creature failed:', err);
       if (my === token) showError(err);

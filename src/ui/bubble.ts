@@ -6,6 +6,7 @@ import type { Mood } from '../core/contracts';
 import { planBabble, sfx, voiceFor, type BabblePlan } from '../audio';
 import type { App } from './app';
 import { h, reducedMotion } from './dom';
+import { TEMPER_LINES, TEMPERS, temperOf } from '../core/temper';
 
 export const MOOD_LINES: Record<Mood, string[] | null> = {
   idle: null,
@@ -120,7 +121,8 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
     sfx.hush();
     const show = () => {
       // The creature says it aloud (if sound is on); the text types out in step with the syllables.
-      const plan = sfx.speak(t, name, mood) ?? planBabble(t, mood, voiceFor(name, 1).pace);
+      const pace = TEMPERS[temperOf(app.world.model)].pace;
+      const plan = sfx.speak(t, name, mood, 0, pace) ?? planBabble(t, mood, voiceFor(name, 1).pace * pace);
       el.dataset.mood = mood;
       srText.textContent = t;
       if (reducedMotion()) { typing = null; said.textContent = t; rest.textContent = ''; }
@@ -145,7 +147,10 @@ export function createBubble(app: App, opts: { followMood: boolean; topFallback?
     if ((m === 'hurt' || m === 'angry') && now - lastSaid < 1400) return;
     lastSaid = now;
     const grudge = app.creatures.active.grudge;
-    let line = lines[(Math.random() * lines.length) | 0];
+    // Its temper (from its photo) has its own lines for the big moods.
+    const own = TEMPER_LINES[temperOf(app.world.model)][m as 'hurt' | 'angry' | 'ko'];
+    const pool = own && Math.random() < 0.75 ? own : lines;
+    let line = pool[(Math.random() * pool.length) | 0];
     if (grudge && (m === 'angry' || m === 'hurt') && Math.random() < 0.35) line = grudgeLine(grudge, m === 'hurt' && Math.random() < 0.4);
     // K.O.: the line comes after the ring-side bell, slow and slurred.
     say(line, m === 'sleepy' || m === 'ko' ? (m === 'ko' ? 4500 : 0) : 2600, { mood: m, delay: m === 'ko' ? 1100 : 0 });

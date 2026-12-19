@@ -248,9 +248,9 @@ class SfxEngine {
    * The creature says a line in its own gibberish voice (one blip per syllable). A new line cuts
    * off the previous one. Returns the plan when it plays (for typewriter sync), else null.
    */
-  speak(text: string, name: string, mood: BabbleMood = 'idle', delayS = 0): BabblePlan | null {
+  speak(text: string, name: string, mood: BabbleMood = 'idle', delayS = 0, paceScale = 1): BabblePlan | null {
     const voice = voiceFor(name, this.pitchFor(name));
-    const plan = planBabble(text, mood, voice.pace);
+    const plan = planBabble(text, mood, voice.pace * paceScale);
     if (this.offline) { speakBabble(this.offline.bus, this.offline.at + delayS, plan, voice, this.offline.bus.out); return plan; }
     const ctx = this.ctx, bus = this.bus;
     if (!ctx || !bus || this._muted || ctx.state !== 'running') return null;

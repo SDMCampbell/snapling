@@ -1042,7 +1042,29 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
 }
 .reveal__sub { font-size: 19px; color: var(--ink-soft); margin-bottom: 8px; animation: pop-in 0.5s var(--spring) 0.35s both; }
 .reveal__sub strong { color: var(--ink); }
+/* Its temper (from the photo): a stamped tag + one line of warning. */
+.reveal__temper {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 8px;
+  margin: -2px 0 10px; font: 500 15px / 1.3 var(--font); color: var(--ink-soft);
+  animation: pop-in 0.5s var(--spring) 0.4s both;
+}
+.reveal__temper-tag {
+  display: inline-block; padding: 3px 10px; border: 2.5px solid var(--ink); border-radius: 999px;
+  font: 700 13px var(--font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink);
+  background: var(--sun); box-shadow: 0 3px 0 var(--ink); transform: rotate(-3deg);
+}
+.reveal__temper[data-temper="hothead"] .reveal__temper-tag { background: var(--coral); color: #fff; }
+.reveal__temper[data-temper="drama"] .reveal__temper-tag { background: var(--pink); }
+.reveal__temper[data-temper="smug"] .reveal__temper-tag { background: var(--sky); }
 .reveal .btn { animation: pop-in 0.5s var(--spring) 0.45s both; }
+/* Short screens: a smaller creature so its temper, the grudge and "Meet" fit without scrolling. */
+@media (max-height: 820px) { .reveal__img { width: min(60vw, 26vh, 240px); } }
+@media (orientation: landscape) and (max-height: 600px) {
+  .reveal { gap: 4px; }
+  .reveal__title { font-size: 30px; }
+  .reveal__sub { font-size: 17px; margin-bottom: 0; }
+  .reveal__temper { margin: 0 0 4px; font-size: 14px; }
+}
 @keyframes reveal-pop { 0% { transform: scale(0) rotate(-20deg); } 60% { transform: scale(1.15) rotate(6deg); } 100% { transform: none; } }
 .reveal__burst { position: absolute; left: 50%; top: 110px; width: 0; height: 0; }
 .reveal__burst span {

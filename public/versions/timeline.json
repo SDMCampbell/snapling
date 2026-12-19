@@ -1,5 +1,5 @@
 {
-  "current_best": 16,
+  "current_best": 17,
   "versions": [
     {
       "version": 0,
@@ -203,6 +203,18 @@
       "featured": false,
       "note": "In v12-v15 every K.O. took 1.3 s from the last blow to the card, round after round, about a sixth of a masher’s 7 s round. Frame sheets of rounds 1 and 3 side by side showed the short snap still reads as a hit (slow BAM, punch-in) and the card lands at 0.65 s instead of 1.3 s (phone and desktop, rounds 2-4: 600-680 ms). The first K.O. of each creature is unchanged. Fixed on the way: the time-to-K.O. stat included the finisher wait (1.3 s), so a shorter finisher would have faked a NEW BEST; it now stops at the K.O. blow.",
       "path": "versions/v16/index.html",
+      "date": "2026-12-18"
+    },
+    {
+      "version": 17,
+      "cycle": 3,
+      "title": "Every photo gets a temper",
+      "direction": "content",
+      "hypothesis": "Each photo creature gets a temper read from its own pixels (Hothead, Drama queen, Smug, or Cheeky like Bean), shown as a stamp on the reveal and played out in how fast it gets angry and fights back, what it says and how fast it talks, so two creatures feel different within ten seconds.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "Before v17 every creature behaved like Bean except for name and voice pitch. Now the reveal stamps a temper with a one-line warning (HOTHEAD: two hits and it snaps), and in play: a hothead gets angry after 2 hits and winds up about a second in, with 2-3 wind-ups in 14 s of steady tapping against 1 for the others, and shouts its own lines (You. Me. NOW. / Eat glass!); a drama queen wails (The pain! The PAIN!), a smug one shrugs (Was that a punch? / Cute.). Eleven real-synth photos gave all four tempers. Fixed on the way: in landscape phone the reveal pushed Meet below the fold (scroll 535 of 390 px); the creature now shrinks on short screens and everything fits.",
+      "path": "versions/v17/index.html",
       "date": "2026-12-18"
     }
   ]

@@ -23,6 +23,7 @@ import type { EyeMode } from './eyes';
 import type { Motor } from './motor';
 import type { RoomBounds } from './room';
 import { BRAIN, DAMAGE, FIGHT, MOODS, MOTION, TOOLS } from './tuning';
+import { TEMPERS, type TemperInfo } from '../core/temper';
 
 export type { FightPhase };
 import type { StatusFx } from './status';
@@ -72,6 +73,9 @@ export class Brain {
   private windupUntil = -1;
   private chargeAt = -1;
   private countered = false;
+  /** The creature's temper (from its photo): how fast it gets angry and fights back. */
+  temper: TemperInfo = TEMPERS.cheeky;
+  private cooldown(): number { const [a, b] = this.temper.cooldown; return a + Math.random() * (b - a); }
 
   private readonly game: Game;
   private readonly motor: Motor;
@@ -176,18 +180,18 @@ export class Brain {
       this.angryUntil = -1;
       this.hitTimes.length = 0;
       this.spiralUntil = this.dizzyUntil = t + FIGHT.counterDizzy;
-      this.chargeAt = t + FIGHT.cooldownMin + Math.random() * (FIGHT.cooldownMax - FIGHT.cooldownMin);
+      this.chargeAt = t + this.cooldown();
       this.fight('counter');
       return;
     }
     this.hitTimes.push(t);
     while (this.hitTimes.length > 0 && t - this.hitTimes[0] > MOODS.angryWindow) this.hitTimes.shift();
-    if (this.hitTimes.length >= MOODS.angryHits) {
-      if (t >= this.angryUntil && this.chargeAt < t) this.chargeAt = t + FIGHT.firstDelay;
+    if (this.hitTimes.length >= this.temper.angryHits) {
+      if (t >= this.angryUntil && this.chargeAt < t) this.chargeAt = t + this.temper.firstDelay;
       this.angryUntil = t + MOODS.angryTime;
     }
     // while angry, hits just make it madder (no hurt interruption)
-    if (t >= this.angryUntil) this.hurtUntil = Math.max(this.hurtUntil, t + MOODS.hurtTime * (0.6 + strength));
+    if (t >= this.angryUntil) this.hurtUntil = Math.max(this.hurtUntil, t + MOODS.hurtTime * this.temper.hurtScale * (0.6 + strength));
   }
   /** A taser tick: shocked for a moment (refreshed by every tick). */
   noteZap(): void {
@@ -347,7 +351,7 @@ export class Brain {
             break;
           }
           this.windupUntil = -1;
-          this.chargeAt = t + FIGHT.cooldownMin + Math.random() * (FIGHT.cooldownMax - FIGHT.cooldownMin);
+          this.chargeAt = t + this.cooldown();
           // at the finger (or where it last was), else straight up at the glass
           const tx = pw ? pw.x : this.lastPointer.x < 1e8 ? this.lastPointer.x : c[0];
           const ldx = tx - c[0];
