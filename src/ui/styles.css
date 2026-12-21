@@ -2093,7 +2093,8 @@ a.btn { text-decoration: none; }
 }
 
 /* While the engine's impact frame is up the room cuts to it: speech, coach rings and pop-ups wait */
-.impact-frame-on .bubble, .impact-frame-on .coach-ring, .impact-frame-on .coach-target { visibility: hidden; }
+.impact-frame-on .bubble, .impact-frame-on .coach-ring, .impact-frame-on .coach-target,
+.impact-frame-on .coach__pill, .impact-frame-on .tool-tag { visibility: hidden; }
 
 /* Hard hits without an engine impact frame: radial speed lines + a white flash at the hit point */
 .impact {
