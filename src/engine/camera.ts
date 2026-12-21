@@ -32,6 +32,7 @@ export class StageCamera {
   /** Impact-frame snap: an instant push in on a point plus a Dutch tilt, on top of everything else. */
   private snapZoom = 1;
   private snapRoll = 0;
+  private snapPull = 0;
   private readonly snapAt = new THREE.Vector2();
   /** Zoom actually used (punch x snap): what the frustum and the screen conversions use. */
   private effZoom = 1;
@@ -77,17 +78,21 @@ export class StageCamera {
 
   /**
    * Impact frame: jump (no easing) to `zoom` around world point (x, y) with a camera roll of `roll`
-   * radians. Stays until clearSnap(). Shake still applies on top.
+   * radians. Stays until clearSnap(). Shake still applies on top. `pull` (0..1) also moves the view
+   * toward the point, past the stage edges (for frames that don't show the room, so the action sits
+   * near the middle even when it happens in a corner).
    */
-  snap(x: number, y: number, zoom: number, roll: number) {
+  snap(x: number, y: number, zoom: number, roll: number, pull = 0) {
     this.snapAt.set(x, y);
     this.snapZoom = Math.max(1, Math.min(2, zoom));
     this.snapRoll = Math.max(-0.3, Math.min(0.3, roll));
+    this.snapPull = Math.max(0, Math.min(1, pull));
   }
 
   clearSnap() {
     this.snapZoom = 1;
     this.snapRoll = 0;
+    this.snapPull = 0;
   }
 
   private updatePunch(dt: number) {
@@ -117,16 +122,17 @@ export class StageCamera {
   /** Combine the punch with the impact snap into the camera's zoom + centre. */
   private applyZoom() {
     let z = this.zoom;
-    if (this.snapZoom > 1) {
+    if (this.snapZoom > 1 || this.snapPull > 0) {
       const zs = this.snapZoom;
       // zoom about the snap point (it stays put on screen), then keep inside the stage
       const cx = this.snapAt.x + (this.center.x - this.snapAt.x) / zs;
       const cy = this.snapAt.y + (this.center.y - this.snapAt.y) / zs;
       z = this.zoom * zs;
       const maxX = (this.viewW / 2) * (1 - 1 / z), maxY = (this.viewH / 2) * (1 - 1 / z);
+      const k = this.snapPull;
       this.center.set(
-        this.base.x + THREE.MathUtils.clamp(cx - this.base.x, -maxX, maxX),
-        this.base.y + THREE.MathUtils.clamp(cy - this.base.y, -maxY, maxY),
+        this.base.x + THREE.MathUtils.clamp(cx - this.base.x, -maxX, maxX) * (1 - k) + (this.snapAt.x - this.base.x) * k,
+        this.base.y + THREE.MathUtils.clamp(cy - this.base.y, -maxY, maxY) * (1 - k) + (this.snapAt.y - this.base.y) * k,
         CAMERA_Z,
       );
     }

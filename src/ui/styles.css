@@ -2092,7 +2092,10 @@ a.btn { text-decoration: none; }
   .coach-ring__pulse, .coach-ring__glyph, .toolbox-btn.is-coach, .coach-target__pulse { animation: none; }
 }
 
-/* Impact frame on hard hits: radial speed lines + a white flash at the hit point */
+/* While the engine's impact frame is up the room cuts to it: speech, coach rings and pop-ups wait */
+.impact-frame-on .bubble, .impact-frame-on .coach-ring, .impact-frame-on .coach-target { visibility: hidden; }
+
+/* Hard hits without an engine impact frame: radial speed lines + a white flash at the hit point */
 .impact {
   position: fixed; width: var(--size); height: var(--size);
   margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);

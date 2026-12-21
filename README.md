@@ -4,13 +4,19 @@ Snap a photo of the thing that wronged you and it becomes a living, squishy voxe
 
 **Toolbox** — glove, boxing gloves, mallet, baseball bat, frying pan, taser, spray bottle, wet rag, feather, Overkill Fist (keys 1–9 and 0 on desktop). Wet creatures short-circuit when tased.
 
-**Impact frames** — big hits freeze for a beat and cut to stylised comic frames (two-tone silhouette, focus lines, burst,
-lightning, hand-lettered sound word), then snap back with a heavy shake. How big depends on the tool and how hard the hit
-was (feather and rag never; the bat goes huge); the Overkill Fist plays the full sequence on every hit and escalates
-with its combo, up to a cracked screen. Engine: `src/engine/impact.ts` (`game.impactFrame({ point, intensity, palette, ... })`);
-per-tool tuning: `src/hand/tools/impact-tuning.ts`. Safety: never more than 3 flashes a second (it falls back to frames
-that keep the same background colour, then to calm ones); with `prefers-reduced-motion` or the **Calmer hits** switch in
-the help (?) sheet, hits get a short freeze with thin focus lines and no flashing.
+**Impact frames** — big hits freeze for a beat and cut through a few held frames in a glowing line-art style
+(drawn by one GPU pass per frame): the creature and the tool traced as glowing lines on black, an inverted white frame
+with a spiky burst and smaller bursts around it, a cross flare with shards, a white-out with a beam along the hit, and a
+tinted burst; RGB-split fringes in the tool's colour (bat red-white, home run gold, taser cyan, water teal, Overkill
+purple). Then it snaps back with a shake and the sound word pops up. How big depends on the tool and how hard the hit
+was (feather and rag never; weak hits get one faint frame over the scene; the bat goes huge, the home run longest); the
+Overkill Fist plays a full sequence on every hit and escalates with its combo, up to glowing screen cracks. Room machines
+have their own sequences. Engine: `src/engine/impact.ts` (`game.impactFrame({ point, intensity, palette, sequence, ... })`);
+per-tool tuning: `src/hand/tools/impact-tuning.ts`. Safety: never more than 3 flashes (6 big brightness changes) in any
+second, inverted and white-out frames included; mostly black frames, one or two inversions per hit; past the cap a hit
+falls back to fewer light frames, then black frames with line art, then a calm frame. With `prefers-reduced-motion` or
+the **Calmer hits** switch in the help (?) sheet, hits get a short freeze with glowing lines and spikes over the normal
+picture, never an inversion or white-out.
 
 **Rooms** — the door button in the top bar (R on desktop) opens the room picker; the game remembers the last room.
 Each room has something to carry the creature into (drop it in or fling it in; a tap never loads one), and Fresh,

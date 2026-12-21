@@ -5,7 +5,7 @@ import {
   fitStage, getRoomBounds, getStageView, onRoomBoundsChange, type RoomBounds, type ViewInsets,
 } from './bounds';
 import { StageCamera } from './camera';
-import { ImpactFrames, type ImpactRecord } from './impact';
+import { ImpactFrames, type ImpactEnd, type ImpactRecord } from './impact';
 import { InputController } from './input';
 import { Particles, type BurstKind } from './particles';
 import { createPhysics, type EnginePhysics } from './physics';
@@ -14,7 +14,7 @@ import { DebugStats } from './stats';
 export * from './constants';
 export * from './bounds';
 export { loadJolt } from './physics';
-export type { ImpactRecord } from './impact';
+export type { ImpactEnd, ImpactRecord } from './impact';
 export { TOOLS, drawToolIcon } from '../hand';
 
 /** localStorage key for the equipped tool. */
@@ -67,6 +67,8 @@ export interface EngineGame extends Game {
   readonly impactFrameActive: boolean;
   /** Debug / captures: stretch impact-frame timing by this factor (1 = normal). */
   impactTimeScale: number;
+  /** Called when an impact frame snaps back (its `word`, for the HUD to pop up beside the hit). */
+  onImpactEnd(cb: (e: ImpactEnd) => void): () => void;
 }
 
 const MAX_DPR = 2;
@@ -179,15 +181,16 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   const viewport = () => ({ width: Math.max(1, width), height: Math.max(1, height) });
 
   // --- Impact frames (anime freeze-frames on big hits) -------------------------------
+  let hand: Hand | null = null;
   const impact = new ImpactFrames({
     renderer, scene, camera, stage, container, viewport,
-    safeArea: () => ({ left: insets.left, top: insets.top, right: Math.max(1, width) - insets.right, bottom: Math.max(1, height) - insets.bottom }),
+    toolCanvas: () => hand?.canvas ?? null,
   });
   const impactFrame = (opts: ImpactFrameOptions): boolean => {
     try { return impact.trigger(opts); } catch (err) { console.error('[engine] impact frame failed', err); return false; }
   };
 
-  const hand = new Hand({
+  hand = new Hand({
     container,
     stage,
     entities,
@@ -196,7 +199,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     shake,
     hitStop,
     impactFrame,
-    impactInk: () => impact.weaponInk(),
+    impactHidesTool: () => impact.hidesTool(),
     puddle: (x, y, size) => particles.puddle(x, y, size),
     emitHand(e) {
       for (const cb of handListeners.slice()) {
@@ -448,6 +451,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     get impactFrameActive() { return impact.active; },
     get impactTimeScale() { return impact.timeScale; },
     set impactTimeScale(v: number) { impact.timeScale = Number.isFinite(v) && v > 0 ? v : 1; },
+    onImpactEnd: (cb) => impact.onEnd(cb),
     onHand(cb) {
       handListeners.push(cb);
       return () => {

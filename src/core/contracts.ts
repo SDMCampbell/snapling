@@ -262,44 +262,67 @@ export interface TapEvent {
 }
 
 /**
- * Impact frames (the anime/manga freeze-frame): time stops for a few frames and the room snaps to a
- * stylised two-tone picture (silhouettes over focus lines and a burst behind the contact point),
- * then snaps back with a heavy shake. Colour schemes:
- *   'ink'      black/white (alternating negative and positive frames)
- *   'red'      red ground, ink silhouette
- *   'gold'     gold ground (home runs, jackpots)
- *   'electric' electric blue (zaps, short circuits)
- *   'water'    pale blue (soakings)
+ * Impact frames (the anime "impact frame" cut): time stops and the room cuts, for a few very short
+ * frames, to stylised stills: glowing white line art on black, an inverted white frame with a dark
+ * spiky "urchin" burst, a cross-shaped flare, a white-out beam, a tinted urchin. Colour is almost
+ * absent (monochrome plus red/cyan colour fringes); the palette is the tint those frames take on
+ * (glow, fringe bias, the tinted urchin):
+ *   'ink'      neutral white glow
+ *   'red'      red-white (bat, gloves, mallet)
+ *   'gold'     gold (home runs, jackpots)
+ *   'electric' electric cyan (zaps, short circuits)
+ *   'water'    teal (soakings, the washer)
+ *   'purple'   violet (the Overkill Fist)
  */
-export type ImpactPalette = 'ink' | 'red' | 'gold' | 'electric' | 'water';
+export type ImpactPalette = 'ink' | 'red' | 'gold' | 'electric' | 'water' | 'purple';
+
+/**
+ * One frame of an impact sequence:
+ *   'lines'  black, the creature and the tool as glowing white line art, streaks out of the contact
+ *   'urchin' inverted: white, a dark needle burst around the creature (a white hole), small bursts flung off
+ *   'cross'  black, a long thin cross-shaped flare through the contact with jagged shards
+ *   'beam'   near white-out: a huge bright blob with a thick beam streaking in along the blow
+ *   'tint'   white, the urchin tinted with the palette, the creature as a hatched silhouette, a dark cross
+ */
+export type ImpactFrameKind = 'lines' | 'urchin' | 'cross' | 'beam' | 'tint';
 
 export interface ImpactFrameOptions {
-  /** World contact point (z is ignored). The burst sits behind it; focus lines converge on it. */
+  /** World contact point (z is ignored). Streaks and the cross flare start here. */
   point: Vec3;
   /**
    * How big: 0..1 for ordinary hits (1 = the biggest regular blow), up to 1.5 for over-the-top ones.
-   * <= 0 does nothing. Drives the freeze, line count, burst size, camera push and the shake after.
+   * <= 0 does nothing. Drives the freeze, spike and streak counts, burst sizes, the beam, the camera
+   * push and the shake after. Below ~0.35 a hit gets one subtle frame drawn over the scene (no flash).
    */
   intensity: number;
   palette?: ImpactPalette;
-  /** Stylised frames in the sequence (1..6); default from the intensity. */
+  /** Frames in the sequence (1..8); default from the intensity. Ignored when `sequence` is given. */
   frames?: number;
-  /** Direction of the blow (world, unit): stretches the burst and tilts the camera push. */
+  /** The exact frames, in order (overrides `frames`). The flash guard may still reorder or drop light ones. */
+  sequence?: readonly ImpactFrameKind[];
+  /** Direction of the blow (world, unit): the urchin's long spikes and the beam come from behind it. */
   direction?: Vec3;
-  /** What is drawn as the silhouette (usually the creature hit). Default: the whole scene in two-tone. */
+  /**
+   * What is traced as line art / cut out of the urchin (usually the creature hit). The first one places
+   * the urchin; an object whose geometry bounds are meaningless (GPU skinning) can give its world box
+   * as `userData.worldBounds(box: THREE.Box3): THREE.Box3`.
+   */
   subjects?: readonly THREE.Object3D[];
-  /** A big hand-drawn onomatopoeia drawn into the frame ("KRAKOOM!"). */
+  /**
+   * A sound word ("TOING!") the HUD pops up beside the hit right after the frame snaps back
+   * (never drawn into the frame itself). See EngineGame.onImpactEnd.
+   */
   word?: string;
-  /** Crack the screen's "glass" out from the contact point; 0..1 = size. */
+  /** Crack the screen's "glass" (glowing white cracks) out from the contact point; 0..1 = size. */
   crack?: number;
   /** Multiplier on the freeze length (default 1). */
   hold?: number;
 }
 
 /**
- * How impact frames are shown. 'full' = the stylised flash frames (limited to ~3 flashes a second);
- * 'calm' = never flashing: a freeze with focus lines drawn over the normal picture.
- * prefers-reduced-motion always gets 'calm'.
+ * How impact frames are shown. 'full' = the stylised frames (never more than 3 flashes a second);
+ * 'calm' = never flashing: a brief freeze with the glowing line art and streaks drawn over the
+ * normal picture. prefers-reduced-motion always gets 'calm'.
  */
 export type ImpactFrameLevel = 'full' | 'calm';
 

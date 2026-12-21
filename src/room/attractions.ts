@@ -100,7 +100,7 @@ export function createWasher(game: Game): Attraction {
         const dir = port.x < 0 ? 1 : -1; // toward the middle of the room
         try { a?.launch?.(dir * WASHER_RUN.kick, WASHER_RUN.lift, -dir * 14, { shot: false }); } catch { /* gone */ }
         h.treat({ wet: 1, dizzy: 4.5, hit: 0.3, point: { x: port.x, y: port.y, z: 0 }, direction: { x: dir, y: 0.3, z: 0 } });
-        const framed = h.frame({ point: { x: port.x, y: port.y, z: 0 }, intensity: 0.85, palette: 'water', frames: 2, word: 'SPLOOSH!', direction: { x: dir, y: 0.3, z: 0 } });
+        const framed = h.frame({ point: { x: port.x, y: port.y, z: 0 }, intensity: 0.85, palette: 'water', sequence: ['lines', 'tint', 'cross'], word: 'SPLOOSH!', direction: { x: dir, y: 0.3, z: 0 } });
         for (let k = 0; k < 3; k++) h.burst('splash', port.x + dir * 0.1 * k, port.y);
         h.burst('sparkle', port.x, port.y + 0.1);
         try { game.shake(0.5); } catch { /* cosmetic */ }
@@ -214,7 +214,7 @@ export function createToaster(game: Game): Attraction {
         const vy = Math.max(9, Math.sqrt(2 * 9.81 * Math.max(0.5, ceiling - top)) * 1.45);
         try { a?.launch?.((Math.random() - 0.5) * 1.2, vy, (Math.random() < 0.5 ? -1 : 1) * 7, { shot: true }); } catch { /* gone */ }
         h.treat({ scorch: 0.35 });
-        const framed = h.frame({ point: { x: sx, y: top + 0.2, z: 0 }, intensity: 1, palette: 'gold', frames: 3, word: 'TOING!', direction: { x: 0, y: 1, z: 0 } });
+        const framed = h.frame({ point: { x: sx, y: top + 0.2, z: 0 }, intensity: 1, palette: 'gold', sequence: ['lines', 'cross', 'beam'], word: 'TOING!', direction: { x: 0, y: 1, z: 0 } });
         h.burst('sparkle', sx, top); h.burst('dust', sx, top); h.burst('stars', sx, top + 0.1);
         try { game.shake(0.7); } catch { /* cosmetic */ }
         h.emit('payoff', { word: 'TOING!', framed, x: sx, y: top });
@@ -334,7 +334,7 @@ export function createMicrowave(game: Game): Attraction {
         const dir = mouth.x > 0 ? -1 : 1;
         try { a?.launch?.(dir * 2.6, 2.4, dir * 5, { shot: false }); } catch { /* gone */ }
         h.treat({ scorch: 1, hit: 0.45, point: { x: mouth.x, y: mouth.y, z: 0 } });
-        const framed = h.frame({ point: { x: mouth.x, y: mouth.y, z: 0 }, intensity: 0.7, palette: 'red', frames: 2, word: 'DING!' });
+        const framed = h.frame({ point: { x: mouth.x, y: mouth.y, z: 0 }, intensity: 0.7, palette: 'red', sequence: ['cross', 'lines', 'cross'], word: 'DING!' });
         for (let k = 0; k < 3; k++) h.burst('dust', mouth.x + dir * 0.12 * k, mouth.y + 0.1 * k);
         h.emit('payoff', { word: 'DING!', framed });
       }
@@ -437,7 +437,7 @@ export function createPress(game: Game): Attraction {
         const point = { x: cx, y: creatureTop, z: 0 };
         h.treat({ flatten: 1, hit: 1, point, direction: { x: 0, y: -1, z: 0 } });
         const subjects = a ? [a.object3d, group] : [group];
-        const framed = h.frame({ point, intensity: 1.25, palette: 'ink', frames: 4, word: 'KRUNCH!', direction: { x: 0, y: -1, z: 0 }, hold: 1.1 }, subjects);
+        const framed = h.frame({ point, intensity: 1.25, palette: 'ink', sequence: ['lines', 'urchin', 'cross', 'tint'], word: 'KRUNCH!', crack: 0.55, direction: { x: 0, y: -1, z: 0 }, hold: 1.1 }, subjects);
         h.burst('impact', cx, creatureTop); h.burst('dust', cx - 0.2, bedTop); h.burst('dust', cx + 0.2, bedTop); h.burst('debris', cx, bedTop + 0.1);
         try { game.shake(0.9); game.hitStop(60); } catch { /* cosmetic */ }
         h.emit('payoff', { word: 'KRUNCH!', framed, x: cx, y: creatureTop });

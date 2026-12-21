@@ -1,20 +1,22 @@
 /**
  * Impact frames per tool, in one place. Each function gets what actually landed (strength 0..1)
  * and returns the frame to play, or null. Intensity: 0..1 for ordinary tools (the bat's full swing
- * is the biggest), up to 1.5 for the Overkill Fist. See ImpactFrameOptions in core/contracts.ts.
+ * is the biggest), up to 1.5 for the Overkill Fist. Below 0.35 the engine plays one subtle frame
+ * over the scene (no flash). See ImpactFrameOptions in core/contracts.ts and the frame types there:
+ * L = lines (line art on black), U = urchin (inverted), X = cross flare, B = beam (white-out), T = tint.
  *
  *   tool           when                                      intensity   palette    frames
  *   feather, rag   never
- *   spray bottle   once per soaking (wet crosses 0.9)         0.3         water      1   "SOAKED!"
- *   taser          first touch of a zap                       0.25        electric   1
- *                  (short circuit, from the creature)         0.6         electric   2
- *   bare hand      slap >= 0.8; punch chains 4, 7, 10...      0.3-0.55    ink        1-2
- *   boxing gloves  every 2nd punch in a chain; hooks >= 0.72  0.4-0.65    red        1-2
- *   frying pan     slam; swipes >= 0.45                       0.4-0.7     ink        2
- *   mallet         slam; swipes >= 0.5                        0.45-0.7    red        2
- *   baseball bat   swings >= 0.35 (bunts never)               0.55-1.0    red        2-4 (longest hold)
- *                  (a launch into the wall: HOME RUN!)        1.0         gold       3
- *   Overkill Fist  EVERY hit, escalating with the chain       1.05-1.5    red / ink  2-5, word, crack from the 3rd
+ *   spray bottle   once per soaking (wet crosses 0.9)         0.3         water      subtle, "SOAKED!" after
+ *   taser          first touch of a zap                       0.25        electric   subtle
+ *                  (short circuit, from the creature)         0.6         electric   L X
+ *   bare hand      slap >= 0.8; punch chains 4, 7, 10...      0.3-0.55    ink        subtle / L
+ *   boxing gloves  every 2nd punch in a chain; hooks >= 0.72  0.4-0.65    red        L / L X
+ *   frying pan     slam; swipes >= 0.45                       0.4-0.7     ink        L X
+ *   mallet         slam; swipes >= 0.5                        0.45-0.7    red        L X
+ *   baseball bat   swings >= 0.35 (bunts never)               0.55-1.0    red        L X / L X U / L X U T (longest hold)
+ *                  (a launch into the wall: HOME RUN!)        1.0         gold       L U X L B T, beam along the flight
+ *   Overkill Fist  EVERY hit, escalating with the chain       1.05-1.5    purple     L X U T .. L X L X B U T, crack from the 3rd
  */
 import type { ImpactSpec } from './types';
 
@@ -44,14 +46,18 @@ export const IMPACT = {
   panSwipe(s: number): ImpactSpec | null {
     return s >= 0.45 ? { intensity: 0.4 + 0.3 * ramp(s, 0.45, 0.7), palette: 'ink', frames: 2 } : null;
   },
-  /** The bat: the biggest of the ordinary tools. A full swing holds longest, flips through four frames. */
+  /**
+   * The bat: the biggest of the ordinary tools. A full swing cuts line art, cross flare, urchin and
+   * tinted urchin (one inversion: 3 brightness changes, so a swing a little later and the home run that
+   * may follow still get frames) and holds longest.
+   */
   bat(s: number): ImpactSpec | null {
     if (s < 0.35) return null;
     const k = ramp(s, 0.35, 1);
     return {
       intensity: 0.55 + 0.45 * k,
       palette: 'red',
-      frames: k > 0.85 ? 4 : k > 0.45 ? 3 : 2,
+      sequence: k > 0.85 ? ['lines', 'cross', 'urchin', 'tint'] : k > 0.45 ? ['lines', 'cross', 'urchin'] : ['lines', 'cross'],
       hold: 1 + 0.35 * k,
     };
   },
@@ -63,17 +69,27 @@ export const IMPACT = {
   },
 };
 
-/** The Overkill Fist's lettering, one per hit in a chain (the last ones repeat). */
+/** The Overkill Fist's sound words (popped up right after each frame), one per hit in a chain (the last ones repeat). */
 export const OVERKILL_WORDS = ['KRAKOOM!', 'BADOOM!!', 'ZGRAAAK!', 'KA-THOOM!', 'WHUDOOOM!', 'MEGA THOOM!!', 'OVERKILL!!'];
 
-/** Every hit gets the full show; a chain adds frames, lines, a crack and a longer hold. */
+/**
+ * Every hit gets the full show; a chain adds frames, spikes, bursts, the white-out beam (from the 3rd
+ * hit, stronger with the chain), a crack and a longer hold. The light frames come in one block (one
+ * inversion per hit: 3-4 brightness changes), so about two hits a second fit under the flash cap;
+ * the rest fall back to black frames with line art.
+ */
 export function overkillImpact(chain: number): ImpactSpec {
   const c = Math.max(0, chain);
   const word = c < OVERKILL_WORDS.length ? OVERKILL_WORDS[c] : OVERKILL_WORDS[OVERKILL_WORDS.length - 3 + (c % 3)];
+  const sequence: ImpactSpec['sequence'] = c === 0
+    ? ['lines', 'cross', 'urchin', 'tint']
+    : c === 1
+      ? ['lines', 'cross', 'lines', 'urchin', 'tint']
+      : ['lines', 'cross', 'lines', 'cross', 'beam', 'urchin', 'tint'];
   return {
     intensity: Math.min(1.5, 1.05 + 0.09 * c),
-    palette: c % 2 === 0 ? 'red' : 'ink',
-    frames: Math.min(5, 2 + c),
+    palette: 'purple',
+    sequence,
     hold: 1 + 0.05 * Math.min(c, 5),
     word,
     crack: c >= 2 ? Math.min(1, 0.35 + 0.16 * (c - 2)) : 0,

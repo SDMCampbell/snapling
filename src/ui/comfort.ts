@@ -1,6 +1,6 @@
 /**
- * Comfort settings. "Calmer hits": impact frames never flash (a short freeze with focus lines over
- * the normal picture instead of the full-screen two-tone frames). prefers-reduced-motion gets the
+ * Comfort settings. "Calmer hits": impact frames never flash (a short freeze with glowing line art and
+ * streaks over the normal picture instead of the full-screen black / white frames). prefers-reduced-motion gets the
  * calm frames regardless (the engine checks it itself).
  */
 import type { Game } from '../core/contracts';

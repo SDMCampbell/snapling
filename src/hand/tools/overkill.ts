@@ -2,8 +2,8 @@
  * The Overkill Fist: a huge crimson-and-steel gauntlet with glowing knuckle studs and a flickering
  * aura. It punches like the boxing gloves (tap = a homing haymaker, swipe = an uppercut, hold = grab),
  * but EVERY hit that lands plays the full impact-frame sequence, escalating with the chain: more
- * frames, more focus lines, a longer hold, a screen crack from the third hit, and big hand-lettered
- * onomatopoeia (see overkillImpact in impact-tuning.ts).
+ * frames, more spikes and flung bursts, a stronger beam, a longer hold, glowing screen cracks from the
+ * third hit, and a big sound word right after each frame (see overkillImpact in impact-tuning.ts).
  */
 import type { GlovePose, PoseSprite } from '../glove';
 import { HAND } from '../tuning';

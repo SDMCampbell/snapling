@@ -31,8 +31,8 @@ export interface HandHost {
   hitStop(ms: number): void;
   /** Impact frames (optional: without it tools simply don't get them). */
   impactFrame?(opts: ImpactFrameOptions): boolean;
-  /** While a stylised impact frame is up: the flat colour (and outline) the held tool is drawn in, else null. */
-  impactInk?(): { fill: string; rim: string } | null;
+  /** True while a full-screen impact frame is up: the overlay hides (the frame traces the tool itself). */
+  impactHidesTool?(): boolean;
   emitHand(e: HandEvent): void;
   /** Cosmetic floor puddle (water). */
   puddle?(x: number, y: number, size: number): void;
@@ -55,8 +55,6 @@ export class Hand {
   private overlayH = 0;
   private overlayDpr = 1;
   private drewLastFrame = false;
-  /** Scratch canvas for the tool's outline during impact frames. */
-  private rimCanvas: HTMLCanvasElement | null = null;
 
   // --- pointer / visibility ----------------------------------------------------
   private readonly ptr = new THREE.Vector3();
@@ -95,6 +93,7 @@ export class Hand {
   private lastHitEntity: Entity | null = null;
 
   private readonly tmp = new THREE.Vector3();
+  private hiddenForImpact = false;
 
   constructor(host: HandHost) {
     this.host = host;
@@ -441,6 +440,12 @@ export class Hand {
       if (!this.drawFailed) console.error('[hand] tool update failed', err);
       this.drawFailed = true;
     }
+    // impact frame: the frame traces the tool from this canvas, so it is still drawn, just not shown
+    const hide = !!this.host.impactHidesTool?.();
+    if (hide !== this.hiddenForImpact) {
+      this.hiddenForImpact = hide;
+      this.overlay.style.visibility = hide ? 'hidden' : '';
+    }
     if (this.appear <= 0.01 && !want && !this.ctl.busy && !this.ctl.effects) {
       this.clearOverlay();
       return;
@@ -449,9 +454,8 @@ export class Hand {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.overlay.width, this.overlay.height);
     g.globalAlpha = 1;
-    // impact frame: the tool (and the fist holding it) becomes one flat shape with an outline
-    const ink = this.host.impactInk?.() ?? null;
-    artFlags.shadows = !ink;
+    // no drop shadows while traced: they would become lines too
+    artFlags.shadows = !hide;
     try {
       this.ctl.draw(g, dt);
     } catch (err) {
@@ -462,7 +466,6 @@ export class Hand {
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
-    if (ink) this.flatten(ink.fill, ink.rim);
     this.drewLastFrame = true;
   }
 
@@ -480,33 +483,6 @@ export class Hand {
     this.overlay.width = Math.max(1, Math.round(width * dpr));
     this.overlay.height = Math.max(1, Math.round(height * dpr));
     this.drewLastFrame = true; // force a clear
-  }
-
-  /** Recolour everything drawn this frame to one flat colour, then stamp an outline behind it. */
-  private flatten(fill: string, rim: string) {
-    const g = this.ctx, W = this.overlay.width, H = this.overlay.height;
-    g.globalCompositeOperation = 'source-atop';
-    g.fillStyle = fill;
-    g.fillRect(0, 0, W, H);
-    let c = this.rimCanvas;
-    if (!c) c = this.rimCanvas = document.createElement('canvas');
-    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-    const rc = c.getContext('2d');
-    if (rc) {
-      rc.globalCompositeOperation = 'copy';
-      rc.drawImage(this.overlay, 0, 0);
-      rc.globalCompositeOperation = 'source-atop';
-      rc.fillStyle = rim;
-      rc.fillRect(0, 0, W, H);
-      rc.globalCompositeOperation = 'source-over';
-      g.globalCompositeOperation = 'destination-over';
-      const r = 3 * this.overlayDpr;
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        g.drawImage(c, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
-      }
-    }
-    g.globalCompositeOperation = 'source-over';
   }
 
   private clearOverlay() {

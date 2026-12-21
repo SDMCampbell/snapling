@@ -228,8 +228,12 @@ export function createBeatHud(app: App): BeatHud {
     grudgeEl.hidden = !e.grudge;
   };
 
+  let frameOn = false;
   const tick = () => {
     raf = requestAnimationFrame(tick);
+    // while an impact frame is up the room cuts to it: speech, coach rings and pop-ups wait
+    const on = engineFrame();
+    if (on !== frameOn) { frameOn = on; document.body.classList.toggle('impact-frame-on', on); }
     const target = app.world.damage;
     shown += (target - shown) * 0.25;
     if (target < trailV) trailV = target; // healed
@@ -293,7 +297,7 @@ export function createBeatHud(app: App): BeatHud {
     setTimeout(() => el.remove(), 320);
   };
 
-  /** True while the engine holds an impact frame (it draws its own lines, burst and lettering). */
+  /** True while the engine holds an impact frame (words wait until it snaps back). */
   const engineFrame = () => {
     const g = app.world.game as { impactFrameActive?: boolean } | null;
     return !!g?.impactFrameActive;
@@ -359,7 +363,26 @@ export function createBeatHud(app: App): BeatHud {
     popups.appendChild(el);
     while (popups.childElementCount > MAX_POPUPS) popups.firstElementChild?.remove();
     if (hold) burst = { kind: r.kind, el, word: wordEl, n: 1, timer: window.setTimeout(endBurst, 520), x, y };
-    else setTimeout(() => el.remove(), 1000);
+    else {
+      setTimeout(() => el.remove(), 1000);
+      // never on top of an impact frame: wait for it to snap back, then pop in fresh
+      queueMicrotask(() => { if (engineFrame()) afterFrame(el); });
+    }
+  };
+
+  /** Hide a popup while an impact frame is up, then re-insert it (restarting its pop-in) when it ends. */
+  const afterFrame = (el: HTMLElement) => {
+    el.style.visibility = 'hidden';
+    const started = performance.now();
+    const check = () => {
+      if (!el.isConnected) return;
+      if (engineFrame() && performance.now() - started < 1500) { requestAnimationFrame(check); return; }
+      el.style.visibility = '';
+      el.remove();
+      popups.appendChild(el);
+      setTimeout(() => el.remove(), 800);
+    };
+    requestAnimationFrame(check);
   };
 
   const onHit = (r: HitResult) => {
@@ -391,7 +414,7 @@ export function createBeatHud(app: App): BeatHud {
     trailHold = now + 450;
     restart(meter, 'is-hit');
     if (TICK_KINDS.has(r.kind)) { buzz(8); return; }
-    // The Overkill Fist letters its own onomatopoeia into the impact frame.
+    // The Overkill Fist's sound word comes with its impact frame (popped up when it snaps back).
     if (r.tool !== 'overkill' || r.kind === 'smash') popup(r);
     const s = r.strength || 0;
     if (s > 0.75 || r.ko) {
@@ -402,8 +425,8 @@ export function createBeatHud(app: App): BeatHud {
     if (r.ko) { finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : finishFor(stats.round).cardMs); }
   };
 
-  /** The cannon goes off: a big BOOM! at its mouth (a gadget's payoff: its word, when no impact frame lettered it). */
-  const cannonPopup = (wx: number, wy: number, word = 'BOOM!', testid = 'cannon-popup') => {
+  /** The cannon goes off: a big BOOM! at its mouth (a gadget's payoff: its word, when it got no impact frame). */
+  const cannonPopup = (wx: number, wy: number, word = 'BOOM!', testid = 'cannon-popup', edgeFlash = true) => {
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos({ x: wx, y: wy, z: 0 }, pos)) { x = pos.x; y = pos.y; }
     const size = 44, sb = app.stageBox;
@@ -418,8 +441,16 @@ export function createBeatHud(app: App): BeatHud {
     popups.appendChild(el);
     while (popups.childElementCount > MAX_POPUPS) popups.firstElementChild?.remove();
     setTimeout(() => el.remove(), 1000);
-    restart(flash, 'is-on');
-    buzz([30, 30, 60]);
+    if (edgeFlash) {
+      restart(flash, 'is-on');
+      buzz([30, 30, 60]);
+    }
+  };
+
+  /** An impact frame snapped back: its sound word ("TOING!", "HOME RUN!") pops up beside the hit. */
+  const onImpactEnd = (e: { word: string | null; point: { x: number; y: number } }) => {
+    if (!e.word || koOpen) return;
+    cannonPopup(e.point.x, e.point.y + 0.25, e.word, 'impact-word', false);
   };
 
   /** The tin-can pyramid: "3 CANS!" where they flew, "CLEAN SWEEP!" when every can is down. */
@@ -555,7 +586,7 @@ export function createBeatHud(app: App): BeatHud {
     help.appendChild(calmSwitch());
   };
 
-  /** "Calmer hits": impact frames without flashes (a freeze plus lines). */
+  /** "Calmer hits": impact frames without flashes (a freeze with glowing lines over the scene). */
   const calmSwitch = () => {
     const on = calmHits();
     const btn = h('button', {
@@ -578,11 +609,16 @@ export function createBeatHud(app: App): BeatHud {
       if (!unsubs.length) {
         unsubs.push(app.world.onHit(onHit));
         unsubs.push(app.world.onProps(onProps));
+        const g = app.world.game as { onImpactEnd?: (cb: typeof onImpactEnd) => () => void } | null;
+        const off = g?.onImpactEnd?.(onImpactEnd);
+        if (off) unsubs.push(off);
         unsubs.push(app.creatures.onChange(renderMeterText));
       }
     },
     stop() {
       cancelAnimationFrame(raf);
+      frameOn = false;
+      document.body.classList.remove('impact-frame-on');
       endBurst();
       unsubs.splice(0).forEach((u) => u());
       clearTimeout(helpTimer);

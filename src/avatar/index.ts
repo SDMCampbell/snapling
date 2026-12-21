@@ -105,6 +105,13 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   mesh.frustumCulled = false; // positions come from the lattice texture
   mesh.matrixAutoUpdate = false;
   object3d.add(mesh);
+  // the mesh is skinned on the GPU (its geometry bounds mean nothing): impact frames ask for the real box
+  object3d.userData.worldBounds = (out: THREE.Box3) => {
+    const hw = (model.size.x * s) / 2, hh = (model.size.y * s) / 2;
+    out.min.set(position.x - hw, position.y - hh, -1);
+    out.max.set(position.x + hw, position.y + hh, 1);
+    return out;
+  };
 
   // floor shadow (a soft dark ellipse on the floor line; shrinks as the creature rises)
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: LOOK.shadow, depthWrite: false });
@@ -480,7 +487,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       shake(0.7);
       hitStop(110);
       flash = 1;
-      impactFrame({ point, intensity: 0.75, palette: 'red', frames: 2, direction, word: 'COUNTER!' });
+      impactFrame({ point, intensity: 0.8, palette: 'red', sequence: ['lines', 'urchin', 'cross'], direction });
     }
     const cannonHit = kind === 'smash' && cannonArmed;
     if (cannonHit) cannonArmed = false;
@@ -547,7 +554,11 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     if (cannonShot) { cannonT = 0; cannonArmed = true; }
     applyHit('smash', at, dir, speed, cannonShot ? Math.max(strength, 0.95) : homeRun ? Math.max(strength, 0.85) : strength, false, launchT > 0 ? launchTool : 'hand');
     cannonArmed = false;
-    if (cannonShot) { fx('stars', at); fx('debris', at); shake(1); hitStop(120); }
+    if (cannonShot) {
+      fx('stars', at); fx('debris', at); shake(1); hitStop(120);
+      // the cannonball (it) hits the wall: a white-out streaking in along its flight
+      impactFrame({ point: at, intensity: 0.95, palette: 'red', sequence: ['lines', 'cross', 'beam', 'tint'], direction: dir.clone().negate(), hold: 1.05 });
+    }
     fx('impact', at);
     if (homeRun) {
       stats.homeRuns++;
@@ -556,8 +567,9 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       fx('sparkle', at);
       shake(1);
       hitStop(110);
-      // the ball (it) hits the stands: a gold freeze-frame with the call
-      impactFrame({ point: at, intensity: 1, palette: 'gold', frames: 3, direction: dir.clone().negate(), word: 'HOME RUN!', hold: 1.15 });
+      // the ball (it) hits the stands: the longest sequence, gold, the beam streaking in along its flight;
+      // the call pops up right after
+      impactFrame({ point: at, intensity: 1, palette: 'gold', sequence: ['lines', 'urchin', 'cross', 'lines', 'beam', 'tint'], direction: dir.clone().negate(), word: 'HOME RUN!', hold: 1.2 });
     }
     if (at.y < bounds().floor + 0.08) fx('dust', at);
     shake(0.25 + 0.6 * strength);
