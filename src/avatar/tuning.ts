@@ -289,6 +289,9 @@ export const TOOLS = {
   /** Boxing gloves: punches with extra damage and much bigger knockback. */
   boxingDamage: 1.15,
   boxingKnock: 2,
+  /** Overkill Fist: punches hit harder still and send it flying (the impact frames are the real show). */
+  overkillDamage: 1.3,
+  overkillKnock: 2.4,
   /** Whacks. */
   malletDamage: 0.085,
   batDamage: 0.07,

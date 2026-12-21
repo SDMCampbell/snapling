@@ -110,11 +110,11 @@ export class Brain {
   takeCounter(): boolean { const c = this.countered; this.countered = false; return c; }
   /**
    * A hit is about to land while it winds up: its guard is up, so a plain punch bounces off
-   * ('block': no damage). A slap, any tool (boxing gloves included) or a zap breaks the guard: COUNTER.
+   * ('block': no damage). A slap, any tool (boxing gloves, the Overkill Fist) or a zap breaks the guard: COUNTER.
    */
   guardHit(kind: HitKind, tool: ToolId): 'block' | 'none' {
     if (this.ko || this.t >= this.windupUntil) return 'none';
-    if (kind === 'punch' && tool !== 'boxing') { this.fight('block'); return 'block'; }
+    if (kind === 'punch' && tool !== 'boxing' && tool !== 'overkill') { this.fight('block'); return 'block'; }
     return 'none';
   }
 

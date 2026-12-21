@@ -2,7 +2,15 @@
 
 Snap a photo of the thing that wronged you and it becomes a living, squishy voxel creature you can punch, slap, grab, throw and beat to a pulp.
 
-**Toolbox** — glove, boxing gloves, mallet, baseball bat, frying pan, taser, spray bottle, wet rag, feather (keys 1–9 on desktop). Wet creatures short-circuit when tased.
+**Toolbox** — glove, boxing gloves, mallet, baseball bat, frying pan, taser, spray bottle, wet rag, feather, Overkill Fist (keys 1–9 and 0 on desktop). Wet creatures short-circuit when tased.
+
+**Impact frames** — big hits freeze for a beat and cut to stylised comic frames (two-tone silhouette, focus lines, burst,
+lightning, hand-lettered sound word), then snap back with a heavy shake. How big depends on the tool and how hard the hit
+was (feather and rag never; the bat goes huge); the Overkill Fist plays the full sequence on every hit and escalates
+with its combo, up to a cracked screen. Engine: `src/engine/impact.ts` (`game.impactFrame({ point, intensity, palette, ... })`);
+per-tool tuning: `src/hand/tools/impact-tuning.ts`. Safety: never more than 3 flashes a second (it falls back to frames
+that keep the same background colour, then to calm ones); with `prefers-reduced-motion` or the **Calmer hits** switch in
+the help (?) sheet, hits get a short freeze with thin focus lines and no flashing.
 
 **Controls** — mouse: click = punch, drag the creature = grab & throw, hold button & swipe = slap.
 Touch: tap = punch, hold = grab & throw, swipe = slap.

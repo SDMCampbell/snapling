@@ -2,6 +2,7 @@
 import { clamp01, crease, ellipse, iconFit, inkCapsule, inkFill, linear, outlineW, rrect, shine, type Box } from './art';
 import { StrikeTool, type StrikeSpec } from './strike';
 import type { ToolDef } from './types';
+import { IMPACT } from './impact-tuning';
 
 const L = 1.5;
 const HX = 0.6;
@@ -93,11 +94,11 @@ export const MALLET: StrikeSpec = {
   bounce: 0.38,
   slamStrength: 0.8,
   slamDir: [-0.12, -1],
-  slamJuice: { shake: 0.45, hitStop: 1, burstIfIgnored: true },
+  slamJuice: { shake: 0.45, hitStop: 1, burstIfIgnored: true, impact: (r) => IMPACT.malletSlam(r.strength) },
   swipeThreshold: 1.4,
   swipeStrength: (speed) => 0.3 + 0.55 * clamp01((speed - 1.5) / 9),
   swipeLift: 0.3,
-  swipeJuice: { shake: 0.55, hitStop: 1, burstIfIgnored: true },
+  swipeJuice: { shake: 0.55, hitStop: 1, burstIfIgnored: true, impact: (r) => IMPACT.malletSwipe(r.strength) },
   squash: true,
   vibrate: false,
   draw: drawMallet,

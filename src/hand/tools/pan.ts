@@ -2,6 +2,7 @@
 import { clamp01, crease, ellipse, iconFit, inkCapsule, inkFill, linear, outlineW, shine, type Box } from './art';
 import { StrikeTool, type StrikeSpec } from './strike';
 import type { ToolDef } from './types';
+import { IMPACT } from './impact-tuning';
 
 const L = 1.5;
 const R = 0.5;
@@ -82,11 +83,11 @@ export const PAN: StrikeSpec = {
   bounce: 0.26,
   slamStrength: 0.55,
   slamDir: [-0.25, -1],
-  slamJuice: { shake: 0.4, hitStop: 1, burstIfIgnored: true },
+  slamJuice: { shake: 0.4, hitStop: 1, burstIfIgnored: true, impact: (r) => IMPACT.panSlam(r.strength) },
   swipeThreshold: 1.4,
   swipeStrength: (speed) => 0.25 + 0.45 * clamp01((speed - 1.5) / 9),
   swipeLift: 0.3,
-  swipeJuice: { shake: 0.5, hitStop: 1, burstIfIgnored: true },
+  swipeJuice: { shake: 0.5, hitStop: 1, burstIfIgnored: true, impact: (r) => IMPACT.panSwipe(r.strength) },
   squash: false,
   vibrate: true,
   draw: (g, u) => drawPan(g, u),

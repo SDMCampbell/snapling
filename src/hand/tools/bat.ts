@@ -10,6 +10,7 @@ import { centerXAt } from '../pick';
 import {
   SpriteCache, Swoosh, blit, crease, ellipse, iconFit, inkFill, linear, outlineW, placement, shine, type Box,
 } from './art';
+import { IMPACT } from './impact-tuning';
 import type { ToolController, ToolDef, ToolHost } from './types';
 
 const L = 1.9;      // grip -> tip (units)
@@ -286,7 +287,7 @@ class BatTool implements ToolController {
           BAT.minStrength, 1,
         );
         h.hit(e, { kind: 'whack', point: new THREE.Vector3(x, y, 0), direction: dir, speed, strength },
-          { shake: 0.5, hitStop: 1, burstIfIgnored: true });
+          { shake: 0.5, hitStop: 1, burstIfIgnored: true, impact: (r) => IMPACT.bat(r.strength) });
         this.cool.set(e, BAT.cooldown);
         this.omega *= BAT.rebound;
         return;

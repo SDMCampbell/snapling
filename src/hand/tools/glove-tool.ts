@@ -9,10 +9,10 @@ import { POSES, approachPose, copyPose, makePose, mixPose, type GlovePose, type 
 import { pickAtPoint } from '../pick';
 import { HAND } from '../tuning';
 import { Ghosts, blit, placement, speedLines } from './art';
-import type { ToolController, ToolHost } from './types';
+import type { ImpactSpec, ToolController, ToolHost } from './types';
 
 export interface GloveStyle {
-  readonly id: 'hand' | 'boxing';
+  readonly id: 'hand' | 'boxing' | 'overkill';
   /** Draw size vs the glove unit. */
   readonly size: number;
   /** Two gloves (the off glove drawn behind, swapping sides with each punch). */
@@ -34,6 +34,15 @@ export interface GloveStyle {
   readonly swipeFist: boolean;
   makeSprite(): PoseSprite;
   makeBackSprite?(): PoseSprite;
+  /**
+   * Impact frame for a landed hit: `strength` as landed, `chain` = landed hits in a row before this
+   * one (punches and swipes, each within chainWindow of the last), `swipe` = a swipe hit.
+   */
+  impact?(strength: number, chain: number, swipe: boolean): ImpactSpec | null;
+  /** Seconds between landed hits that keep the chain going (default HAND.comboWindow). */
+  readonly chainWindow?: number;
+  /** Drawn under the glove (screen CSS px at the glove's centre): auras and the like. */
+  drawBehind?(g: CanvasRenderingContext2D, x: number, y: number, unitCss: number, dpr: number, time: number, charge: number): void;
 }
 
 interface QueuedPunch {
@@ -48,7 +57,7 @@ const easeIn = (t: number) => t * t;
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class GloveTool implements ToolController {
-  readonly id: 'hand' | 'boxing';
+  readonly id: 'hand' | 'boxing' | 'overkill';
   readonly holdUse = false;
   readonly sweeps = true;
   readonly ownSwing = false;
@@ -78,6 +87,11 @@ export class GloveTool implements ToolController {
   private readonly queue: QueuedPunch[] = [];
   private comboCount = 0;
   private lastPunchTime = -10;
+  /** Landed hits in a row (impact frames escalate with it). */
+  private chain = 0;
+  private lastLanded = -10;
+  /** Time that excludes freezes (hit-stop, impact frames), so a long freeze never breaks a chain. */
+  private liveTime = 0;
   private fistW = 0;
   private oriW = 0;
   private posW = 0;
@@ -146,6 +160,20 @@ export class GloveTool implements ToolController {
     this.startPunch(point, entity);
   }
 
+  /** Count a landed hit into the chain; returns the chain before this hit. */
+  private landChain(): number {
+    const now = this.liveTime;
+    this.chain = now - this.lastLanded < (this.st.chainWindow ?? HAND.comboWindow) ? this.chain + 1 : 0;
+    this.lastLanded = now;
+    return this.chain;
+  }
+
+  private impactJuice(swipe: boolean) {
+    const fn = this.st.impact;
+    if (!fn) return undefined;
+    return (r: { strength: number }) => fn(r.strength, this.landChain(), swipe);
+  }
+
   swipeHit(entity: Entity, point: THREE.Vector3, speed: number, dir: THREE.Vector3): boolean {
     if (speed < this.st.swipeThreshold) return false;
     this.h.hit(entity, {
@@ -154,7 +182,7 @@ export class GloveTool implements ToolController {
       direction: dir,
       speed,
       strength: this.st.swipeStrength(speed),
-    }, { shake: this.st.juice, hitStop: this.st.juice });
+    }, { shake: this.st.juice, hitStop: this.st.juice, impact: this.impactJuice(true) });
     this.lungeT = 0;
     this.lungeDir.copy(dir);
     this.impact = 0.8;
@@ -279,7 +307,7 @@ export class GloveTool implements ToolController {
           direction: d,
           speed: this.punchSpeed,
           strength: this.st.punchStrength(this.comboCount),
-        }, { shake: this.st.juice, hitStop: this.st.juice });
+        }, { shake: this.st.juice, hitStop: this.st.juice, impact: this.impactJuice(false) });
         this.h.emit('punch', at, this.punchSpeed);
         this.impact = 1;
         this.impactDir.copy(d);
@@ -297,6 +325,7 @@ export class GloveTool implements ToolController {
   update(dt: number, frozen: boolean) {
     if (dt <= 0) return;
     const animDt = frozen ? 0 : dt;
+    this.liveTime += animDt;
     // where: exactly at the pointer (the grab point while holding)
     this.shown.copy(this.h.ptr);
     this.updatePunch(animDt);
@@ -485,6 +514,12 @@ export class GloveTool implements ToolController {
       b.scale = s.scale;
       b.axis = 0; b.along = 1; b.perp = 1;
       blit(g, this.backSprite.ref, b, dpr, unitCss);
+    }
+
+    if (this.st.drawBehind && s.scale > 0.01) {
+      const charge = this.punching && !this.punchHitDone ? clamp(this.punchT / Math.max(0.01, this.punchWindup), 0, 1) : 0;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.st.drawBehind(g, s.x, s.y, unitCss * s.scale, dpr, h.time, charge);
     }
 
     // smear ghosts (fast swipes, throws, strikes)

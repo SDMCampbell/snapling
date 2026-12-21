@@ -10,6 +10,7 @@ import {
   type Box,
 } from './art';
 import type { ToolController, ToolDef, ToolHost } from './types';
+import { IMPACT } from './impact-tuning';
 
 export const WATER = {
   /** Droplets per second while spraying, and the opening squirt. */
@@ -185,6 +186,8 @@ class WaterTool implements ToolController {
   private readonly lastHit = new THREE.Vector3();
   private readonly hitDir = new THREE.Vector3();
   private puddleT = 0;
+  /** The soaking impact frame was shown; re-armed once it has dried off a bit. */
+  private soakShown = false;
 
   private readonly scr = new THREE.Vector2();
   private readonly scr2 = new THREE.Vector2();
@@ -206,6 +209,15 @@ class WaterTool implements ToolController {
 
   reset() {
     this.stop();
+  }
+
+  /** Once per soaking: a quick water-blue freeze-frame when it goes from damp to drenched. */
+  private soakCheck() {
+    const wet = Number((this.target as { status?: { wet?: number } } | null)?.status?.wet) || 0;
+    if (wet < 0.5) this.soakShown = false;
+    if (this.soakShown || wet < 0.9) return null;
+    this.soakShown = true;
+    return IMPACT.soaked();
   }
 
   grabStart() { /* */ }
@@ -338,7 +350,7 @@ class WaterTool implements ToolController {
       this.tickHits = 0;
       h.hit(this.target, {
         kind: 'splash', point: this.lastHit, direction: this.hitDir, speed: 1, strength,
-      }, { shake: 0, hitStop: 0, burst: 'splash', burstAhead: 0, burstIfIgnored: true, quiet: true });
+      }, { shake: 0, hitStop: 0, burst: 'splash', burstAhead: 0, burstIfIgnored: true, quiet: true, impact: () => this.soakCheck() });
     }
     this.puddleT -= dt;
     if (landed > 0 && this.puddleT <= 0) {

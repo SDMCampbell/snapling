@@ -27,7 +27,7 @@ const THROTTLE: Record<string, number> = {
   boxing: 0.05, bell: 0.9, boing: 0.12, crack: 0.08, cheer: 1.5, bong: 0.12, zapTick: 0.085, shortCircuit: 0.6,
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
   growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
-  tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8,
+  tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8, overkill: 0.12,
 };
 
 /** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
@@ -475,6 +475,36 @@ class SfxEngine {
     if (homeRun) this.cheer();
   }
 
+  /**
+   * Overkill Fist: a rising whoosh that slams into a huge CRACK, a sub boom and a long rumbling tail.
+   * `chain` (0, 1, 2...) stacks echo cracks and drops the boom lower each hit.
+   */
+  overkill(strength: number, chain = 0) {
+    const s = clamp01(strength);
+    const c = Math.max(0, Math.min(6, Math.floor(chain)));
+    const g = this.gate('overkill', 1.4, true); if (!g) return;
+    const [bus, t0] = g;
+    // whoosh in (reverse swell)
+    noise(bus, t0, { filter: 'bandpass', freq: 260, freqTo: 3400, q: 1.4, dur: 0.085, gain: 0.35 + s * 0.2, attack: 0.07 });
+    const t = t0 + 0.06;
+    const drop = 1 - c * 0.06;
+    // the crack: a white-hot snap plus a bright body
+    noise(bus, t, { filter: 'highpass', freq: 2800, dur: 0.035, gain: 0.95 });
+    noise(bus, t, { filter: 'bandpass', freq: 1500 * vary(0.06), q: 1.6, dur: 0.09, gain: 0.85 });
+    // the boom
+    tone(bus, t, { from: 95 * drop, to: 26, glide: 0.5, dur: 0.75 + c * 0.06, gain: 0.95, attack: 0.002 });
+    tone(bus, t, { type: 'triangle', from: 190 * drop, to: 58, glide: 0.3, dur: 0.4, gain: 0.35 });
+    noise(bus, t + 0.01, { filter: 'lowpass', freq: 1800, freqTo: 120, q: 1.2, dur: 0.7 + c * 0.08, gain: 0.6, attack: 0.004 });
+    // sizzling debris in the air
+    noise(bus, t + 0.05, { filter: 'highpass', freq: 5200, dur: 0.45, gain: 0.08 + c * 0.015, attack: 0.03 });
+    // echo cracks: ka-ka-KOOM as the chain grows
+    for (let i = 1; i <= Math.min(3, c); i++) {
+      const dt = 0.11 * i;
+      noise(bus, t + dt, { filter: 'bandpass', freq: 1300 - i * 180, q: 1.4, dur: 0.06, gain: 0.5 / i, pan: i % 2 ? -0.4 : 0.4 });
+      tone(bus, t + dt, { from: 80, to: 30, dur: 0.3, gain: 0.35 / i });
+    }
+  }
+
   /** Two-note "wheee-whoo" whistle + crowd noise swell for a home run. */
   cheer() {
     const g = this.gate('cheer', 1.6); if (!g) return;
@@ -556,7 +586,7 @@ class SfxEngine {
     if (s < 0.12) return;
     const g = this.gate('whoosh', 0.35); if (!g) return;
     const [bus, t] = g;
-    const base = ({ mallet: 220, bat: 260, pan: 300, rag: 700, feather: 1400, boxing: 330 } as Record<string, number>)[tool] ?? 380;
+    const base = ({ mallet: 220, bat: 260, pan: 300, rag: 700, feather: 1400, boxing: 330, overkill: 180 } as Record<string, number>)[tool] ?? 380;
     noise(bus, t, { filter: 'bandpass', freq: base, freqTo: base * 3 + s * 1200, q: tool === 'rag' ? 3 : 1.5, dur: 0.16 + s * 0.14, gain: 0.08 + s * 0.24, attack: 0.04 });
   }
 
@@ -564,7 +594,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

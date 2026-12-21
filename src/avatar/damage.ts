@@ -45,7 +45,8 @@ export function toolDamage(kind: HitKind, tool: ToolId, strength: number, wet = 
       if (s < DAMAGE.minStrength) return 0;
       return TOOLS.whipDamage * (TOOLS.whackFloor + (1 - TOOLS.whackFloor) * s);
     default:
-      return hitDamage(kind, s) * (tool === 'boxing' && kind !== 'smash' ? TOOLS.boxingDamage : 1);
+      if (kind === 'smash') return hitDamage(kind, s);
+      return hitDamage(kind, s) * (tool === 'boxing' ? TOOLS.boxingDamage : tool === 'overkill' ? TOOLS.overkillDamage : 1);
   }
 }
 

@@ -15,7 +15,7 @@
  *   tuning.ts   every feel constant
  */
 import * as THREE from 'three';
-import type { Avatar, AvatarStatus, BurstKind, CreateAvatar, Game, GrabCandidate, HitInfo, HitKind, HitResult, Mood, ToolId, VoxelModel } from '../core/contracts';
+import type { Avatar, AvatarStatus, BurstKind, CreateAvatar, Game, GrabCandidate, HitInfo, HitKind, HitResult, ImpactFrameOptions, Mood, ToolId, VoxelModel } from '../core/contracts';
 import { Brain } from './brain';
 import { dentLattice, knockCount, PixelWear, toolDamage } from './damage';
 import { DebrisPool } from './debris';
@@ -300,10 +300,14 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     fx(kind, at);
   };
   // Engine juice (guarded: a missing or throwing engine hook never breaks the creature).
-  const juice = game as Partial<Pick<Game, 'shake' | 'hitStop'>>;
+  const juice = game as Partial<Pick<Game, 'shake' | 'hitStop' | 'impactFrame'>>;
   const fx = (kind: BurstKind, at: THREE.Vector3) => { try { game.burst(kind, at); } catch { /* engine */ } };
   const shake = (k: number) => { try { juice.shake?.(k); } catch { /* engine */ } };
   const hitStop = (ms: number) => { try { juice.hitStop?.(ms); } catch { /* engine */ } };
+  /** The creature's own big moments (home run, short circuit, counter) get an impact frame of it. */
+  const impactFrame = (opts: Omit<ImpactFrameOptions, 'subjects'>) => {
+    try { juice.impactFrame?.({ ...opts, subjects: [object3d] }); } catch { /* engine */ }
+  };
 
   const hv = new THREE.Vector3();
   const vC = newCell();
@@ -402,6 +406,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
           fx('impact', point);
           shake(0.55);
           hitStop(60);
+          impactFrame({ point, intensity: 0.6, palette: 'electric', frames: 2, direction });
           motor.hit(point, upDir, 0.35);
         } else fxThrottled('spark', point, 0.2);
         break;
@@ -459,7 +464,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
         else if (tool !== 'bat') brain.noteBonk();
         break;
       default: // punch, slap, smash
-        if (impulse) motor.hit(point, direction, strength, tool === 'boxing' ? TOOLS.boxingKnock : 1);
+        if (impulse) motor.hit(point, direction, strength, tool === 'boxing' ? TOOLS.boxingKnock : tool === 'overkill' ? TOOLS.overkillKnock : 1);
         eyes.flinch(strength);
         flash = Math.max(flash, 0.25 + 0.45 * strength);
         brain.noteHit(strength, kind);
@@ -474,6 +479,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       shake(0.7);
       hitStop(110);
       flash = 1;
+      impactFrame({ point, intensity: 0.75, palette: 'red', frames: 2, direction, word: 'COUNTER!' });
     }
     const cannonHit = kind === 'smash' && cannonArmed;
     if (cannonHit) cannonArmed = false;
@@ -549,6 +555,8 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       fx('sparkle', at);
       shake(1);
       hitStop(110);
+      // the ball (it) hits the stands: a gold freeze-frame with the call
+      impactFrame({ point: at, intensity: 1, palette: 'gold', frames: 3, direction: dir.clone().negate(), word: 'HOME RUN!', hold: 1.15 });
     }
     if (at.y < bounds().floor + 0.08) fx('dust', at);
     shake(0.25 + 0.6 * strength);

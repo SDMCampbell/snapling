@@ -6,6 +6,7 @@ import {
   type Box, type SpriteRef,
 } from './art';
 import { GloveTool, type GloveStyle } from './glove-tool';
+import { IMPACT } from './impact-tuning';
 import type { ToolDef } from './types';
 
 const C = {
@@ -151,6 +152,8 @@ export const BOXING_STYLE: GloveStyle = {
   swipeFist: true,
   makeSprite: () => new MittSprite(0),
   makeBackSprite: () => new MittSprite(1),
+  impact: IMPACT.boxing,
+  chainWindow: 0.8,
 };
 
 export const boxingTool: ToolDef = {

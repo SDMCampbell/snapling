@@ -1,7 +1,10 @@
 import type * as THREE from 'three';
 import type {
-  BurstKind, Entity, HandEventType, HitKind, HitResult, ToolId, ToolInfo,
+  BurstKind, Entity, HandEventType, HitKind, HitResult, ImpactFrameOptions, ToolId, ToolInfo,
 } from '../../core/contracts';
+
+/** A tool's impact frame for a hit that landed (the Hand fills in the point, direction and subject). */
+export type ImpactSpec = Omit<ImpactFrameOptions, 'point' | 'subjects' | 'direction'> & Partial<Pick<ImpactFrameOptions, 'point' | 'direction'>>;
 
 export type PointerKind = 'mouse' | 'touch';
 
@@ -30,6 +33,11 @@ export interface Juice {
   burstAhead?: number;
   /** Ticks (zap / splash / tickle): no KO stars or debris. */
   quiet?: boolean;
+  /**
+   * Impact frame for this hit, decided from what actually landed (null / intensity 0 = none). Not
+   * called for hits the guard blocked or that the target ignored.
+   */
+  impact?: (r: HitResult) => ImpactSpec | null;
 }
 
 /** What a tool gets from the Hand. Positions are world (z = 0); screen is canvas CSS px. */
@@ -65,6 +73,8 @@ export interface ToolHost {
   burst(kind: BurstKind, at: THREE.Vector3): void;
   shake(v: number): void;
   hitStop(ms: number): void;
+  /** Play an impact frame on whatever the tool last hit (or `subject`). */
+  impactFrame(spec: ImpactSpec & { point: THREE.Vector3 }, subject?: Entity | null): boolean;
   /** A little water puddle on the floor (cosmetic). */
   puddle(x: number, y: number, size: number): void;
   /**

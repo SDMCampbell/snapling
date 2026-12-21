@@ -1807,6 +1807,28 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
 .controls-help__tool > .tool-ico { flex: none; }
 .controls-help__tool strong { font-weight: 700; font-size: 16px; }
 .controls-help__foot { margin-top: 8px; font: 500 14px / 1.2 var(--font); color: var(--ink-soft); }
+/* "Calmer hits" switch (the help card itself lets pointer events through; the switch takes them). */
+.calm-switch {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  margin-top: 8px; padding: 6px 8px; min-height: 44px;
+  border: 2px solid var(--ink-faint); border-radius: 14px; background: var(--paper, #fffdf8);
+  text-align: left; cursor: pointer; font: inherit; color: var(--ink);
+}
+.calm-switch:focus-visible { outline: 3px solid var(--grape-d); outline-offset: 2px; }
+.calm-switch__track {
+  flex: none; position: relative; width: 40px; height: 24px; border-radius: 999px;
+  background: var(--ink-faint); border: 2px solid var(--ink); transition: background-color 0.15s;
+}
+.calm-switch__knob {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--ink); transition: translate 0.15s var(--spring);
+}
+.calm-switch[aria-checked='true'] .calm-switch__track { background: var(--mint, #59d8a5); }
+.calm-switch[aria-checked='true'] .calm-switch__knob { translate: 16px 0; }
+.calm-switch__text { display: flex; flex-direction: column; font: 500 13px / 1.2 var(--font); color: var(--ink-soft); }
+.calm-switch__text strong { font: 700 15px var(--font); color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .calm-switch__track, .calm-switch__knob { transition: none; } }
 
 /* Portrait phones: room for the toolbox in the bottom bar (heal becomes a round button). */
 @media (max-width: 520px) and (orientation: portrait) {
@@ -1874,7 +1896,8 @@ body[data-screen='play'] .stage-fallback { top: 52%; }
   .toolbox__tray { height: 100%; padding: calc(var(--st) + 18px) calc(var(--sr) + 18px) 18px 22px; }
   .toolbox__tray::before { inset: 0 auto 0 0; width: 12px; height: auto; border-bottom: 0; border-right: var(--bw) solid var(--ink); }
   .toolbox__grid { gap: 12px; }
-  .tool-card { min-height: 176px; padding-top: 14px; }
+  /* ten tools: four rows have to fit an 800 px tall window without scrolling */
+  .tool-card { min-height: 150px; padding-top: 12px; }
   .toolbox__lid { transform-origin: 0 50%; }
   @keyframes lid-flip {
     0% { opacity: 1; transform: rotateY(0deg); }
@@ -2092,7 +2115,7 @@ a.btn { text-decoration: none; }
 @keyframes impact-flash { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
 
 /* --------------------------------------------------------------------------
-   Tool belt (phones, portrait and landscape): all nine tools one tap away, over the room's floor
+   Tool belt (phones, portrait and landscape): every tool one tap away, over the room's floor
    band. The buttons shrink to fit the room's width (container units), so none hide off the end.
    -------------------------------------------------------------------------- */
 .tool-belt { display: none; }
@@ -2120,8 +2143,8 @@ a.btn { text-decoration: none; }
   }
   .tool-belt__row::-webkit-scrollbar { display: none; }
   .tool-belt__btn {
-    /* nine across: (belt width - padding - eight gaps) / 9, never wider than 44px */
-    --w: min(44px, calc((100cqw - 2 * var(--pad) - 8 * var(--gap)) / 9));
+    /* every tool across: (belt width - padding - gaps) / n (n = number of tools, set by the toolbox), never wider than 44px */
+    --w: min(44px, calc((100cqw - 2 * var(--pad) - (var(--n, 10) - 1) * var(--gap)) / var(--n, 10)));
     flex: none; width: var(--w); height: 42px; padding: 0; border-radius: 999px;
     display: grid; place-items: center;
     border: 2px solid transparent; background: transparent; cursor: pointer;

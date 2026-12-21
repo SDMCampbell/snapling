@@ -206,7 +206,8 @@ export type HitKind =
  * The toolbox. 'hand' is the default glove. Tools change the cursor art, the gestures and the
  * HitInfo they produce; the creature reacts per kind and per tool.
  */
-export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'water' | 'rag' | 'feather';
+export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'water' | 'rag' | 'feather'
+  | 'overkill'; // the Overkill Fist: a huge gauntlet whose every hit gets the full impact-frame sequence
 
 export interface ToolInfo {
   id: ToolId;
@@ -260,6 +261,48 @@ export interface TapEvent {
   screen: { x: number; y: number };
 }
 
+/**
+ * Impact frames (the anime/manga freeze-frame): time stops for a few frames and the room snaps to a
+ * stylised two-tone picture (silhouettes over focus lines and a burst behind the contact point),
+ * then snaps back with a heavy shake. Colour schemes:
+ *   'ink'      black/white (alternating negative and positive frames)
+ *   'red'      red ground, ink silhouette
+ *   'gold'     gold ground (home runs, jackpots)
+ *   'electric' electric blue (zaps, short circuits)
+ *   'water'    pale blue (soakings)
+ */
+export type ImpactPalette = 'ink' | 'red' | 'gold' | 'electric' | 'water';
+
+export interface ImpactFrameOptions {
+  /** World contact point (z is ignored). The burst sits behind it; focus lines converge on it. */
+  point: Vec3;
+  /**
+   * How big: 0..1 for ordinary hits (1 = the biggest regular blow), up to 1.5 for over-the-top ones.
+   * <= 0 does nothing. Drives the freeze, line count, burst size, camera push and the shake after.
+   */
+  intensity: number;
+  palette?: ImpactPalette;
+  /** Stylised frames in the sequence (1..6); default from the intensity. */
+  frames?: number;
+  /** Direction of the blow (world, unit): stretches the burst and tilts the camera push. */
+  direction?: Vec3;
+  /** What is drawn as the silhouette (usually the creature hit). Default: the whole scene in two-tone. */
+  subjects?: readonly THREE.Object3D[];
+  /** A big hand-drawn onomatopoeia drawn into the frame ("KRAKOOM!"). */
+  word?: string;
+  /** Crack the screen's "glass" out from the contact point; 0..1 = size. */
+  crack?: number;
+  /** Multiplier on the freeze length (default 1). */
+  hold?: number;
+}
+
+/**
+ * How impact frames are shown. 'full' = the stylised flash frames (limited to ~3 flashes a second);
+ * 'calm' = never flashing: a freeze with focus lines drawn over the normal picture.
+ * prefers-reduced-motion always gets 'calm'.
+ */
+export type ImpactFrameLevel = 'full' | 'calm';
+
 export interface Game {
   readonly scene: THREE.Scene;
   /** 2D: an OrthographicCamera looking down -Z at the room. */
@@ -281,6 +324,13 @@ export interface Game {
   slowMo?(scale: number, ms: number): void;
   /** Optional: punch the camera in on a world point (zoom > 1) for `ms`, then ease back out. If `at` is a live vector (e.g. avatar.position) the camera follows it. */
   zoomPunch?(at: THREE.Vector3, zoom: number, ms: number): void;
+  /**
+   * Optional: an impact frame (see ImpactFrameOptions). Any tool, prop or room gadget may call it.
+   * Returns false when it was ignored (a bigger one is already playing, or intensity <= 0).
+   */
+  impactFrame?(opts: ImpactFrameOptions): boolean;
+  /** Optional: tone impact frames down ('calm', the player's "Calmer hits" setting) or back up. */
+  setImpactFrameLevel?(level: ImpactFrameLevel): void;
   /** Hand gestures (for sound/HUD). */
   onHand(cb: (e: HandEvent) => void): () => void;
   /** The toolbox: all tools, in display order. */

@@ -1,21 +1,21 @@
 import * as THREE from 'three';
 import type {
-  BurstKind, Entity, HandEvent, HandEventType, HitInfo, HitResult, ToolId, ToolInfo,
+  BurstKind, Entity, HandEvent, HandEventType, HitInfo, HitResult, ImpactFrameOptions, ToolId, ToolInfo,
 } from '../core/contracts';
 import { getRoomBounds } from '../engine/bounds';
 import type { StageCamera } from '../engine/camera';
 import { GloveSprite, POSES } from './glove';
 import { hittableAt } from './pick';
 import { TOOLS, isToolId, toolDef } from './tools';
-import { clearShadow, setShadow } from './tools/art';
-import type { Juice, PointerKind, ToolController, ToolHit, ToolHost } from './tools/types';
+import { artFlags, clearShadow, setShadow } from './tools/art';
+import type { ImpactSpec, Juice, PointerKind, ToolController, ToolHit, ToolHost } from './tools/types';
 import { HAND } from './tuning';
 
 export { HAND } from './tuning';
 export { POSES, type GlovePose } from './glove';
 export { pickAtPoint, pickDistance } from './pick';
 export { TOOLS, TOOL_DEFS, drawToolIcon, isToolId, toolDef } from './tools';
-export type { PointerKind, ToolController, ToolDef, ToolHost } from './tools/types';
+export type { ImpactSpec, PointerKind, ToolController, ToolDef, ToolHost } from './tools/types';
 
 /** What the hand needs from the engine. */
 export interface HandHost {
@@ -29,6 +29,10 @@ export interface HandHost {
   burst(kind: BurstKind, at: THREE.Vector3): void;
   shake(intensity: number): void;
   hitStop(ms: number): void;
+  /** Impact frames (optional: without it tools simply don't get them). */
+  impactFrame?(opts: ImpactFrameOptions): boolean;
+  /** While a stylised impact frame is up: the flat colour (and outline) the held tool is drawn in, else null. */
+  impactInk?(): { fill: string; rim: string } | null;
   emitHand(e: HandEvent): void;
   /** Cosmetic floor puddle (water). */
   puddle?(x: number, y: number, size: number): void;
@@ -51,6 +55,8 @@ export class Hand {
   private overlayH = 0;
   private overlayDpr = 1;
   private drewLastFrame = false;
+  /** Scratch canvas for the tool's outline during impact frames. */
+  private rimCanvas: HTMLCanvasElement | null = null;
 
   // --- pointer / visibility ----------------------------------------------------
   private readonly ptr = new THREE.Vector3();
@@ -85,6 +91,8 @@ export class Hand {
   private readonly toolHost: ToolHost;
   private readonly fistSprite = new GloveSprite();
   private drawFailed = false;
+  /** The entity the current tool last hit (impact frames silhouette it). */
+  private lastHitEntity: Entity | null = null;
 
   private readonly tmp = new THREE.Vector3();
 
@@ -304,7 +312,24 @@ export class Hand {
     }
     if (!juice.quiet && !res && s >= HAND.debrisStrength) host.burst('debris', info.point);
     if (ko) host.burst('stars', info.point);
+    if (entity) this.lastHitEntity = entity;
+    if (juice.impact && res && !res.blocked) {
+      try {
+        const spec = juice.impact(res);
+        if (spec && spec.intensity > 0) this.playImpact({ ...spec, point: spec.point ?? info.point, direction: spec.direction ?? dir }, entity);
+      } catch (err) {
+        console.error('[hand] impact spec failed', err);
+      }
+    }
     return res;
+  }
+
+  private playImpact(spec: ImpactSpec & { point: THREE.Vector3 | ImpactFrameOptions['point'] }, entity: Entity | null | undefined): boolean {
+    const fn = this.host.impactFrame;
+    if (!fn) return false;
+    const e = entity === undefined ? this.lastHitEntity : entity;
+    const o = e?.object3d;
+    return fn({ ...spec, subjects: o ? [o] : undefined });
   }
 
   private unitCss() {
@@ -341,6 +366,7 @@ export class Hand {
       burst: (k, at) => this.host.burst(k, at),
       shake: (v) => this.host.shake(v),
       hitStop: (ms) => this.host.hitStop(ms),
+      impactFrame: (spec, subject) => this.playImpact(spec, subject),
       puddle: (x, y, size) => this.host.puddle?.(x, y, size),
       drawFist: (g, x, y, ang, side, scale) => this.drawFist(g, x, y, ang, side, scale),
     };
@@ -423,14 +449,20 @@ export class Hand {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.overlay.width, this.overlay.height);
     g.globalAlpha = 1;
+    // impact frame: the tool (and the fist holding it) becomes one flat shape with an outline
+    const ink = this.host.impactInk?.() ?? null;
+    artFlags.shadows = !ink;
     try {
       this.ctl.draw(g, dt);
     } catch (err) {
       if (!this.drawFailed) console.error('[hand] tool draw failed', err);
       this.drawFailed = true;
+    } finally {
+      artFlags.shadows = true;
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
+    if (ink) this.flatten(ink.fill, ink.rim);
     this.drewLastFrame = true;
   }
 
@@ -448,6 +480,33 @@ export class Hand {
     this.overlay.width = Math.max(1, Math.round(width * dpr));
     this.overlay.height = Math.max(1, Math.round(height * dpr));
     this.drewLastFrame = true; // force a clear
+  }
+
+  /** Recolour everything drawn this frame to one flat colour, then stamp an outline behind it. */
+  private flatten(fill: string, rim: string) {
+    const g = this.ctx, W = this.overlay.width, H = this.overlay.height;
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = fill;
+    g.fillRect(0, 0, W, H);
+    let c = this.rimCanvas;
+    if (!c) c = this.rimCanvas = document.createElement('canvas');
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const rc = c.getContext('2d');
+    if (rc) {
+      rc.globalCompositeOperation = 'copy';
+      rc.drawImage(this.overlay, 0, 0);
+      rc.globalCompositeOperation = 'source-atop';
+      rc.fillStyle = rim;
+      rc.fillRect(0, 0, W, H);
+      rc.globalCompositeOperation = 'source-over';
+      g.globalCompositeOperation = 'destination-over';
+      const r = 3 * this.overlayDpr;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        g.drawImage(c, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
+      }
+    }
+    g.globalCompositeOperation = 'source-over';
   }
 
   private clearOverlay() {

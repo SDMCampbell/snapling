@@ -3,6 +3,7 @@ import { GloveSprite, POSES, drawGlove } from '../glove';
 import { HAND, punchStrength, slapStrength } from '../tuning';
 import { iconFit } from './art';
 import { GloveTool, type GloveStyle } from './glove-tool';
+import { IMPACT } from './impact-tuning';
 import type { ToolDef } from './types';
 
 export const HAND_STYLE: GloveStyle = {
@@ -22,6 +23,7 @@ export const HAND_STYLE: GloveStyle = {
   swipeStrength: slapStrength,
   swipeFist: false,
   makeSprite: () => new GloveSprite(),
+  impact: IMPACT.hand,
 };
 
 export const handTool: ToolDef = {

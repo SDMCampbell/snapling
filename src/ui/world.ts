@@ -7,6 +7,7 @@
 import type { PropEvent } from '../room/props';
 import type { Avatar, AvatarStatus, Entity, FightPhase, Game, HandEvent, HitResult, Mood, ToolId, ToolInfo, VoxelModel } from '../core/contracts';
 import { FALLBACK_TOOLS } from './tools';
+import { applyComfort } from './comfort';
 import type * as ThreeNS from 'three';
 
 export type WorldStatus = 'booting' | 'ready' | 'failed';
@@ -154,6 +155,7 @@ export function createWorld(stage: HTMLElement): World {
         console.warn('[ui] room failed:', err);
       }
       if (paused) game.pause();
+      applyComfort(game);
       // Re-apply a tool picked while the engine was still booting.
       if (tool !== 'hand' && typeof game.setTool === 'function') {
         try { game.setTool(tool); } catch (e) { console.warn('[ui] setTool:', e); }

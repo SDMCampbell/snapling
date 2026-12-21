@@ -29,6 +29,14 @@ export class StageCamera {
   private readonly punchAt = new THREE.Vector2();
   /** Live point to follow while punched in (e.g. the creature's position), if given. */
   private punchFollow: { x: number; y: number } | null = null;
+  /** Impact-frame snap: an instant push in on a point plus a Dutch tilt, on top of everything else. */
+  private snapZoom = 1;
+  private snapRoll = 0;
+  private readonly snapAt = new THREE.Vector2();
+  /** Zoom actually used (punch x snap): what the frustum and the screen conversions use. */
+  private effZoom = 1;
+  /** While true, shake is held (not applied, not decaying): impact frames stand still, then shake. */
+  holdShake = false;
 
   constructor() {
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 40);
@@ -67,6 +75,21 @@ export class StageCamera {
     this.punchT = 0;
   }
 
+  /**
+   * Impact frame: jump (no easing) to `zoom` around world point (x, y) with a camera roll of `roll`
+   * radians. Stays until clearSnap(). Shake still applies on top.
+   */
+  snap(x: number, y: number, zoom: number, roll: number) {
+    this.snapAt.set(x, y);
+    this.snapZoom = Math.max(1, Math.min(2, zoom));
+    this.snapRoll = Math.max(-0.3, Math.min(0.3, roll));
+  }
+
+  clearSnap() {
+    this.snapZoom = 1;
+    this.snapRoll = 0;
+  }
+
   private updatePunch(dt: number) {
     if (this.punchT < 0) return;
     this.punchT += dt;
@@ -89,14 +112,35 @@ export class StageCamera {
     const ox = THREE.MathUtils.clamp((this.punchAt.x - this.base.x) * k, -maxX, maxX);
     const oy = THREE.MathUtils.clamp((this.punchAt.y - this.base.y) * k, -maxY, maxY);
     this.center.set(this.base.x + ox, this.base.y + oy, CAMERA_Z);
+  }
+
+  /** Combine the punch with the impact snap into the camera's zoom + centre. */
+  private applyZoom() {
+    let z = this.zoom;
+    if (this.snapZoom > 1) {
+      const zs = this.snapZoom;
+      // zoom about the snap point (it stays put on screen), then keep inside the stage
+      const cx = this.snapAt.x + (this.center.x - this.snapAt.x) / zs;
+      const cy = this.snapAt.y + (this.center.y - this.snapAt.y) / zs;
+      z = this.zoom * zs;
+      const maxX = (this.viewW / 2) * (1 - 1 / z), maxY = (this.viewH / 2) * (1 - 1 / z);
+      this.center.set(
+        this.base.x + THREE.MathUtils.clamp(cx - this.base.x, -maxX, maxX),
+        this.base.y + THREE.MathUtils.clamp(cy - this.base.y, -maxY, maxY),
+        CAMERA_Z,
+      );
+    }
+    this.effZoom = z;
     const c = this.camera;
-    if (c.zoom !== this.zoom) { c.zoom = this.zoom; c.updateProjectionMatrix(); }
+    if (c.zoom !== z) { c.zoom = z; c.updateProjectionMatrix(); }
   }
 
   update(dt: number) {
+    if (this.punchT < 0) this.center.copy(this.base);
     this.updatePunch(dt);
+    this.applyZoom();
     this.shakeTime += dt;
-    if (this.trauma <= 0) {
+    if (this.trauma <= 0 || this.holdShake) {
       this.apply(0, 0, 0);
       return;
     }
@@ -112,15 +156,15 @@ export class StageCamera {
   private apply(dx: number, dy: number, roll: number) {
     const c = this.camera;
     c.position.set(this.center.x + dx, this.center.y + dy, CAMERA_Z);
-    c.rotation.set(0, 0, roll);
+    c.rotation.set(0, 0, roll + this.snapRoll);
     c.updateMatrixWorld();
   }
 
   /** CSS-pixel point (relative to the canvas) -> world point on z = 0, ignoring shake. */
   screenToWorld(x: number, y: number, w: number, h: number, out: THREE.Vector3): THREE.Vector3 {
     return out.set(
-      this.center.x + (x / w - 0.5) * this.viewW / this.zoom,
-      this.center.y + (0.5 - y / h) * this.viewH / this.zoom,
+      this.center.x + (x / w - 0.5) * this.viewW / this.effZoom,
+      this.center.y + (0.5 - y / h) * this.viewH / this.effZoom,
       0,
     );
   }
@@ -132,7 +176,7 @@ export class StageCamera {
     const r = -c.rotation.z;
     const cs = Math.cos(r), sn = Math.sin(r);
     const lx = dx * cs - dy * sn, ly = dx * sn + dy * cs;
-    return out.set((lx * this.zoom / this.viewW + 0.5) * w, (0.5 - ly * this.zoom / this.viewH) * h);
+    return out.set((lx * this.effZoom / this.viewW + 0.5) * w, (0.5 - ly * this.effZoom / this.viewH) * h);
   }
 
   /** Current camera roll (rad), so screen-space overlays can tilt with the world. */

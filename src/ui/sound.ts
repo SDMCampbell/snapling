@@ -10,6 +10,9 @@ export function installSound(app: App): void {
   let lastVoice = 0;
   let lastGiggle = 0;
   let lastShortCircuit = 0;
+  /** Overkill Fist hits in a row (its sound escalates like its impact frames). */
+  let overkillChain = -1;
+  let lastOverkill = 0;
 
   const ouch = (s: number) => {
     const now = performance.now();
@@ -41,7 +44,13 @@ export function installSound(app: App): void {
       return;
     }
     if (r.kind === 'smash') sfx.smash(s);
-    else if (tool === 'boxing') sfx.boxing(s);
+    else if (tool === 'overkill') {
+      const now = performance.now();
+      overkillChain = now - lastOverkill < 1600 ? overkillChain + 1 : 0;
+      lastOverkill = now;
+      sfx.overkill(s, overkillChain);
+      if (overkillChain >= 2) setTimeout(() => sfx.glassHit(), 90); // the screen cracks
+    } else if (tool === 'boxing') sfx.boxing(s);
     else if (tool === 'mallet') sfx.boing(s);
     else if (tool === 'bat') sfx.crack(s, s > 0.8);
     else if (tool === 'pan') sfx.bong(s);

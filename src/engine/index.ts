@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { CreateGame, Entity, Game, HandEvent, TapEvent, ToolId } from '../core/contracts';
+import type { CreateGame, Entity, Game, HandEvent, ImpactFrameOptions, TapEvent, ToolId } from '../core/contracts';
 import { Hand, TOOLS, isToolId } from '../hand';
 import {
   fitStage, getRoomBounds, getStageView, onRoomBoundsChange, type RoomBounds, type ViewInsets,
 } from './bounds';
 import { StageCamera } from './camera';
+import { ImpactFrames, type ImpactRecord } from './impact';
 import { InputController } from './input';
 import { Particles, type BurstKind } from './particles';
 import { createPhysics, type EnginePhysics } from './physics';
@@ -13,6 +14,7 @@ import { DebugStats } from './stats';
 export * from './constants';
 export * from './bounds';
 export { loadJolt } from './physics';
+export type { ImpactRecord } from './impact';
 export { TOOLS, drawToolIcon } from '../hand';
 
 /** localStorage key for the equipped tool. */
@@ -58,6 +60,13 @@ export interface EngineGame extends Game {
    * (the backdrop still fills the whole canvas). Re-fits immediately.
    */
   setViewInsets(insets: Partial<ViewInsets>): void;
+  /** The last impact frame played (tests / debugging), and how many have played. */
+  readonly lastImpactFrame: ImpactRecord | null;
+  readonly impactFrameCount: number;
+  /** True while an impact frame holds time frozen. */
+  readonly impactFrameActive: boolean;
+  /** Debug / captures: stretch impact-frame timing by this factor (1 = normal). */
+  impactTimeScale: number;
 }
 
 const MAX_DPR = 2;
@@ -169,6 +178,15 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   const insets: ViewInsets = { top: 0, right: 0, bottom: 0, left: 0 };
   const viewport = () => ({ width: Math.max(1, width), height: Math.max(1, height) });
 
+  // --- Impact frames (anime freeze-frames on big hits) -------------------------------
+  const impact = new ImpactFrames({
+    renderer, scene, camera, stage, container, viewport,
+    safeArea: () => ({ left: insets.left, top: insets.top, right: Math.max(1, width) - insets.right, bottom: Math.max(1, height) - insets.bottom }),
+  });
+  const impactFrame = (opts: ImpactFrameOptions): boolean => {
+    try { return impact.trigger(opts); } catch (err) { console.error('[engine] impact frame failed', err); return false; }
+  };
+
   const hand = new Hand({
     container,
     stage,
@@ -177,6 +195,8 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     burst,
     shake,
     hitStop,
+    impactFrame,
+    impactInk: () => impact.weaponInk(),
     puddle: (x, y, size) => particles.puddle(x, y, size),
     emitHand(e) {
       for (const cb of handListeners.slice()) {
@@ -209,13 +229,14 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     const saved = loadTool();
     if (saved) hand.setTool(saved);
   }
-  // Desktop: number keys 1-9 pick tools (in toolbox order).
+  // Desktop: number keys 1-9 (and 0 for the tenth) pick tools (in toolbox order).
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || disposed) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    const n = e.key.length === 1 ? e.key.charCodeAt(0) - 48 : -1;
-    if (n >= 1 && n <= 9 && n <= TOOLS.length) setTool(TOOLS[n - 1].id);
+    let n = e.key.length === 1 ? e.key.charCodeAt(0) - 48 : -1;
+    if (n === 0) n = 10;
+    if (n >= 1 && n <= 10 && n <= TOOLS.length) setTool(TOOLS[n - 1].id);
   }, { signal });
 
   // --- Loop state (declared before sizing, which may render once) -----------------
@@ -315,7 +336,8 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     const t0 = performance.now();
 
     input.update(dt, t0);
-    const frozen = t0 < hitStopUntil;
+    impact.update(t0);
+    const frozen = t0 < hitStopUntil || impact.freezing(t0);
     // Hit-stop: physics and entity animation freeze; particles, camera and hand keep going.
     // Slow motion: physics, creature and particles run at timeScale; the hand and camera at real time.
     const ts = timeScale(t0);
@@ -342,7 +364,8 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     particles.update(simDt, simTime);
     stage.update(dt);
     hand.update(dt, frozen);
-    renderer.render(scene, camera);
+    if (!impact.render(t0)) renderer.render(scene, camera);
+    impact.drawOverlay(t0);
 
     adaptDpr(now, intervalMs);
     if (stats) {
@@ -371,6 +394,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
   canvas.addEventListener('webglcontextlost', (e) => e.preventDefault(), { signal });
 
   resize();
+  impact.prewarm();
   updateRunning();
 
   const game: EngineGame = {
@@ -417,6 +441,13 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     hitStop,
     slowMo,
     zoomPunch,
+    impactFrame,
+    setImpactFrameLevel(level) { impact.setLevel(level); },
+    get lastImpactFrame() { return impact.last; },
+    get impactFrameCount() { return impact.count; },
+    get impactFrameActive() { return impact.active; },
+    get impactTimeScale() { return impact.timeScale; },
+    set impactTimeScale(v: number) { impact.timeScale = Number.isFinite(v) && v > 0 ? v : 1; },
     onHand(cb) {
       handListeners.push(cb);
       return () => {
@@ -457,6 +488,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
       tapListeners.length = 0;
       handListeners.length = 0;
       hand.dispose();
+      impact.dispose();
       particles.dispose();
       stats?.dispose();
       physics.dispose();

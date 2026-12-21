@@ -191,7 +191,11 @@ export function blit(g: CanvasRenderingContext2D, s: SpriteRef, p: Placement, dp
   if (shadowUnitCss > 0) clearShadow(g);
 }
 
+/** Global art switches (the hand turns drop shadows off while an impact frame flattens the tool). */
+export const artFlags = { shadows: true };
+
 export function setShadow(g: CanvasRenderingContext2D, unitCss: number, dpr: number) {
+  if (!artFlags.shadows) return;
   const k = unitCss / 100;
   g.shadowColor = HAND.shadowColor;
   g.shadowOffsetX = HAND.shadowOffset[0] * k * dpr;

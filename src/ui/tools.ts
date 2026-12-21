@@ -1,6 +1,6 @@
 /**
  * Toolbox catalogue on the UI side: the fallback list (used until/unless the engine provides
- * `game.tools`), short per-tool copy, and the 1-9 key order.
+ * `game.tools`), short per-tool copy, and the 1-9, 0 key order.
  */
 import type { AvatarStatus, HitKind, ToolId, ToolInfo } from '../core/contracts';
 
@@ -14,12 +14,13 @@ export const FALLBACK_TOOLS: readonly ToolInfo[] = [
   { id: 'water', name: 'Spray bottle', blurb: 'Soak it. Then zap it.', howTo: { mouse: 'Hold to spray', touch: 'Hold to spray' } },
   { id: 'rag', name: 'Wet rag', blurb: 'Towel-snap sting', howTo: { mouse: 'Flick fast across it', touch: 'Flick fast across it' } },
   { id: 'feather', name: 'Feather', blurb: 'Tickle torture', howTo: { mouse: 'Wiggle over it', touch: 'Wiggle on it' } },
+  { id: 'overkill', name: 'Overkill Fist', blurb: 'Every hit is the season finale', howTo: { mouse: 'Click for a dramatic haymaker', touch: 'Tap for a dramatic haymaker' } },
 ];
 
 /** Tool card accent colours (match the style palette). */
 export const TOOL_TINT: Record<ToolId, string> = {
   hand: 'var(--sun-l)', boxing: '#ffd3cc', mallet: '#ffe2b8', bat: '#f3e1c6', pan: '#dfe3ea',
-  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff',
+  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2',
 };
 
 /** Tick-based kinds: many small hits per second, coalesced in the HUD. */
@@ -47,4 +48,5 @@ export const CARD_COPY: Record<ToolId, { blurb: string; mouse: string; touch: st
   water: { blurb: 'Soak it, then zap it', mouse: 'Hold to spray', touch: 'Hold to spray' },
   rag: { blurb: 'Towel-snap sting', mouse: 'Flick to snap', touch: 'Flick to snap' },
   feather: { blurb: 'Tickles, no damage', mouse: 'Hold & wiggle', touch: 'Hold & wiggle' },
+  overkill: { blurb: 'Every hit is a finale', mouse: 'Click to finish', touch: 'Tap to finish' },
 };

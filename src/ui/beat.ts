@@ -15,6 +15,7 @@ import { howParts, STATUS_KEYS, TICK_KINDS } from './tools';
 import { toolIcon } from './toolart';
 import { openKoShare } from './share';
 import { materialOf, type Material } from '../core/material';
+import { calmHits, onCalmHits, setCalmHits } from './comfort';
 
 const COMBO_WINDOW_MS = 1500;
 /** The K.O. blow is a finisher: slow motion + a camera punch-in, then the K.O. card. */
@@ -40,7 +41,7 @@ const WORDS: Record<HitResult['kind'], Words> = {
 const TOOL_WORDS: Partial<Record<ToolId, Words>> = {
   boxing: { soft: ['POW!', 'BOP!', 'THUMP!'], hard: ['KA-POW!', 'HAYMAKER!', 'DING DING!'] },
   mallet: { soft: ['BOING!', 'BONK!'], hard: ['SPLAT!', 'BOI-OING!', 'FLATTENED!'] },
-  bat: { soft: ['CRACK!', 'THWOCK!'], hard: ['CRACK!!', 'HOME RUN!'] },
+  bat: { soft: ['CRACK!', 'THWOCK!'], hard: ['CRACK!!', 'THWAAACK!'] },
   pan: { soft: ['BONK!', 'CLANG!'], hard: ['BONG!!', 'CLAAANG!'] },
   rag: WORDS.whip,
   feather: WORDS.tickle,
@@ -292,6 +293,12 @@ export function createBeatHud(app: App): BeatHud {
     setTimeout(() => el.remove(), 320);
   };
 
+  /** True while the engine holds an impact frame (it draws its own lines, burst and lettering). */
+  const engineFrame = () => {
+    const g = app.world.game as { impactFrameActive?: boolean } | null;
+    return !!g?.impactFrameActive;
+  };
+
   let lastWord: HTMLElement | null = null;
   const cbox = { x: 0, y: 0 }, cbox2 = { x: 0, y: 0 };
   const creatureRect = () => {
@@ -309,10 +316,11 @@ export function createBeatHud(app: App): BeatHud {
     let word = pool[(Math.random() * pool.length) | 0];
     if (r.blocked) word = BLOCK_WORDS[(Math.random() * BLOCK_WORDS.length) | 0];
     if (hold) word = burstWord(r.kind, 1, false);
-    else if (r.tool === 'bat' && s > 0.8) word = 'HOME RUN!';
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos(r.point, pos)) { x = pos.x; y = pos.y; }
-    if (!hold && !r.blocked && s > 0.55 && !reducedMotion()) impact(x, y, s, r.kind === 'smash');
+    // The DOM burst is for hard hits the engine didn't give a full impact frame (it decides right
+    // after this listener runs, hence the microtask).
+    if (!hold && !r.blocked && s > 0.55 && !reducedMotion()) queueMicrotask(() => { if (!engineFrame()) impact(x, y, s, r.kind === 'smash'); });
     // v19: hit words sit beside the creature, never on its face, and smaller: the reaction is the show.
     const size = hold ? 30 : r.blocked ? 26 : 20 + s * 22;
     const sb = app.stageBox;
@@ -383,11 +391,13 @@ export function createBeatHud(app: App): BeatHud {
     trailHold = now + 450;
     restart(meter, 'is-hit');
     if (TICK_KINDS.has(r.kind)) { buzz(8); return; }
-    popup(r);
+    // The Overkill Fist letters its own onomatopoeia into the impact frame.
+    if (r.tool !== 'overkill' || r.kind === 'smash') popup(r);
     const s = r.strength || 0;
     if (s > 0.75 || r.ko) {
-      restart(flash, 'is-on');
-      buzz(r.ko ? [40, 60, 80] : 28);
+      // no edge flash on top of a full-screen impact frame (flash budget)
+      queueMicrotask(() => { if (r.ko || !engineFrame()) restart(flash, 'is-on'); });
+      buzz(r.ko ? [40, 60, 80] : r.tool === 'overkill' ? [30, 20, 60] : 28);
     } else buzz(12);
     if (r.ko) { finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : finishFor(stats.round).cardMs); }
   };
@@ -534,8 +544,22 @@ export function createBeatHud(app: App): BeatHud {
           howParts(isMouseDevice() ? info.howTo.mouse : info.howTo.touch).map((line) => h('span', null, line)))));
     }
     help.appendChild(h('ul', null, controlsLines().map((l) => h('li', null, icon(l.icon, 24), h('span', null, l.text)))));
-    help.appendChild(h('p', { class: 'controls-help__foot' }, isMouseDevice() ? 'Toolbox: T  ·  tools: 1–9' : 'Open the toolbox for more ways to vent'));
+    help.appendChild(h('p', { class: 'controls-help__foot' }, isMouseDevice() ? 'Toolbox: T  ·  tools: 1–9, 0' : 'Open the toolbox for more ways to vent'));
+    help.appendChild(calmSwitch());
   };
+
+  /** "Calmer hits": impact frames without flashes (a freeze plus lines). */
+  const calmSwitch = () => {
+    const on = calmHits();
+    const btn = h('button', {
+      type: 'button', class: 'calm-switch', role: 'switch', 'aria-checked': String(on), 'data-testid': 'calm-hits',
+      title: 'Big hits freeze with lines instead of flashing frames',
+      onClick: () => { setCalmHits(!calmHits(), app.world.game); },
+    }, h('span', { class: 'calm-switch__track', 'aria-hidden': 'true' }, h('span', { class: 'calm-switch__knob' })),
+    h('span', { class: 'calm-switch__text' }, h('strong', null, 'Calmer hits'), h('span', null, 'No flashing impact frames')));
+    return btn;
+  };
+  onCalmHits((on) => help.querySelector('.calm-switch')?.setAttribute('aria-checked', String(on)));
 
   const hud: BeatHud = {
     meter, combo, layer, ko: koHost, help, stats,

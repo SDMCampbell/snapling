@@ -24,6 +24,8 @@ const PLAN = [
   { tool: 'water', gesture: 'hold', kind: 'splash', min: 3, status: 'wet' },
   { tool: 'rag', gesture: 'swipe', kind: 'whip', min: 3 },
   { tool: 'feather', gesture: 'wiggle', kind: 'tickle', min: 3 },
+  // every Overkill Fist hit plays an impact frame
+  { tool: 'overkill', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3 },
 ];
 
 async function run(label, ctxOpts, touch) {
@@ -50,13 +52,14 @@ async function run(label, ctxOpts, touch) {
   for (const p of PLAN) {
     await page.evaluate((t) => { window.__snapling.app.world.heal(); window.__snapling.app.world.game.setTool(t); window.__hits = []; }, p.tool);
     await sleep(2200);
+    const frames0 = await page.evaluate(() => window.__snapling.app.world.game.impactFrameCount ?? 0);
     let peak = 0;
     const sampleStatus = async () => { if (p.status) peak = Math.max(peak, await page.evaluate((k) => window.__snapling.app.world.avatar?.status?.[k] ?? 0, p.status)); };
     for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : 5); i++) {
       const b = await body();
       if (p.gesture === 'tap') {
         if (touch) await page.touchscreen.tap(b.x, b.y); else await page.mouse.click(b.x, b.y);
-        await sleep(p.tool === 'mallet' ? 250 : 450);
+        await sleep(p.tool === 'mallet' ? 250 : p.tool === 'overkill' ? 800 : 450);
         await sampleStatus();
         await sleep(p.tool === 'mallet' ? 500 : 0);
       } else if (p.gesture === 'swipe') {
@@ -77,9 +80,10 @@ async function run(label, ctxOpts, touch) {
     await sleep(300);
     const hits = await page.evaluate(() => window.__hits);
     const n = hits.filter((h) => h.kind === p.kind && h.tool === p.tool).length;
-    const ok = n >= p.min && (!p.status || peak > 0.15);
+    const frames = (await page.evaluate(() => window.__snapling.app.world.game.impactFrameCount ?? 0)) - frames0;
+    const ok = n >= p.min && (!p.status || peak > 0.15) && (!p.impactFrames || frames >= p.impactFrames);
     if (!ok) failed = true;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} ${p.tool}: ${n} ${p.kind}${p.status ? `, peak ${p.status} ${peak.toFixed(2)}` : ''}`);
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} ${p.tool}: ${n} ${p.kind}${p.status ? `, peak ${p.status} ${peak.toFixed(2)}` : ''}${p.impactFrames ? `, ${frames} impact frames` : ''}`);
     await page.screenshot({ path: resolve(root, `tests/out/tools-e2e-${label}-${p.tool}.png`) });
   }
   // wet + zap short circuit must deal more damage than dry zapping

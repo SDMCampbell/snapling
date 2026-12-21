@@ -4,7 +4,7 @@
  * portrait, a side panel on landscape/desktop, whose lid flips open onto a grid of tool cards.
  *
  * While open, a scrim sits over the room so the hand can't hit anything, but the room keeps
- * animating behind it. Desktop: T toggles, 1-9 equip directly, Esc closes.
+ * animating behind it. Desktop: T toggles, 1-9 and 0 equip directly, Esc closes.
  */
 import type { ToolId, ToolInfo } from '../core/contracts';
 import { sfx } from '../audio';
@@ -128,6 +128,7 @@ export function createToolbox(app: App): Toolbox {
   const renderBelt = () => {
     if (beltRow.childElementCount !== app.world.tools.length) {
       clear(beltRow);
+      belt.style.setProperty('--n', String(app.world.tools.length));
       for (const t of app.world.tools) {
         beltRow.appendChild(h('button', {
           type: 'button', class: 'tool-belt__btn', 'aria-pressed': 'false', 'aria-label': t.name,
@@ -163,7 +164,7 @@ export function createToolbox(app: App): Toolbox {
         onClick: () => api.pick(t.id),
       },
       h('span', { class: 'tool-card__art' }, toolIcon(t.id, 48)),
-      mouse && i < 9 ? h('kbd', { class: 'tool-card__key', 'aria-label': `key ${i + 1}` }, String(i + 1)) : null,
+      mouse && i < 10 ? h('kbd', { class: 'tool-card__key', 'aria-label': `key ${(i + 1) % 10}` }, String((i + 1) % 10)) : null,
       on ? h('span', { class: 'tool-card__on' }, icon('check', 14), 'On') : null,
       h('span', { class: 'tool-card__name' }, t.name),
       h('span', { class: 'tool-card__blurb' }, copy?.blurb ?? t.blurb),
@@ -178,8 +179,8 @@ export function createToolbox(app: App): Toolbox {
     if (document.querySelector('.modal-root, .ko-host:not(:empty)') && !isOpen) return;
     if (e.key === 'Escape' && isOpen) { e.preventDefault(); api.close(); return; }
     if (e.key === 't' || e.key === 'T') { e.preventDefault(); api.toggle(); return; }
-    if (/^[1-9]$/.test(e.key)) {
-      const t = app.world.tools[Number(e.key) - 1];
+    if (/^[0-9]$/.test(e.key)) {
+      const t = app.world.tools[(Number(e.key) + 9) % 10];
       if (t) { e.preventDefault(); api.pick(t.id); }
       return;
     }

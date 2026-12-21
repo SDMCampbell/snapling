@@ -11,6 +11,7 @@ import {
   localToScreen, outlineW, placement, rrect, shine, strokeBolt, type Box,
 } from './art';
 import type { ToolController, ToolDef, ToolHost } from './types';
+import { IMPACT } from './impact-tuning';
 
 export const TASER = {
   tickInterval: 0.1,
@@ -199,7 +200,7 @@ class TaserTool implements ToolController {
     this.startBuzz();
     // the first touch is a quick, stronger zap
     if (this.findContact()) {
-      this.zap(TASER.quickStrength, { shake: 0.6, hitStop: 0.3, burst: 'spark', burstIfIgnored: true, quiet: true });
+      this.zap(TASER.quickStrength, { shake: 0.6, hitStop: 0.3, burst: 'spark', burstIfIgnored: true, quiet: true, impact: () => IMPACT.taserFirstTouch() });
       this.flash = 1;
     }
     this.tickT = 0;
