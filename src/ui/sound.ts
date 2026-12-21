@@ -83,9 +83,9 @@ export function installSound(app: App): void {
       case 'tool-stop':
         if (tool === 'taser') sfx.stopLoop('taser');
         else if (tool === 'water') sfx.stopLoop('spray');
-        else sfx.stopAllLoops();
+        else sfx.stopToolLoops();
         break;
-      case 'equip': sfx.stopAllLoops(); break;
+      case 'equip': sfx.stopToolLoops(); break;
       default: break;
     }
   });
@@ -95,6 +95,13 @@ export function installSound(app: App): void {
     if (e.type === 'clank') sfx.clank(e.strength);
     else if (e.type === 'knock' && e.sweep) sfx.sweep();
     else if (e.type === 'cannon') { if (e.phase === 'load') sfx.cannonLoad(); else sfx.cannonBoom(); }
+    else if (e.type === 'gadget' && e.gadget !== 'cannon') {
+      const id = e.gadget;
+      if (e.phase === 'load') sfx.gadgetLoad(id);
+      else if (e.phase === 'start') sfx.gadgetStart(id, e.dur ?? 2);
+      else if (e.phase === 'payoff') sfx.gadgetPayoff(id);
+      else sfx.gadgetStop();
+    }
   });
 
   // Leaving play (or hiding the tab) never leaves a buzz running.

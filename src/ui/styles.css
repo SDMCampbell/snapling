@@ -2335,3 +2335,54 @@ a.btn { text-decoration: none; }
   .reveal__art { align-items: flex-end; gap: 10px; }
   .reveal .reveal__art .reveal__eyes { position: static; }
 }
+
+/* --------------------------------------------------------------------------
+   Rooms: the door button in the top bar and the room picker sheet
+   -------------------------------------------------------------------------- */
+.play-top__end { display: flex; align-items: center; gap: 8px; flex: none; }
+.room-btn { position: relative; }
+.room-btn__key {
+  display: none;
+  position: absolute; right: -8px; top: -8px; z-index: 2;
+  min-width: 22px; height: 22px; padding: 0 4px;
+  place-items: center;
+  border: 2px solid var(--ink); border-radius: 7px;
+  background: var(--paper); color: var(--ink);
+  font: 700 12px var(--font);
+}
+@media (hover: hover) and (pointer: fine) { .room-btn__key { display: grid; } }
+@media (max-width: 360px) { .play-top__end { gap: 6px; } }
+
+.rooms { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; touch-action: pan-y; padding: 2px 2px 8px; }
+.rooms__lead { color: var(--ink-soft); font-size: 16px; line-height: 1.3; }
+.room-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 720px) { .room-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.room-card {
+  position: relative;
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  padding: 8px 8px 10px;
+  border: var(--bw) solid var(--ink); border-radius: 18px;
+  background: var(--paper);
+  box-shadow: var(--lift-sm);
+  font: inherit; color: var(--ink); text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+.room-card:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.room-card:focus-visible { outline: 4px solid var(--grape-d); outline-offset: 3px; }
+.room-card.is-here { background: var(--sun-l); box-shadow: var(--lift-sm), 0 0 0 3px var(--paper), 0 0 0 6px var(--grape-d); }
+.room-card__img {
+  width: 100%; height: auto; aspect-ratio: 112 / 84;
+  image-rendering: pixelated;
+  border: 2px solid var(--ink); border-radius: 10px;
+  background: var(--cream);
+  margin-bottom: 4px;
+}
+.room-card__name { font-weight: 700; font-size: 18px; }
+.room-card__what { font-size: 14px; color: var(--ink-soft); line-height: 1.2; }
+.room-card__here {
+  position: absolute; top: 2px; right: 2px;
+  padding: 2px 8px; border: 2px solid var(--ink); border-radius: 999px;
+  background: var(--sun); font-size: 12px; font-weight: 700;
+}
+.coach--hint .coach__pill { background: var(--mint-l); }

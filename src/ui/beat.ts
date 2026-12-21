@@ -402,8 +402,8 @@ export function createBeatHud(app: App): BeatHud {
     if (r.ko) { finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : finishFor(stats.round).cardMs); }
   };
 
-  /** The cannon goes off: a big BOOM! at its mouth. */
-  const cannonPopup = (wx: number, wy: number) => {
+  /** The cannon goes off: a big BOOM! at its mouth (a gadget's payoff: its word, when no impact frame lettered it). */
+  const cannonPopup = (wx: number, wy: number, word = 'BOOM!', testid = 'cannon-popup') => {
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos({ x: wx, y: wy, z: 0 }, pos)) { x = pos.x; y = pos.y; }
     const size = 44, sb = app.stageBox;
@@ -413,8 +413,8 @@ export function createBeatHud(app: App): BeatHud {
     const el = h('div', {
       class: 'popup popup--smash popup--huge popup--cannon',
       style: `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;--size:${size}px;--tilt:-10deg;--burst:${STARBURST}`,
-      'data-word': 'BOOM!', 'data-testid': 'cannon-popup',
-    }, h('span', { class: 'popup__burst' }), h('span', { class: 'popup__word' }, 'BOOM!'));
+      'data-word': word, 'data-testid': testid,
+    }, h('span', { class: 'popup__burst' }), h('span', { class: 'popup__word' }, word));
     popups.appendChild(el);
     while (popups.childElementCount > MAX_POPUPS) popups.firstElementChild?.remove();
     setTimeout(() => el.remove(), 1000);
@@ -425,6 +425,13 @@ export function createBeatHud(app: App): BeatHud {
   /** The tin-can pyramid: "3 CANS!" where they flew, "CLEAN SWEEP!" when every can is down. */
   const onProps = (e: PropEvent) => {
     if (e.type === 'cannon') { if (e.phase === 'fire' && !koOpen) cannonPopup(e.x, e.y); return; }
+    if (e.type === 'gadget') {
+      if (e.phase === 'payoff' && !koOpen) {
+        if (!e.framed && e.word) cannonPopup(e.x, e.y, e.word, 'gadget-popup');
+        else buzz([30, 30, 60]);
+      }
+      return;
+    }
     if (e.type !== 'knock' || koOpen) return;
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos({ x: e.x, y: e.y + 0.35, z: 0 }, pos)) { x = pos.x; y = pos.y; }

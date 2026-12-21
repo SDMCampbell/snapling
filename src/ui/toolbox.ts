@@ -248,7 +248,7 @@ export function createToolbox(app: App): Toolbox {
       el.classList.add('is-open');
       el.closest('.screen')?.classList.add('toolbox-open');
       btn.setAttribute('aria-expanded', 'true');
-      sfx.stopAllLoops();
+      sfx.stopToolLoops();
       sfx.toolbox(true);
       buzz(10);
       const sel = grid.querySelector<HTMLElement>('.tool-card.is-on') ?? grid.querySelector<HTMLElement>('.tool-card');

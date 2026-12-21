@@ -388,11 +388,37 @@ export interface Avatar extends Entity {
   onFightBack?(cb: (phase: FightPhase) => void): () => void;
   /**
    * Optional (room gadgets such as the cannon): hide the creature and park its centre at a world
-   * point every frame; null brings it back where it is.
+   * point every frame; null brings it back where it is. `visible: true` parks it in plain sight
+   * (the hydraulic press holds it on its bed). A grab, heal() or launch() ends the parking.
    */
-  stow?(at: Vec3 | null): void;
-  /** Optional: fire the whole creature at (vx, vy) m/s with a spin (rad/s); it smashes into the room as if thrown. */
-  launch?(vx: number, vy: number, spin?: number): void;
+  stow?(at: Vec3 | null, opts?: { visible?: boolean }): void;
+  /** Optional: true while a gadget has it parked (stow). Gadgets watch this to stand down when it was taken out. */
+  readonly stowed?: boolean;
+  /**
+   * Optional: fire the whole creature at (vx, vy) m/s with a spin (rad/s); it smashes into the room as if thrown.
+   * By default the first thing it hits is a cannon-shot smash (x3); `shot: false` makes it an ordinary throw.
+   */
+  launch?(vx: number, vy: number, spin?: number, opts?: { shot?: boolean }): void;
+  /** Optional (room gadgets): what a gadget did to it (soaked, cooked, pressed flat, spun dizzy, a blow). */
+  treat?(fx: GadgetTreatment): HitResult | null;
+}
+
+/**
+ * What a room gadget does to the creature. Status amounts add (0..1, like the tools'); `hit` is a blow
+ * from the gadget (0..1) that lands as a 'smash' from the room: damage, hit words, it can K.O.
+ */
+export interface GadgetTreatment {
+  wet?: number;
+  /** Soot all over (the microwave, the toaster). */
+  scorch?: number;
+  /** Pancake it (the press); springs back like the mallet's. */
+  flatten?: number;
+  /** Spiral-eyed dizziness for this many seconds (the spin cycle). */
+  dizzy?: number;
+  hit?: number;
+  /** Where the blow lands and which way it pushes (default: its centre, pushing down). */
+  point?: Vec3;
+  direction?: Vec3;
 }
 
 /** 'block': a plain punch bounced off its guard during the wind-up (slaps and tools break it). */
@@ -412,5 +438,8 @@ export type CreateAvatar = (game: Game, model: VoxelModel) => Avatar;
 // Room (room/)
 // ---------------------------------------------------------------------------
 
-/** Implemented in src/room/index.ts. Returns the room entity (walls, floor, light). */
-export type CreateRoom = (game: Game) => Entity;
+/**
+ * Implemented in src/room/index.ts. Returns the room entity (walls, floor, light, props, attractions).
+ * `roomId` picks one of the rooms in src/room/rooms.ts (default: the playroom with the cannon).
+ */
+export type CreateRoom = (game: Game, roomId?: string) => Entity;

@@ -56,6 +56,7 @@ const P: Record<string, string> = {
   history: '<path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.4"/><path d="M4.5 4v4.2h4.2"/><path d="M12 8v4.4l3 1.8"/>',
   share: '<path d="M12 14.5V4"/><path d="M8 7.6 12 3.6l4 4"/><path d="M8.5 10.5H7A2.5 2.5 0 0 0 4.5 13v4.5A2.5 2.5 0 0 0 7 20h10a2.5 2.5 0 0 0 2.5-2.5V13a2.5 2.5 0 0 0-2.5-2.5h-1.5"/>',
   download: '<path d="M12 4v10.5"/><path d="M8 10.6l4 4 4-4"/><path d="M5 19.5h14"/>',
+  door: '<path d="M6.5 20.5V5A1.5 1.5 0 0 1 8 3.5h8A1.5 1.5 0 0 1 17.5 5v15.5"/><path d="M3.5 20.5h17"/><circle cx="14.4" cy="12.6" r="1.1" fill="currentColor" stroke="none"/>',
   open: '<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5h4"/>',
 };
 

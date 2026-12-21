@@ -8,7 +8,19 @@ import type { PropEvent } from '../room/props';
 import type { Avatar, AvatarStatus, Entity, FightPhase, Game, HandEvent, HitResult, Mood, ToolId, ToolInfo, VoxelModel } from '../core/contracts';
 import { FALLBACK_TOOLS } from './tools';
 import { applyComfort } from './comfort';
+import { prefs } from './platform';
+import { normalizeRoomId, type AttractionId, type RoomId } from '../room/rooms';
 import type * as ThreeNS from 'three';
+
+/** Tests/debug handle on a live attraction (see src/room/gadget.ts). */
+export interface AttractionHandle {
+  readonly id: AttractionId;
+  readonly state: string;
+  readonly busy: boolean;
+  readonly mouth: { x: number; y: number; z: number };
+  load(): boolean;
+  cancel(): void;
+}
 
 export type WorldStatus = 'booting' | 'ready' | 'failed';
 export type AvatarAction = 'jump' | 'wave' | 'spin' | 'sleep' | 'wake';
@@ -63,6 +75,18 @@ export interface World {
   bodyScreenPos(out: { x: number; y: number }): boolean;
   /** Screen position of the cannon's mouth (false if the room has no cannon). */
   cannonScreenPos(out: { x: number; y: number }): boolean;
+  /** Screen position of where you drop it into the room's main attraction (false if it has none). */
+  attractionScreenPos(out: { x: number; y: number }): boolean;
+  /** The room being shown (remembered on this device). */
+  readonly room: RoomId;
+  /**
+   * Switch rooms: the room is rebuilt around the creature (same creature, damage, tools, round).
+   * Any gadget that has the creature lets it out first. Resolves false if the room couldn't be built.
+   */
+  setRoom(id: RoomId): Promise<boolean>;
+  onRoom(cb: (id: RoomId) => void): () => void;
+  /** The room's attractions (tests/debug). */
+  attractions(): readonly AttractionHandle[];
 }
 
 const BOOT_TIMEOUT_MS = 30000;
@@ -82,6 +106,10 @@ export function createWorld(stage: HTMLElement): World {
   let setRoomPoster: ((m: VoxelModel | null) => void) | null = null;
   let setRoomAvatar: ((a: Avatar | null) => void) | null = null;
   let getCannon: (() => { muzzle: { x: number; y: number; z: number } } | null) | null = null;
+  let getAttractions: (() => readonly AttractionHandle[]) | null = null;
+  let roomMod: typeof import('../room') | null = null;
+  let roomId: RoomId = normalizeRoomId(prefs.get('room'));
+  const roomCbs = new Set<(id: RoomId) => void>();
   let roomImpact: ((strength: number, kind: string, x: number) => void) | null = null;
   let setRoomKos: ((n: number) => void) | null = null;
   let setRoomTime: ((t: 'day' | 'dusk' | 'night') => void) | null = null;
@@ -133,22 +161,24 @@ export function createWorld(stage: HTMLElement): World {
 
   async function boot(): Promise<void> {
     try {
-      const [three, engine, roomMod] = await Promise.all([import('three'), import('../engine'), import('../room')]);
+      const [three, engine, rm] = await Promise.all([import('three'), import('../engine'), import('../room')]);
+      roomMod = rm;
       THREE = three;
       tmp = new three.Vector3();
       game = await withTimeout(engine.createGame(stage), BOOT_TIMEOUT_MS, 'Starting the 3D engine');
       try {
-        room = roomMod.createRoom(game);
+        room = rm.createRoom(game, roomId);
         game.add(room);
-        setRoomPoster = roomMod.setRoomPoster;
-        setRoomAvatar = roomMod.setRoomAvatar;
-        getCannon = roomMod.getRoomCannon;
-        roomImpact = roomMod.roomImpact;
-        setRoomKos = roomMod.setRoomKos;
-        setRoomTime = roomMod.setRoomTime;
-        restackProps = roomMod.restackRoomProps;
-        roomMod.setRoomCreature(() => (avatar ? { x: avatar.position.x, y: avatar.position.y } : null));
-        roomMod.onRoomProps((e) => propCbs.forEach((cb) => { try { cb(e); } catch (er) { console.error(er); } }));
+        getAttractions = rm.getRoomAttractions;
+        setRoomPoster = rm.setRoomPoster;
+        setRoomAvatar = rm.setRoomAvatar;
+        getCannon = rm.getRoomCannon;
+        roomImpact = rm.roomImpact;
+        setRoomKos = rm.setRoomKos;
+        setRoomTime = rm.setRoomTime;
+        restackProps = rm.restackRoomProps;
+        rm.setRoomCreature(() => (avatar ? { x: avatar.position.x, y: avatar.position.y } : null));
+        rm.onRoomProps((e) => propCbs.forEach((cb) => { try { cb(e); } catch (er) { console.error(er); } }));
         if (roomTime !== 'day') setRoomTime(roomTime);
       } catch (err) {
         // A missing room is survivable: the creature can still be shown.
@@ -329,6 +359,43 @@ export function createWorld(stage: HTMLElement): World {
     },
     cannonScreenPos(out) {
       try { const c = getCannon?.(); return !!c && this.screenPos(c.muzzle, out); } catch { return false; }
+    },
+    attractionScreenPos(out) {
+      try { const g = getAttractions?.()[0]; return !!g && this.screenPos(g.mouth, out); } catch { return false; }
+    },
+    get room() { return roomId; },
+    onRoom(cb) { roomCbs.add(cb); return () => roomCbs.delete(cb); },
+    attractions() { try { return getAttractions?.() ?? []; } catch { return []; } },
+    setRoom(next) {
+      const id = normalizeRoomId(next);
+      const p = queue.then(async () => {
+        if (id === roomId && room) return true;
+        roomId = id;
+        prefs.set('room', id);
+        if (!game || !roomMod) { roomCbs.forEach((cb) => { try { cb(id); } catch (e) { console.error(e); } }); return status !== 'failed'; }
+        let ok = true;
+        try {
+          // let the creature out of any gadget first (the old room's gadgets stand down)
+          roomMod.cancelRoomAttractions();
+          if (room) { game.remove(room); room.dispose(); room = null; }
+          room = roomMod.createRoom(game, id);
+          game.add(room);
+          if (roomTime !== 'day') roomMod.setRoomTime(roomTime);
+          // the creature is still where it was; nudge it back onto the floor in the middle if it was parked
+          if (avatar && THREE) {
+            try { if (avatar.stowed) avatar.stow?.(null); } catch { /* cosmetic */ }
+            try { game.burst('sparkle', avatar.position.clone()); } catch { /* cosmetic */ }
+          }
+        } catch (err) {
+          console.warn('[ui] room switch failed:', err);
+          ok = false;
+        }
+        roomCbs.forEach((cb) => { try { cb(id); } catch (e) { console.error(e); } });
+        emit();
+        return ok;
+      });
+      queue = p.catch(() => {});
+      return p.catch((e) => { console.error(e); return false; });
     },
   };
 }

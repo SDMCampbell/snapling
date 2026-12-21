@@ -17,6 +17,8 @@ import type { AvatarAction } from '../world';
 import { createToolbox } from '../toolbox';
 import { createCoach } from '../coach';
 import { createFightFx } from '../fight';
+import { openRoomPicker } from '../roompicker';
+import { roomDef, type AttractionId } from '../../room/rooms';
 
 const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
   { id: 'jump', label: 'Jump', icon: 'jump' },
@@ -43,11 +45,23 @@ export function createPlay(app: App): Screen {
   hud.onRound((n) => setTimeout(() => {
     if (app.current === 'play') bubble.say(COMEBACKS[(n - 2) % COMEBACKS.length].replace('{n}', String(n)), 2600, { mood: 'angry' });
   }, 1300));
-  // Stuffed into the cannon: it protests from inside the barrel.
+  // Stuffed into the cannon (or any gadget): it protests from inside.
   const CANNON_LINES = ['Wait. WAIT!', 'Not the cannon!', 'Let me OUT!', "It's dark in here!", 'Mmmf! MMMF!'];
-  let cannonLine = 0;
+  const GADGET_LINES: Record<Exclude<AttractionId, 'cannon'>, { load: string[]; after: string[] }> = {
+    washer: { load: ['Not the spin cycle!', "I'm dry-clean only!", 'Wait, is that bleach?!'], after: ['Bleurgh...', 'Everything is spinning...', 'I smell like lavender now.'] },
+    toaster: { load: ["I'm not bread!", 'Why is it getting warm?', 'Hey! No! Not the slot!'], after: ['Golden brown...', 'My head hurts.', 'Toasty. Rude.'] },
+    microwave: { load: ['Ding? What ding?!', "It's getting HOT in here!", 'Not on HIGH!'], after: ['*cough*', 'Extra crispy...', 'I glow now.'] },
+    press: { load: ['What does this lever do?', 'Uh oh.', 'Wait, I can explain!'], after: ['I am a pancake.', 'Flat. Thanks.', 'Ow. Flatly.'] },
+  };
+  let cannonLine = 0, gadgetLine = 0;
   app.world.onProps((e) => {
-    if (e.type === 'cannon' && e.phase === 'load' && app.current === 'play') bubble.say(CANNON_LINES[cannonLine++ % CANNON_LINES.length], 1300, { mood: 'scared' });
+    if (app.current !== 'play') return;
+    if (e.type === 'cannon' && e.phase === 'load') bubble.say(CANNON_LINES[cannonLine++ % CANNON_LINES.length], 1300, { mood: 'scared' });
+    else if (e.type === 'gadget' && e.gadget !== 'cannon') {
+      const lines = GADGET_LINES[e.gadget];
+      if (e.phase === 'load') bubble.say(lines.load[gadgetLine++ % lines.load.length], 1500, { mood: 'scared' });
+      else if (e.phase === 'payoff') setTimeout(() => { if (app.current === 'play') bubble.say(lines.after[gadgetLine++ % lines.after.length], 1900, { mood: 'dizzy' }); }, 1100);
+    }
   });
   const toolbox = createToolbox(app);
   const statusBox = h('div', { class: 'play-status' });
@@ -70,6 +84,45 @@ export function createPlay(app: App): Screen {
   sfx.onMuteChange(renderMute);
   renderMute();
   const helpBtn = button({ icon: 'help', size: 'icon', variant: 'secondary', aria: 'How to play', className: 'btn--round', onClick: () => hud.toggleHelp(), testid: 'help-btn' });
+  // Rooms: a door in the top bar opens the picker (R on a keyboard).
+  const roomBtn = button({ icon: 'door', size: 'icon', variant: 'secondary', onClick: () => openRooms(), testid: 'room-btn', className: 'room-btn' });
+  const roomBtnKey = h('span', { class: 'room-btn__key', 'aria-hidden': 'true' }, 'R');
+  roomBtn.appendChild(roomBtnKey);
+  const renderRoomBtn = () => {
+    const def = roomDef(app.world.room);
+    roomBtn.setAttribute('aria-label', `Change room (now: ${def.name})`);
+    roomBtn.title = `Room: ${def.name}`;
+  };
+  renderRoomBtn();
+  let pickerOpen = false;
+  const openRooms = () => {
+    if (pickerOpen || app.current !== 'play') return;
+    if (toolbox.isOpen) toolbox.close();
+    pickerOpen = true;
+    openRoomPicker(app, () => {});
+    // the sheet closes itself; track it so R doesn't stack two
+    const watch = () => { if (document.querySelector('[data-testid=room-picker]')) requestAnimationFrame(watch); else pickerOpen = false; };
+    requestAnimationFrame(watch);
+  };
+  const onRoomKey = (e: KeyboardEvent) => {
+    if (e.key !== 'r' && e.key !== 'R') return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const t = e.target as HTMLElement | null;
+    if (t && t.closest('input, textarea, [contenteditable], .modal-root')) return;
+    if (document.querySelector('.modal-root')) return;
+    e.preventDefault();
+    openRooms();
+  };
+  app.world.onRoom((id) => {
+    renderRoomBtn();
+    if (app.current !== 'play') return;
+    const def = roomDef(id);
+    setTimeout(() => {
+      if (app.current !== 'play') return;
+      bubble.say(id === 'playroom' ? 'Home sweet home.' : `The ${def.name.toLowerCase()}? Why?`, 2000, { mood: 'curious' });
+      coach.roomHint(id);
+    }, 450);
+  });
 
   const trickBtns = TRICKS.map((a) => {
     const b = h('button', {
@@ -95,7 +148,10 @@ export function createPlay(app: App): Screen {
     h('div', { class: 'play-top__row' },
       button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back' }),
       namePill,
-      button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'play-gallery' }),
+      h('div', { class: 'play-top__end' },
+        roomBtn,
+        button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'play-gallery' }),
+      ),
     ),
     h('div', { class: 'play-top__row play-top__row--meter' },
       hud.meter,
@@ -198,6 +254,8 @@ export function createPlay(app: App): Screen {
       bubble.start();
       fight.start();
       toolbox.attach();
+      window.addEventListener('keydown', onRoomKey);
+      renderRoomBtn();
       const fresh = (params as { fresh?: boolean } | undefined)?.fresh;
       const grudge = app.creatures.active.grudge;
       if (fresh) setTimeout(() => bubble.say(grudge ? `What? "${grudge.slice(0, 30)}"? Prove it!` : `Hi! I'm ${app.creatures.active.name}!`, 3200, { mood: grudge ? 'angry' : 'happy' }), 500);
@@ -205,9 +263,11 @@ export function createPlay(app: App): Screen {
       if (app.world.status !== 'failed') setTimeout(() => {
         if (app.current !== 'play' || coach.active) return;
         if (!coach.maybeStart() && !prefs.get('helpSeen')) hud.showHelp(true);
+        else if (!coach.active) coach.roomHint(app.world.room);
       }, 700);
     },
     leave() {
+      window.removeEventListener('keydown', onRoomKey);
       toolbox.detach();
       coach.stop();
       fight.stop();

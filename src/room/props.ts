@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type JoltNS from 'jolt-physics';
 import { LAYER_MOVING, type Game } from '../core/contracts';
 import type { RoomBounds } from '../engine/bounds';
-import type { CannonEvent } from './cannon';
+import type { AttractionEvent } from './gadget';
+import { CAN, CAN_LABELS, drawCan as drawCanArt } from './art';
 
 /**
  * A fairground tin-can pyramid (3-2-1) by the right-hand wall: real Plane2D Jolt bodies, drawn as
@@ -14,35 +15,11 @@ import type { CannonEvent } from './cannon';
 export type PropEvent =
   | { type: 'clank'; strength: number; x: number; y: number }
   | { type: 'knock'; count: number; total: number; sweep: boolean; x: number; y: number }
-  | CannonEvent;
+  | AttractionEvent;
 
-const ART_W = 10, ART_H = 14;
-const OUT = '#5a3442';
-/** Label colours per can (body, stripe, shade). */
-const LABELS: [string, string, string][] = [
-  ['#e8584f', '#fff3e0', '#b8403a'],
-  ['#45b6a9', '#fff3e0', '#2f8a80'],
-  ['#f4b63f', '#e8584f', '#c98d24'],
-];
-
-function drawCan(g: CanvasRenderingContext2D, label: [string, string, string]) {
-  g.clearRect(0, 0, ART_W, ART_H);
-  // outline
-  g.fillStyle = OUT;
-  g.fillRect(1, 0, ART_W - 2, ART_H); g.fillRect(0, 1, ART_W, ART_H - 2);
-  // tin rims (top and bottom)
-  g.fillStyle = '#d9dde8'; g.fillRect(1, 1, ART_W - 2, 2); g.fillRect(1, ART_H - 3, ART_W - 2, 2);
-  g.fillStyle = '#f6f8fc'; g.fillRect(2, 1, 3, 1);
-  g.fillStyle = '#a9aec0'; g.fillRect(1, 2, ART_W - 2, 1); g.fillRect(1, ART_H - 2, ART_W - 2, 1);
-  // label
-  const [body, stripe, shade] = label;
-  g.fillStyle = body; g.fillRect(1, 3, ART_W - 2, ART_H - 6);
-  g.fillStyle = shade; g.fillRect(ART_W - 3, 3, 2, ART_H - 6);
-  g.fillStyle = stripe; g.fillRect(1, 6, ART_W - 2, 2);
-  g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillRect(2, 3, 1, ART_H - 6);
-  // a little star on the label
-  g.fillStyle = stripe; g.fillRect(4, 9, 2, 1); g.fillRect(4, 10, 2, 1); g.fillRect(3, 9, 1, 1); g.fillRect(6, 10, 1, 1);
-}
+const ART_W = CAN.w, ART_H = CAN.h;
+const LABELS = CAN_LABELS;
+const drawCan = (g: CanvasRenderingContext2D, label: [string, string, string]) => drawCanArt(g, label);
 
 interface Can {
   id: JoltNS.BodyID;

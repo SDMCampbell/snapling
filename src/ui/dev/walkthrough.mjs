@@ -1071,6 +1071,219 @@ async function toolsPass(browser) {
   await t.ctx.close();
 }
 
+// ---------------------------------------------------------------------------
+// Rooms: the picker (touch + keyboard), every room, every attraction loaded by a real carry,
+// Fresh and a room switch mid-run (both must cancel cleanly), and the room remembered on reload.
+// ---------------------------------------------------------------------------
+const GADGET_STATUS = { washer: ['wet', 0.5], toaster: ['scorched', 0.2], microwave: ['scorched', 0.7], press: ['flattened', 0.3] };
+
+async function roomsSetup(browser, kind) {
+  const touch = kind === 'phone';
+  const ctx = await browser.newContext(touch
+    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
+  if (mockCapture) await page.route(/\/src\/capture\/index\.ts(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: MOCK_CAPTURE }));
+  // a returning player: the coach is done, so each new room shows its one-time tip instead
+  await page.addInitScript(() => { localStorage.setItem('snapling.coachDone', '1'); localStorage.setItem('snapling.helpSeen', '1'); });
+  await page.goto(base);
+  await page.waitForSelector('.screen-home.is-active');
+  await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
+  await page.click('[data-testid=play-btn]');
+  await page.waitForSelector('.screen-play.is-active');
+  await page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 40000 });
+  await page.evaluate(() => {
+    window.__gadget = [];
+    window.__snapling.app.world.onProps((e) => { if (e.type === 'gadget' || e.type === 'cannon') window.__gadget.push({ g: e.gadget ?? 'cannon', p: e.phase }); });
+    const h = document.querySelector('[data-testid=controls-help]'); if (h) h.hidden = true;
+  });
+  await sleep(1200);
+  return { ctx, page, cdp: touch ? await ctx.newCDPSession(page) : null };
+}
+
+const gadgetEvents = (page, id) => page.evaluate((id) => window.__gadget.filter((e) => e.g === id).map((e) => e.p), id);
+const bodyScreen = (page) => page.evaluate(() => { const o = { x: 0, y: 0 }; return window.__snapling.app.world.bodyScreenPos(o) ? o : null; });
+const mouthScreen = (page, id) => page.evaluate((id) => {
+  const g = window.__snapling.app.world.attractions().find((a) => a.id === id);
+  if (!g) return null;
+  const o = { x: 0, y: 0 };
+  window.__snapling.app.world.screenPos({ x: g.mouth.x, y: g.mouth.y, z: 0 }, o);
+  return o;
+}, id);
+
+/** Grab the creature, carry it to the gadget's mouth, (optionally check it doesn't load while still held), let go. */
+async function carryInto(page, cdp, id, { checkHeld = false } = {}) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const b = await bodyScreen(page), m = await mouthScreen(page, id);
+    if (!b || !m) return false;
+    const pts = Array.from({ length: 21 }, (_, i) => ({ x: b.x + (m.x - b.x) * i / 20, y: b.y + (m.y - b.y) * i / 20 }));
+    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pts[0]] });
+    else { await page.mouse.move(b.x, b.y); await page.mouse.down(); }
+    await sleep(450);
+    for (const p of pts.slice(1)) {
+      if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] });
+      else await page.mouse.move(p.x, p.y);
+      await sleep(16);
+    }
+    if (checkHeld) {
+      await sleep(600);
+      expect(!(await gadgetEvents(page, id)).includes('load'), `rooms: ${id} doesn't take it while it's still held`);
+      checkHeld = false;
+    }
+    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    else await page.mouse.up();
+    await sleep(300);
+    if ((await gadgetEvents(page, id)).includes('load')) return true;
+    await sleep(800);
+  }
+  return false;
+}
+
+async function switchRoomByPicker(page, id, { touch }) {
+  if (touch) await page.tap('[data-testid=room-btn]'); else await page.click('[data-testid=room-btn]');
+  await page.waitForSelector('[data-testid=room-grid]', { timeout: 4000 });
+  await sleep(350);
+  if (touch) await page.tap(`[data-testid=room-${id}]`); else await page.click(`[data-testid=room-${id}]`);
+  await page.waitForFunction((id) => window.__snapling.app.world.room === id, id, { timeout: 5000 }).catch(() => {});
+  await sleep(900);
+  return page.evaluate(() => window.__snapling.app.world.room);
+}
+
+async function runGadget(page, cdp, id, label, opts = {}) {
+  await page.evaluate(() => { window.__snapling.app.world.heal(); window.__gadget = []; });
+  await sleep(1000);
+  const loaded = await carryInto(page, cdp, id, opts);
+  expect(loaded, `rooms ${label}: carrying it into the ${id} loads it`);
+  if (!loaded) return;
+  await page.waitForFunction((id) => window.__gadget.some((e) => e.g === id && e.p === 'payoff'), id, { timeout: 7000 }).catch(() => {});
+  await sleep(40);
+  await shot(page, `R-${label}-${id}`);
+  const [k, min] = GADGET_STATUS[id];
+  // statuses build up over a few frames after the payoff (and the impact frame holds the sim still)
+  await page.waitForFunction(([k, min]) => window.__snapling.app.world.effects[k] >= min, [k, min], { timeout: 2500 }).catch(() => {});
+  const r = await page.evaluate(() => ({ fx: window.__snapling.app.world.effects, vis: window.__snapling.app.world.avatar.object3d.visible }));
+  expect((await gadgetEvents(page, id)).includes('payoff'), `rooms ${label}: ${id} pays off (${(await gadgetEvents(page, id)).join(',')})`);
+  expect(r.fx[k] >= min, `rooms ${label}: ${id} leaves it ${k} (${(+r.fx[k]).toFixed(2)})`);
+  expect(r.vis, `rooms ${label}: the creature is back out after the ${id}`);
+  await page.waitForFunction((id) => window.__gadget.some((e) => e.g === id && e.p === 'done'), id, { timeout: 5000 }).catch(() => {});
+}
+
+async function roomsPass(browser) {
+  // a thrown step (a timeout) is reported as a problem with its message, and the other half still runs
+  const guarded = async (label, fn) => {
+    try { await fn(); } catch (e) { problems.push(`${label}: ${e.message.split('\n')[0]}`); console.log('  FAIL', label, e.message.split('\n')[0]); }
+  };
+  await guarded('rooms phone', roomsPhone.bind(null, browser));
+  await guarded('rooms desktop', roomsDesk.bind(null, browser));
+}
+
+async function roomsPhone(browser) {
+  console.log('\n== Rooms (phone 390x844 touch)');
+  {
+    const { ctx, page, cdp } = await roomsSetup(browser, 'phone');
+    expect(await page.evaluate(() => window.__snapling.app.world.room) === 'playroom', 'rooms: the first room is the playroom');
+    await page.tap('[data-testid=room-btn]');
+    await page.waitForSelector('[data-testid=room-grid]', { timeout: 4000 }).catch(() => {});
+    await sleep(500);
+    const cards = await page.locator('.room-card').count();
+    expect(cards === 4, `rooms: the picker shows every room (${cards})`);
+    expect(await page.locator('[data-testid=room-playroom]').getAttribute('aria-pressed') === 'true', 'rooms: the picker marks the room you are in');
+    const fit = await page.evaluate(() => [...document.querySelectorAll('.room-card')].every((c) => { const r = c.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5 && r.width >= 140; }));
+    expect(fit, 'rooms: the room cards fit the phone');
+    await shot(page, 'R-picker-phone');
+    await page.tap('[data-testid=room-laundromat]');
+    await page.waitForFunction(() => window.__snapling.app.world.room === 'laundromat', null, { timeout: 5000 }).catch(() => {});
+    await sleep(900);
+    expect(await page.locator('[data-testid=room-grid]').count() === 0, 'rooms: picking a room closes the picker');
+    expect(await page.evaluate(() => window.__snapling.app.world.room) === 'laundromat', 'rooms: tapping a card moves to that room');
+    expect(await page.locator('.coach.coach--hint').isVisible().catch(() => false), 'rooms: a first visit shows the room tip');
+    await shot(page, 'R-laundromat-tip');
+    // a plain tap never loads a gadget
+    const b = await bodyScreen(page);
+    for (let i = 0; i < 4 && b; i++) { await page.touchscreen.tap(b.x, b.y); await sleep(150); }
+    await sleep(500);
+    expect(!(await gadgetEvents(page, 'washer')).includes('load'), 'rooms: tapping the creature never loads the washer');
+    await runGadget(page, cdp, 'washer', 'phone', { checkHeld: true });
+    expect(!(await page.locator('.coach.coach--hint').isVisible().catch(() => false)), 'rooms: the tip goes once it is used');
+    expect(await switchRoomByPicker(page, 'kitchen', { touch: true }) === 'kitchen', 'rooms: picker -> kitchen');
+    await runGadget(page, cdp, 'toaster', 'phone');
+    await runGadget(page, cdp, 'microwave', 'phone');
+    expect(await switchRoomByPicker(page, 'garage', { touch: true }) === 'garage', 'rooms: picker -> garage');
+    await runGadget(page, cdp, 'press', 'phone');
+    // Fresh mid-run: the press stands down, no payoff, the creature is back and can be grabbed
+    await page.evaluate(() => { window.__snapling.app.world.heal(); window.__gadget = []; }); await sleep(900);
+    if (await carryInto(page, cdp, 'press')) {
+      await page.waitForFunction(() => window.__gadget.some((e) => e.p === 'start'), null, { timeout: 3000 }).catch(() => {});
+      await page.tap('[data-testid=heal-btn]');
+      await sleep(2600);
+      const ev = await gadgetEvents(page, 'press');
+      const st = await page.evaluate(() => ({ vis: window.__snapling.app.world.avatar.object3d.visible, stowed: window.__snapling.app.world.avatar.stowed, flat: window.__snapling.app.world.effects.flattened }));
+      expect(ev.includes('cancel') && !ev.includes('payoff'), `rooms: Fresh mid-press cancels it (${ev.join(',')})`);
+      expect(st.vis && !st.stowed && st.flat < 0.05, `rooms: after Fresh the creature is out and unhurt (${JSON.stringify(st)})`);
+    } else expect(false, 'rooms: could not load the press for the Fresh check');
+    // a room switch mid-run (the washer, with the creature hidden inside)
+    expect(await switchRoomByPicker(page, 'laundromat', { touch: true }) === 'laundromat', 'rooms: picker -> laundromat');
+    await page.evaluate(() => { window.__snapling.app.world.heal(); window.__gadget = []; }); await sleep(900);
+    if (await carryInto(page, cdp, 'washer')) {
+      await page.waitForFunction(() => window.__gadget.some((e) => e.p === 'start'), null, { timeout: 3000 }).catch(() => {});
+      await page.evaluate(() => window.__snapling.app.world.setRoom('garage'));
+      await sleep(3500);
+      const ev = await gadgetEvents(page, 'washer');
+      const st = await page.evaluate(() => ({ room: window.__snapling.app.world.room, vis: window.__snapling.app.world.avatar.object3d.visible, stowed: window.__snapling.app.world.avatar.stowed, wet: window.__snapling.app.world.effects.wet }));
+      expect(ev.includes('cancel') && !ev.includes('payoff'), `rooms: leaving mid-spin cancels the washer (${ev.join(',')})`);
+      expect(st.room === 'garage' && st.vis && !st.stowed, `rooms: the creature comes along to the next room (${JSON.stringify(st)})`);
+      const b2 = await bodyScreen(page);
+      expect(!!b2 && (await page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.tagName, b2)) === 'CANVAS', 'rooms: the creature is in view after the switch');
+    } else expect(false, 'rooms: could not load the washer for the room-switch check');
+    // night in the garage
+    await page.evaluate(() => window.__snapling.app.world.setRound(3)); await sleep(1500);
+    await shot(page, 'R-garage-night-phone');
+    await checkLayout(page, 'rooms garage phone');
+    // remembered on reload
+    await page.reload();
+    await page.waitForSelector('.screen-home.is-active');
+    await page.waitForFunction(() => !!window.__snapling?.app.world, null, { timeout: 20000 }).catch(() => {});
+    expect(await page.evaluate(() => window.__snapling.app.world.room) === 'garage', 'rooms: the last room is remembered after a reload');
+    await ctx.close();
+  }
+}
+
+async function roomsDesk(browser) {
+  console.log('\n== Rooms (desktop 1280x800 mouse + keyboard)');
+  {
+    const { ctx, page } = await roomsSetup(browser, 'desk');
+    await page.keyboard.press('r');
+    await page.waitForSelector('[data-testid=room-grid]', { timeout: 4000 }).catch(() => {});
+    await sleep(500);
+    const focused = await page.evaluate(() => document.activeElement?.dataset.testid);
+    expect(focused === 'room-playroom', `rooms: R opens the picker with the current room focused (${focused})`);
+    await shot(page, 'R-picker-desk');
+    await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    expect(await page.evaluate(() => document.activeElement?.dataset.testid) === 'room-kitchen', 'rooms: arrow keys move between rooms');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__snapling.app.world.room === 'kitchen', null, { timeout: 5000 }).catch(() => {});
+    await sleep(900);
+    expect(await page.evaluate(() => window.__snapling.app.world.room) === 'kitchen', 'rooms: Enter picks the room');
+    await page.keyboard.press('r'); await sleep(400);
+    await page.keyboard.press('Escape'); await sleep(400);
+    expect(await page.locator('[data-testid=room-grid]').count() === 0, 'rooms: Escape closes the picker');
+    await runGadget(page, null, 'toaster', 'desk');
+    await page.evaluate(() => window.__snapling.app.world.setRoom('laundromat')); await sleep(1000);
+    await runGadget(page, null, 'washer', 'desk');
+    await page.evaluate(() => window.__snapling.app.world.setRoom('garage')); await sleep(1000);
+    await runGadget(page, null, 'press', 'desk');
+    await checkLayout(page, 'rooms garage desktop');
+    // and back home: the cannon still works in the playroom
+    await page.evaluate(() => window.__snapling.app.world.setRoom('playroom')); await sleep(1000);
+    await page.evaluate(() => { window.__snapling.app.world.heal(); window.__gadget = []; }); await sleep(900);
+    expect(await carryInto(page, null, 'cannon'), 'rooms: the cannon still loads back in the playroom');
+    await page.waitForFunction(() => window.__gadget.some((e) => e.g === 'cannon' && e.p === 'fire'), null, { timeout: 5000 }).catch(() => {});
+    expect((await gadgetEvents(page, 'cannon')).includes('fire'), 'rooms: and fires');
+    await ctx.close();
+  }
+}
+
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   if (!only || only === 'portrait') await portraitPass(browser);
@@ -1079,6 +1292,7 @@ try {
   if (!only || only === 'beat') await beatPass(browser);
   if (!only || only === 'desktop') await desktopPass(browser);
   if (!only || only === 'tools') await toolsPass(browser);
+  if (!only || only === 'rooms') await roomsPass(browser);
 } finally {
   await browser.close();
 }

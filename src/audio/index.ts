@@ -28,10 +28,16 @@ const THROTTLE: Record<string, number> = {
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
   growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
   tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8, overkill: 0.12,
+  // room gadgets
+  gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
 };
 
-/** Continuous sounds (taser buzz, spray hiss) that start on 'tool-start' and stop on 'tool-stop'. */
-export type LoopKind = 'taser' | 'spray';
+/** The room gadgets (src/room/attractions.ts). */
+export type GadgetSound = 'washer' | 'toaster' | 'microwave' | 'press';
+
+/** Continuous sounds: tools (taser buzz, spray hiss, start on 'tool-start', stop on 'tool-stop') and gadgets (spin cycle, microwave hum). */
+export type LoopKind = 'taser' | 'spray' | 'washer' | 'microwave';
+export const TOOL_LOOPS: readonly LoopKind[] = ['taser', 'spray'];
 
 class SfxEngine {
   private ctx: AudioContext | null = null;
@@ -396,6 +402,88 @@ class SfxEngine {
     noise(bus, t + 0.04, { filter: 'bandpass', freq: 500, freqTo: 220, q: 1.2, dur: 0.45, gain: 0.2, attack: 0.04 });
   }
 
+  // ---------------------------------------------------------------- room gadgets
+
+  /** It went in: a door slam, a clunk into a slot, a thunk on the press bed. */
+  gadgetLoad(id: GadgetSound) {
+    const g = this.gate('gLoad', 0.5, true); if (!g) return;
+    const [bus, t] = g;
+    if (id === 'washer') {
+      tone(bus, t, { from: 180, to: 90, dur: 0.12, gain: 0.4 });
+      noise(bus, t, { filter: 'lowpass', freq: 900, dur: 0.08, gain: 0.35 });
+      noise(bus, t + 0.05, { filter: 'bandpass', freq: 600, freqTo: 300, q: 1.5, dur: 0.35, gain: 0.18, attack: 0.03 }); // slosh
+    } else if (id === 'toaster') {
+      tone(bus, t, { from: 260, to: 140, dur: 0.1, gain: 0.35 });
+      for (let k = 0; k < 4; k++) tone(bus, t + 0.12 + k * 0.035, { type: 'square', from: 1400 + k * 90, dur: 0.02, gain: 0.05, attack: 0.001 }); // lever ratchet
+      noise(bus, t + 0.12, { filter: 'highpass', freq: 3000, dur: 0.15, gain: 0.08 });
+    } else if (id === 'microwave') {
+      tone(bus, t, { from: 200, to: 110, dur: 0.09, gain: 0.35 });
+      noise(bus, t, { filter: 'lowpass', freq: 1200, dur: 0.06, gain: 0.3 });
+      tone(bus, t + 0.28, { type: 'square', from: 2093, dur: 0.07, gain: 0.05, attack: 0.002 }); // beep
+      tone(bus, t + 0.4, { type: 'square', from: 2093, dur: 0.07, gain: 0.05, attack: 0.002 });
+    } else {
+      tone(bus, t, { from: 120, to: 60, dur: 0.18, gain: 0.5 });
+      tone(bus, t, { type: 'triangle', from: 820, to: 760, dur: 0.25, gain: 0.07, attack: 0.002 }); // steel ring
+      noise(bus, t, { filter: 'lowpass', freq: 700, dur: 0.1, gain: 0.3 });
+    }
+  }
+
+  /** The machine starts (lasts `durS`): the spin cycle, the toaster's timer, the hum, the hydraulics. */
+  gadgetStart(id: GadgetSound, durS: number) {
+    const d = Math.max(0.3, Math.min(6, durS));
+    if (id === 'washer') { this.startLoop('washer', d); return; }
+    if (id === 'microwave') { this.startLoop('microwave', d); return; }
+    const g = this.gate('gStart', d, true); if (!g) return;
+    const [bus, t] = g;
+    if (id === 'toaster') {
+      // the timer ticks faster as it heats, under a rising element hiss
+      let at = 0, gap = 0.22;
+      while (at < d - 0.05) { tone(bus, t + at, { type: 'square', from: 2600, dur: 0.015, gain: 0.04, attack: 0.001 }); at += gap; gap = Math.max(0.07, gap * 0.9); }
+      noise(bus, t, { filter: 'highpass', freq: 5000, dur: d, gain: 0.05, attack: d * 0.8 });
+    } else {
+      // lever clank, then a long hydraulic hiss and a groaning pump
+      tone(bus, t, { type: 'triangle', from: 300, to: 180, dur: 0.12, gain: 0.3 });
+      noise(bus, t, { filter: 'bandpass', freq: 1800, q: 3, dur: 0.05, gain: 0.3 });
+      noise(bus, t + 0.25, { filter: 'highpass', freq: 3800, freqTo: 2400, dur: d - 0.25, gain: 0.16, attack: 0.08 });
+      tone(bus, t + 0.25, { type: 'sawtooth', from: 48, to: 70, dur: d - 0.2, gain: 0.08, attack: 0.1 });
+    }
+  }
+
+  /** The payoff: SPLOOSH, TOING, DING, KRUNCH. */
+  gadgetPayoff(id: GadgetSound) {
+    this.gadgetStop();
+    const g = this.gate('gPay', 1.4, true); if (!g) return;
+    const [bus, t] = g;
+    if (id === 'washer') {
+      tone(bus, t, { from: 180, to: 90, dur: 0.12, gain: 0.35 }); // door pops
+      noise(bus, t, { filter: 'lowpass', freq: 2400, freqTo: 300, dur: 0.55, gain: 0.55 }); // sploosh
+      noise(bus, t + 0.04, { filter: 'bandpass', freq: 900, freqTo: 400, q: 1.2, dur: 0.4, gain: 0.3 });
+      tone(bus, t + 0.05, { from: 300, to: 900, dur: 0.12, gain: 0.15 }); // bloop
+      for (let k = 0; k < 4; k++) tone(bus, t + 0.25 + k * 0.08, { from: 1200 + k * 300, to: 1800 + k * 300, dur: 0.05, gain: 0.05 }); // drips
+    } else if (id === 'toaster') {
+      // TOING: a spring flinging up, with a metallic ping
+      tone(bus, t, { from: 220, to: 1100, glide: 0.18, dur: 0.6, gain: 0.35, vibrato: { rate: 26, depth: 60 } });
+      tone(bus, t, { type: 'triangle', from: 1760, dur: 0.5, gain: 0.12, attack: 0.002 });
+      tone(bus, t, { type: 'triangle', from: 2640, dur: 0.3, gain: 0.06, attack: 0.002 });
+      noise(bus, t, { filter: 'bandpass', freq: 2500, q: 2, dur: 0.05, gain: 0.3 });
+    } else if (id === 'microwave') {
+      // DING (a bell with a long tail) and the door pops open
+      for (const [f, gn] of [[1568, 0.24], [3136, 0.07], [4702, 0.04]] as const) tone(bus, t, { from: f, dur: 1.3, gain: gn, attack: 0.002 });
+      tone(bus, t + 0.15, { from: 240, to: 120, dur: 0.1, gain: 0.25 });
+      noise(bus, t + 0.15, { filter: 'lowpass', freq: 1500, dur: 0.06, gain: 0.2 });
+    } else {
+      // KRUNCH: a deep slam, crunching metal, then the hiss of the release
+      tone(bus, t, { from: 90, to: 28, glide: 0.4, dur: 0.6, gain: 0.85, attack: 0.002 });
+      noise(bus, t, { filter: 'lowpass', freq: 2000, freqTo: 150, dur: 0.45, gain: 0.6 });
+      for (let k = 0; k < 5; k++) noise(bus, t + 0.02 + k * 0.03, { filter: 'bandpass', freq: 2200 + k * 400, q: 4, dur: 0.04, gain: 0.18 });
+      tone(bus, t, { type: 'triangle', from: 640, to: 560, dur: 0.5, gain: 0.08 });
+      noise(bus, t + 0.95, { filter: 'highpass', freq: 3500, freqTo: 1800, dur: 0.9, gain: 0.13, attack: 0.04 });
+    }
+  }
+
+  /** A gadget stood down (or finished): its loop stops. */
+  gadgetStop() { this.stopLoop('washer'); this.stopLoop('microwave'); }
+
   /** Every can down: a fairground bell ding-ding and a little crowd "ooh". */
   sweep() {
     const g = this.gate('sweep', 1.4, true); if (!g) return;
@@ -636,6 +724,34 @@ class SfxEngine {
       osc.connect(amp); osc2.connect(g2).connect(amp);
       amp.connect(bp).connect(out);
       nodes.push(osc, osc2, lfo); extra.push(lg, amp, bp, g2);
+    } else if (kind === 'washer') {
+      // the spin cycle: a motor whine that winds up over the cycle, and sloshing water
+      out.gain.linearRampToValueAtTime(0.12, t + 0.4);
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(55, t); osc.frequency.exponentialRampToValueAtTime(190, t + Math.max(0.5, maxS * 0.85));
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 2;
+      const og = ctx.createGain(); og.gain.value = 0.5;
+      const src = ctx.createBufferSource(); src.buffer = bus.noise; src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 1.4;
+      const slosh = ctx.createGain(); slosh.gain.value = 0.6;
+      const lfo = ctx.createOscillator(); lfo.frequency.setValueAtTime(1.6, t); lfo.frequency.linearRampToValueAtTime(7, t + maxS * 0.85);
+      const lg = ctx.createGain(); lg.gain.value = 0.45;
+      lfo.connect(lg).connect(slosh.gain);
+      osc.connect(lp).connect(og).connect(out);
+      src.connect(bp).connect(slosh).connect(out);
+      nodes.push(osc, src, lfo); extra.push(lp, og, bp, slosh, lg);
+    } else if (kind === 'microwave') {
+      // mains hum with a fan behind it
+      out.gain.linearRampToValueAtTime(0.1, t + 0.08);
+      const osc = ctx.createOscillator(); osc.type = 'square'; osc.frequency.value = 120;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 480;
+      const og = ctx.createGain(); og.gain.value = 0.45;
+      const src = ctx.createBufferSource(); src.buffer = bus.noise; src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.7;
+      const fan = ctx.createGain(); fan.gain.value = 0.35;
+      osc.connect(lp).connect(og).connect(out);
+      src.connect(bp).connect(fan).connect(out);
+      nodes.push(osc, src); extra.push(lp, og, bp, fan);
     } else {
       out.gain.linearRampToValueAtTime(0.14, t + 0.06);
       const src = ctx.createBufferSource(); src.buffer = bus.noise; src.loop = true;
@@ -666,6 +782,8 @@ class SfxEngine {
   }
 
   stopAllLoops() { for (const k of [...this.loops.keys()]) this.stopLoop(k); }
+  /** Stop the tools' loops only (a gadget's spin cycle or hum keeps going through a tool change). */
+  stopToolLoops() { for (const k of TOOL_LOOPS) this.stopLoop(k); }
 
   /** Which loops are running (tests / debugging). */
   get activeLoops(): LoopKind[] { return [...this.loops.keys()]; }

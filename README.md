@@ -12,6 +12,17 @@ per-tool tuning: `src/hand/tools/impact-tuning.ts`. Safety: never more than 3 fl
 that keep the same background colour, then to calm ones); with `prefers-reduced-motion` or the **Calmer hits** switch in
 the help (?) sheet, hits get a short freeze with thin focus lines and no flashing.
 
+**Rooms** — the door button in the top bar (R on desktop) opens the room picker; the game remembers the last room.
+Each room has something to carry the creature into (drop it in or fling it in; a tap never loads one), and Fresh,
+a new creature or a room change cancels a run cleanly:
+- **Playroom**: the circus cannon (and the tin cans).
+- **Laundromat**: a giant washing machine. A spin cycle with suds behind the porthole, then it is spat out soggy and dizzy.
+- **Kitchen**: a toaster that heats it up and pops it into the ceiling (TOING!), and a microwave that cooks it crispy (DING!).
+- **Garage**: a hydraulic press. The lever drops, it hisses down and flattens it (KRUNCH!).
+
+Room data (palettes, decor, which gadgets) is in `src/room/rooms.ts`, the gadgets in `src/room/attractions.ts`
+(built on `gadget.ts`, with pure timing logic in `sequence.ts`), and their pixel art in `src/room/art.ts`. The picker is in `src/ui/roompicker.ts`.
+
 **Controls** — mouse: click = punch, drag the creature = grab & throw, hold button & swipe = slap.
 Touch: tap = punch, hold = grab & throw, swipe = slap.
 
@@ -43,7 +54,7 @@ Add `?debug` to the URL for an FPS / physics overlay.
 npm run typecheck
 npm test             # vitest: voxel grid/voxelizer/mesher + avatar lattice math
 npm run build
-npm run smoke        # boots the app in local Chrome at phone size and walks every screen
+npm run smoke        # boots the app in local Chrome at phone size and walks every screen (and every room)
 npm run test:beat    # real-app mouse + touch check that punches, slaps and throws land
 npm run test:tools   # every toolbox tool used on the real creature (mouse + touch), status effects, wet+zap combo
 npm run test:versions # after a build: every version snapshot boots, and the in-game timeline works
@@ -63,7 +74,7 @@ See `docs/PLAN.md` for the plan, pillars and module specs, and `src/core/contrac
 
 | Folder | What it does |
 |---|---|
-| `src/engine`, `src/room` | renderer, fixed-step Jolt world, touch input (grab/fling/orbit/pinch), particles, the blank room |
+| `src/engine`, `src/room` | renderer, fixed-step Jolt world, touch input (grab/fling/orbit/pinch), particles, the rooms and their gadgets |
 | `src/capture`, `src/voxel` | photo -> cut-out candidates (U-2-Netp by default, IS-Net when the player opts in / heuristic), touch-up session -> 2D pixel model; pixel mesher + outline |
 | `src/avatar` | soft-body lattice creature, GPU skinning, googly eyes, moods/brain, upright recovery (tuning in `tuning.ts`) |
 | `src/hand` | the 3D glove cursor: punch / slap / grab poses, hit detection, shake + hit-stop (tuning in `tuning.ts`) |

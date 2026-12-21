@@ -4,11 +4,17 @@ import { LAYER_NON_MOVING, type CreateRoom, type Entity } from '../core/contract
 import {
   getRoomBounds, getStageFrame, getStageView, onRoomBoundsChange, type RoomBounds,
 } from '../engine/bounds';
-import { ROOM_PALETTE, ROOM_TIMES, blendRoomPalette, createRoomMaterial, type RoomPalette, type RoomTime } from './material';
+import { blendRoomPalette, createRoomMaterial, type RoomPalette, type RoomTime } from './material';
 import { createDecor, type Decor } from './decor';
 import { createCanStack, type CanStack, type PropEvent } from './props';
 import { createCannon, type Cannon } from './cannon';
-import type { Avatar, VoxelModel } from '../core/contracts';
+import { createMicrowave, createPress, createToaster, createWasher } from './attractions';
+import type { Attraction } from './gadget';
+import { ROOMS, roomDef, type AttractionId, type RoomId } from './rooms';
+import type { Avatar, Game, VoxelModel } from '../core/contracts';
+
+export { ROOMS, normalizeRoomId, roomDef, type RoomId, type RoomDef, type AttractionId } from './rooms';
+export type { Attraction, AttractionEvent, GadgetEvent } from './gadget';
 
 /** The live room's decor and the creature to show on its WANTED poster (set by the UI). */
 let liveDecor: Decor | null = null;
@@ -28,13 +34,15 @@ export function setRoomKos(n: number): void {
 let roomTime: RoomTime = 'day';
 let liveSetTime: ((t: RoomTime) => void) | null = null;
 export function setRoomTime(t: RoomTime): void {
-  if (!ROOM_TIMES[t]) return;
+  if (!ROOMS[0].palettes[t]) return;
   roomTime = t;
   try { liveSetTime?.(t); } catch (e) { console.warn('[room] time:', e); }
 }
 export function getRoomTime(): RoomTime { return roomTime; }
 /** Decor tint per time (multiplies the window + poster so they sit in the room's light). */
 const DECOR_TINT: Record<RoomTime, number> = { day: 0xffffff, dusk: 0xfff0e6, night: 0xc9c4ec };
+/** Gadgets stand in front of the wall: a lighter tint than the decor so they keep reading at night. */
+const GADGET_TINT: Record<RoomTime, number> = { day: 0xffffff, dusk: 0xfff3ea, night: 0xdcd8f6 };
 const LIGHT: Record<RoomTime, { hemi: number; key: number; shadow: number }> = {
   day: { hemi: 0xfff6f0, key: 0xfff3e8, shadow: 0x6e3448 },
   dusk: { hemi: 0xffe7d8, key: 0xffd9b8, shadow: 0x7a3a3e },
@@ -55,15 +63,32 @@ export function setRoomCreature(get: (() => { x: number; y: number } | null) | n
   creaturePos = get;
   liveCans?.setCreature(get);
 }
-let liveCannon: Cannon | null = null;
+let liveAttractions: Attraction[] = [];
+let liveRoomId: RoomId = 'playroom';
 let roomAvatar: Avatar | null = null;
-/** The creature the room's gadgets (the cannon) can grab and fire. */
+/** The creature the room's gadgets (the cannon, the washer...) can take. */
 export function setRoomAvatar(a: Avatar | null): void {
   roomAvatar = a;
-  try { liveCannon?.setAvatar(a); } catch (e) { console.warn('[room] cannon avatar:', e); }
+  for (const g of liveAttractions) { try { g.setAvatar(a); } catch (e) { console.warn('[room] attraction avatar:', e); } }
 }
-/** Tests/debug: the live cannon. */
-export function getRoomCannon(): Cannon | null { return liveCannon; }
+/** Tests/debug: the live cannon (null in rooms without one). */
+export function getRoomCannon(): Cannon | null { return (liveAttractions.find((g) => g.id === 'cannon') as Cannon | undefined) ?? null; }
+/** The live room's attractions (the first is the one the coach points at). */
+export function getRoomAttractions(): readonly Attraction[] { return liveAttractions; }
+/** One attraction by id, or the room's main one. */
+export function getRoomAttraction(id?: AttractionId): Attraction | null {
+  return (id ? liveAttractions.find((g) => g.id === id) : liveAttractions[0]) ?? null;
+}
+/** Which room is built right now. */
+export function getRoomId(): RoomId { return liveRoomId; }
+/** Stand every attraction down (the creature comes out where it is, no payoff). */
+export function cancelRoomAttractions(): void {
+  for (const g of liveAttractions) { try { g.cancel(); } catch (e) { console.warn('[room] cancel:', e); } }
+}
+
+const ATTRACTION_FACTORIES: Record<AttractionId, (game: Game) => Attraction> = {
+  cannon: createCannon, washer: createWasher, toaster: createToaster, microwave: createMicrowave, press: createPress,
+};
 /** Put the props back (a new round). */
 export function restackRoomProps(): void {
   try { liveCans?.restack(); } catch (e) { console.warn('[room] restack:', e); }
@@ -91,8 +116,11 @@ const CORNER_RADIUS = 0.34;
  * Physics: static Jolt boxes on the floor line, side walls and ceiling, rebuilt whenever
  * the room bounds change (resize / rotation).
  */
-export const createRoom: CreateRoom = (game) => {
+export const createRoom: CreateRoom = (game, roomId) => {
   const { scene } = game;
+  const def = roomDef(roomId);
+  const PALETTES = def.palettes;
+  liveRoomId = def.id;
   const { Jolt, bodyInterface } = game.physics;
 
   const group = new THREE.Group();
@@ -100,35 +128,38 @@ export const createRoom: CreateRoom = (game) => {
 
   // --- Backdrop -----------------------------------------------------------------------
   const quad = new THREE.PlaneGeometry(1, 1);
-  const backMat = createRoomMaterial();
+  const backMat = createRoomMaterial(def.style);
   const back = new THREE.Mesh(quad, backMat);
   back.name = 'room-backdrop';
   back.frustumCulled = false;
   back.renderOrder = -10;
   group.add(back);
 
-  const decor = createDecor();
+  const decor = createDecor({ items: def.decor, curtains: def.curtains });
   group.add(decor.group);
   liveDecor = decor;
   if (posterModel) decor.setPoster(posterModel);
   if (posterKos) decor.setKos(posterKos);
 
   let cans: CanStack | null = null;
-  try {
+  if (def.props.includes('cans')) try {
     cans = createCanStack(game);
     group.add(cans.group);
     cans.setCreature(creaturePos);
     cans.onEvent((e) => { for (const cb of propListeners) { try { cb(e); } catch (err) { console.error('[room] prop listener', err); } } });
     liveCans = cans;
   } catch (e) { console.warn('[room] props failed (the room works without them):', e); cans = null; }
-  let cannon: Cannon | null = null;
-  try {
-    cannon = createCannon(game);
-    group.add(cannon.group);
-    cannon.setAvatar(roomAvatar);
-    cannon.onEvent((e) => { for (const cb of propListeners) { try { cb(e); } catch (err) { console.error('[room] prop listener', err); } } });
-    liveCannon = cannon;
-  } catch (e) { console.warn('[room] cannon failed (the room works without it):', e); cannon = null; }
+  const attractions: Attraction[] = [];
+  for (const id of def.attractions) {
+    try {
+      const g = ATTRACTION_FACTORIES[id](game);
+      group.add(g.group);
+      g.setAvatar(roomAvatar);
+      g.onEvent((e) => { for (const cb of propListeners) { try { cb(e); } catch (err) { console.error('[room] prop listener', err); } } });
+      attractions.push(g);
+    } catch (e) { console.warn(`[room] ${id} failed (the room works without it):`, e); }
+  }
+  liveAttractions = attractions;
 
   const shadowMat = new THREE.ShadowMaterial({ color: 0x6e3448, opacity: 0.16, depthWrite: false });
   const catcher = new THREE.Mesh(quad, shadowMat);
@@ -215,7 +246,7 @@ export const createRoom: CreateRoom = (game) => {
     // same wainscot height as the backdrop shader
     decor.layout(b, b.floor + Math.min(0.7, Math.max(0.42, (b.ceiling - b.floor) * 0.2)), BACKDROP_Z + 0.005);
     cans?.layout(b);
-    cannon?.layout(b);
+    for (const g of attractions) g.layout(b);
 
     key.target.position.set(mx, my, 0);
     key.position.copy(key.target.position).addScaledVector(LIGHT_DIR, 10);
@@ -234,11 +265,11 @@ export const createRoom: CreateRoom = (game) => {
   const unsub = onRoomBoundsChange(build);
 
   const prevBg = scene.background;
-  scene.background = new THREE.Color(ROOM_PALETTE.frame);
+  scene.background = new THREE.Color(PALETTES.day.frame);
   const bg = scene.background;
 
   // --- Time of day: blend palettes over ~1.2 s (instant when the room is first built) --------
-  let from: RoomPalette = ROOM_TIMES[roomTime], to: RoomPalette = from, k = 1;
+  let from: RoomPalette = PALETTES[roomTime], to: RoomPalette = from, k = 1;
   const applyTime = (t: number) => {
     blendRoomPalette(backMat, from, to, t);
     bg.setHex(from.frame).lerp(new THREE.Color(to.frame), t);
@@ -248,13 +279,14 @@ export const createRoom: CreateRoom = (game) => {
     const cur = {} as RoomPalette;
     const ca = new THREE.Color(), cb = new THREE.Color();
     for (const key of Object.keys(from) as (keyof RoomPalette)[]) { ca.setHex(from[key]); cb.setHex(to[key]); cur[key] = ca.lerp(cb, k).getHex(); }
-    from = cur; to = ROOM_TIMES[t]; k = 0;
+    from = cur; to = PALETTES[t]; k = 0;
     decor.setTime(t, DECOR_TINT[t]);
+    for (const g of attractions) g.setTint?.(GADGET_TINT[t]);
     hemi.color.setHex(LIGHT[t].hemi); key.color.setHex(LIGHT[t].key); shadowMat.color.setHex(LIGHT[t].shadow);
   };
   liveSetTime = setTime;
   applyTime(1);
-  if (roomTime !== 'day') { decor.setTime(roomTime, DECOR_TINT[roomTime]); hemi.color.setHex(LIGHT[roomTime].hemi); key.color.setHex(LIGHT[roomTime].key); shadowMat.color.setHex(LIGHT[roomTime].shadow); }
+  if (roomTime !== 'day') { for (const g of attractions) g.setTint?.(GADGET_TINT[roomTime]); decor.setTime(roomTime, DECOR_TINT[roomTime]); hemi.color.setHex(LIGHT[roomTime].hemi); key.color.setHex(LIGHT[roomTime].key); shadowMat.color.setHex(LIGHT[roomTime].shadow); }
 
   let disposed = false;
   const room: Entity = {
@@ -262,7 +294,7 @@ export const createRoom: CreateRoom = (game) => {
     update(dt) {
       decor.update(dt);
       cans?.update(dt);
-      cannon?.update(dt);
+      for (const g of attractions) g.update(dt);
       if (k < 1) { k = Math.min(1, k + dt / 1.2); const e = k * k * (3 - 2 * k); applyTime(e); if (k >= 1) applyTime(1); }
     },
     dispose() {
@@ -276,8 +308,9 @@ export const createRoom: CreateRoom = (game) => {
       if (liveDecor === decor) liveDecor = null;
       cans?.dispose();
       if (liveCans === cans) liveCans = null;
-      cannon?.dispose();
-      if (liveCannon === cannon) liveCannon = null;
+      // switching rooms mid-run: every gadget lets the creature out (no payoff) before it goes
+      for (const g of attractions) { try { g.dispose(); } catch (e) { console.warn('[room] attraction dispose:', e); } }
+      if (liveAttractions === attractions) liveAttractions = [];
       if (liveSetTime === setTime) liveSetTime = null;
       shadowMat.dispose();
       key.shadow.map?.dispose();

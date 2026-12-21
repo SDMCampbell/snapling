@@ -15,7 +15,7 @@
  *   tuning.ts   every feel constant
  */
 import * as THREE from 'three';
-import type { Avatar, AvatarStatus, BurstKind, CreateAvatar, Game, GrabCandidate, HitInfo, HitKind, HitResult, ImpactFrameOptions, Mood, ToolId, VoxelModel } from '../core/contracts';
+import type { Avatar, AvatarStatus, BurstKind, CreateAvatar, GadgetTreatment, Game, GrabCandidate, HitInfo, HitKind, HitResult, ImpactFrameOptions, Mood, ToolId, VoxelModel } from '../core/contracts';
 import { Brain } from './brain';
 import { dentLattice, knockCount, PixelWear, toolDamage } from './damage';
 import { DebrisPool } from './debris';
@@ -289,6 +289,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   let batT = 0;              // s left in which a hard wall/ceiling smash counts as a home run
   let cannonT = 0;           // s left in which the next smash is a cannon-shot smash
   let cannonArmed = false;   // the smash being applied right now is the cannon shot
+  let gadgetMul = 1;         // a room gadget's blow (treat): its smash counts this many times (the press: x3, like the cannon)
   let launchTool: ToolId = 'hand';
   let launchT = 0;           // smashes within this window carry launchTool
   const fxLast: Partial<Record<BurstKind, number>> = {};
@@ -483,7 +484,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     }
     const cannonHit = kind === 'smash' && cannonArmed;
     if (cannonHit) cannonArmed = false;
-    const dealt = wasKO ? 0 : Math.min(1 - damage, toolDamage(kind, tool, strength, status.wet, zapDt) * (counter ? FIGHT.counterDamage : 1) * (cannonHit ? CANNON_SMASH : 1));
+    const dealt = wasKO ? 0 : Math.min(1 - damage, toolDamage(kind, tool, strength, status.wet, zapDt) * (counter ? FIGHT.counterDamage : 1) * (cannonHit ? CANNON_SMASH : 1) * gadgetMul);
     damage = Math.min(1, damage + dealt);
     brain.damage = damage;
     eyes.damage = damage;
@@ -586,8 +587,9 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
   });
 
   let disposed = false;
-  /** Parked in a room gadget (the cannon): hidden, held at this centre point. */
-  let stowedAt: { x: number; y: number } | null = null;
+  /** Parked in a room gadget (the cannon, the washer...): held at this centre point; hidden unless `visible`. */
+  let stowedAt: { x: number; y: number; visible: boolean } | null = null;
+  const unstow = () => { if (stowedAt) { stowedAt = null; object3d.visible = true; } };
   let bruiseT = 0;
   let tick = 0, dripT = 0, sparkT = 0;
   const B0f = () => bounds().floor;
@@ -709,12 +711,14 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     },
 
     pick(ray: THREE.Ray): GrabCandidate | null {
+      if (stowedAt && !stowedAt.visible) return null; // inside a gadget: out of reach
       const h = pickRay(ray);
       if (!h) return null;
       const point = h.point;
       return {
         distance: h.distance,
         begin() {
+          unstow(); // grabbed off a gadget (the press bed): the gadget sees it go and stands down
           motor.beginGrab(point);
           brain.noteGrab();
           launchTool = 'hand'; launchT = 0; batT = 0;
@@ -798,31 +802,65 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
 
     get status(): Readonly<AvatarStatus> { return status; },
 
-    stow(at) {
+    stow(at, opts) {
       if (disposed) return;
       if (at && Number.isFinite(at.x + at.y)) {
-        stowedAt = { x: at.x, y: at.y };
-        object3d.visible = false;
+        const visible = !!opts?.visible;
+        stowedAt = { x: at.x, y: at.y, visible };
+        object3d.visible = visible;
         motor.teleport(at.x, at.y, 0);
         syncVisual();
-      } else if (stowedAt) {
-        stowedAt = null;
-        object3d.visible = true;
-      }
+      } else unstow();
     },
 
-    launch(vx, vy, spin = 0) {
+    get stowed() { return !!stowedAt; },
+
+    launch(vx, vy, spin = 0, opts) {
       if (disposed) return;
-      if (stowedAt) { stowedAt = null; object3d.visible = true; }
+      unstow();
       motor.launch(vx, vy, spin);
-      launchTool = 'hand'; launchT = 3; cannonT = 1.6;
+      launchTool = 'hand'; launchT = 3;
+      cannonT = opts?.shot === false ? 0 : 1.6;
       brain.noteRelease(Math.min(Math.hypot(vx, vy), MOTION.maxReleaseSpeed));
+    },
+
+    treat(t: GadgetTreatment) {
+      if (disposed || !t) return null;
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+      const wet = num(t.wet), scorch = num(t.scorch), flat = num(t.flatten), hitS = num(t.hit);
+      if (wet) status.addWet(wet);
+      if (scorch) {
+        status.addScorch(scorch);
+        // soot all over: a few splats on random solid pixels (more for a full cook)
+        if (pb) {
+          const [x0, y0, x1, y1] = pb;
+          const spots = Math.round(3 + 9 * scorch);
+          for (let k = 0, tries = 0; k < spots && tries < spots * 6; tries++) {
+            const px = x0 + Math.random() * (x1 - x0 + 1), py = y0 + Math.random() * (y1 - y0 + 1);
+            if (!pixels.data[Math.floor(px) + Math.floor(py) * pixels.w]) continue;
+            wear.addSoot(px, py, TOOLS.scorchRadius * (0.8 + 0.6 * Math.random()), 0.35 + 0.55 * scorch, Math.random);
+            k++;
+          }
+        }
+      }
+      if (flat) {
+        status.flatten(flat);
+        motor.slam(TOOLS.malletSlam * (0.5 + 0.5 * flat));
+        brain.noteSquash();
+      }
+      if (typeof t.dizzy === 'number' && t.dizzy > 0 && damage < 1) brain.noteSpin(Math.min(8, t.dizzy));
+      if (!hitS) return null;
+      const point = new THREE.Vector3(t.point?.x ?? position.x, t.point?.y ?? position.y, 0);
+      const dir = new THREE.Vector3(t.direction?.x ?? 0, t.direction?.y ?? -1, 0);
+      gadgetMul = 1 + (CANNON_SMASH - 1) * hitS;
+      try { return applyHit('smash', point, dir, 4 + 8 * hitS, hitS, false, 'hand'); } finally { gadgetMul = 1; }
     },
 
     heal() {
       if (disposed) return;
-      // a fresh one comes out of the cannon (the cannon sees it visible again and stands down)
-      if (stowedAt) { stowedAt = null; object3d.visible = true; }
+      // a fresh one comes out of a gadget (the gadget sees `stowed` go false and stands down)
+      unstow();
+      cannonT = 0; cannonArmed = false;
       damage = 0;
       flash = 0;
       wear.reset();

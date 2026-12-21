@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { VoxelModel } from '../core/contracts';
 import type { RoomBounds } from '../engine/bounds';
+import type { DecorId } from './rooms';
 
 /**
  * Pixel-art wall decor for the 2D room, drawn into small canvases (nearest filtering, so the art
@@ -25,6 +26,12 @@ const GLYPHS: Record<string, string[]> = {
   U: ['101', '101', '101', '101', '111'],
   G: ['0111', '1000', '1011', '1001', '0111'],
   H: ['101', '101', '111', '101', '101'],
+  L: ['100', '100', '100', '100', '111'],
+  Y: ['101', '101', '010', '010', '010'],
+  S: ['011', '100', '010', '001', '110'],
+  O: ['010', '101', '101', '101', '010'],
+  P: ['110', '101', '110', '100', '100'],
+  '&': ['010', '101', '010', '101', '011'],
 };
 
 function pixelText(g: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {
@@ -47,7 +54,9 @@ function makeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
 
 const WIN_W = 40, WIN_H = 46;
 export type WindowTime = 'day' | 'dusk' | 'night';
-function drawWindow(g: CanvasRenderingContext2D, time: WindowTime = 'day') {
+type Curtains = [string, string, string];
+const PINK: Curtains = ['#ffb3cf', '#ff9cc0', '#ffd23f'];
+function drawWindow(g: CanvasRenderingContext2D, time: WindowTime = 'day', curtains: Curtains = PINK) {
   g.clearRect(0, 0, WIN_W, WIN_H);
   const fx = 5, fw = WIN_W - 10, fy = 1, fh = WIN_H - 7; // frame box (curtains overlap the sides)
   // outline + cream frame
@@ -111,7 +120,7 @@ function drawWindow(g: CanvasRenderingContext2D, time: WindowTime = 'day') {
       const w = waist ? 4 : 7;
       const x0 = flip ? x + 7 - w : x;
       g.fillStyle = OUT; g.fillRect(x0, y, w, 1);
-      g.fillStyle = tie ? '#ffd23f' : (y % 6 < 3 ? '#ffb3cf' : '#ff9cc0');
+      g.fillStyle = tie ? curtains[2] : (y % 6 < 3 ? curtains[0] : curtains[1]);
       g.fillRect(x0 + (flip ? 1 : 0), y, w - 1, 1);
     }
   };
@@ -192,6 +201,102 @@ function drawStamp(g: CanvasRenderingContext2D, kos: number) {
   }
 }
 
+// ---- other rooms' wall decor ----------------------------------------------------------------
+
+const SIGN_W = 46, SIGN_H = 17;
+/** Laundromat: a LAUNDRY sign with soap bubbles (a lit neon tube at night). */
+function drawSign(g: CanvasRenderingContext2D, time: WindowTime) {
+  g.clearRect(0, 0, SIGN_W, SIGN_H);
+  g.fillStyle = OUT; g.fillRect(0, 0, SIGN_W, SIGN_H);
+  g.fillStyle = time === 'night' ? '#26334f' : '#2f8a80'; g.fillRect(1, 1, SIGN_W - 2, SIGN_H - 2);
+  g.fillStyle = time === 'night' ? '#3a4a6e' : '#45b6a9'; g.fillRect(1, 1, SIGN_W - 2, 1);
+  const lit = time === 'night' ? '#9ff7ff' : '#fff6ee';
+  pixelText(g, 'LAUNDRY', 5, 6, lit);
+  for (const [x, y, r] of [[3, 3, 1], [41, 12, 1.5], [43, 4, 1]] as const) {
+    g.fillStyle = '#e3f6ff';
+    for (let yy = -2; yy <= 2; yy++) for (let xx = -2; xx <= 2; xx++) if (Math.hypot(xx, yy) <= r) g.fillRect(x + xx, y + yy, 1, 1);
+  }
+}
+
+const SHELF_W = 34, SHELF_H = 17;
+/** Laundromat: a shelf of detergent bottles. */
+function drawShelf(g: CanvasRenderingContext2D) {
+  g.clearRect(0, 0, SHELF_W, SHELF_H);
+  const bottle = (x: number, w: number, h: number, body: string, cap: string) => {
+    const y = SHELF_H - 3 - h;
+    g.fillStyle = OUT; g.fillRect(x, y, w, h); g.fillRect(x + 1, y - 2, w - 2, 3);
+    g.fillStyle = body; g.fillRect(x + 1, y + 1, w - 2, h - 1);
+    g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillRect(x + 1, y + 1, 1, h - 2);
+    g.fillStyle = '#fff6ee'; g.fillRect(x + 1, y + Math.floor(h / 2) - 1, w - 2, 3);
+    g.fillStyle = cap; g.fillRect(x + 2, y - 1, w - 4, 1);
+  };
+  bottle(2, 7, 10, '#ff9cc0', '#e8584f');
+  bottle(10, 8, 12, '#6fc3ee', '#2f6fae');
+  bottle(19, 6, 8, '#ffd23f', '#e8584f');
+  bottle(26, 7, 11, '#7be0b5', '#2f8a80');
+  g.fillStyle = OUT; g.fillRect(0, SHELF_H - 3, SHELF_W, 3);
+  g.fillStyle = '#d99a5b'; g.fillRect(1, SHELF_H - 3, SHELF_W - 2, 1);
+  g.fillStyle = OUT; g.fillRect(3, SHELF_H - 1, 2, 1); g.fillRect(SHELF_W - 5, SHELF_H - 1, 2, 1);
+}
+
+const CLOCK_S = 17;
+/** Kitchen: a round wall clock. */
+function drawClock(g: CanvasRenderingContext2D) {
+  g.clearRect(0, 0, CLOCK_S, CLOCK_S);
+  const c = CLOCK_S / 2;
+  for (let y = 0; y < CLOCK_S; y++) for (let x = 0; x < CLOCK_S; x++) {
+    const d = Math.hypot(x + 0.5 - c, y + 0.5 - c);
+    if (d > c) continue;
+    g.fillStyle = d > c - 1 ? OUT : d > c - 2.6 ? '#e8584f' : '#fff6ee';
+    g.fillRect(x, y, 1, 1);
+  }
+  g.fillStyle = INK;
+  for (const [x, y] of [[8, 3], [13, 8], [8, 13], [3, 8]]) g.fillRect(x, y, 1, 1);
+  g.fillRect(8, 5, 1, 4); g.fillRect(8, 8, 3, 1);
+  g.fillStyle = '#e8584f'; g.fillRect(8, 8, 1, 1);
+}
+
+const PEG_W = 46, PEG_H = 30;
+/** Garage: a pegboard of tools. */
+function drawPegboard(g: CanvasRenderingContext2D) {
+  g.clearRect(0, 0, PEG_W, PEG_H);
+  g.fillStyle = OUT; g.fillRect(0, 0, PEG_W, PEG_H);
+  g.fillStyle = '#c99b6a'; g.fillRect(1, 1, PEG_W - 2, PEG_H - 2);
+  g.fillStyle = '#a97c4f';
+  for (let y = 3; y < PEG_H - 2; y += 3) for (let x = 3; x < PEG_W - 2; x += 3) g.fillRect(x, y, 1, 1);
+  // wrench
+  g.fillStyle = OUT; g.fillRect(6, 6, 3, 18); g.fillRect(4, 4, 7, 4); g.fillRect(4, 22, 7, 4);
+  g.fillStyle = '#c9d0de'; g.fillRect(7, 7, 1, 16); g.fillRect(5, 5, 5, 2); g.fillRect(5, 23, 5, 2);
+  g.fillStyle = '#c99b6a'; g.fillRect(7, 4, 1, 2); g.fillRect(7, 25, 1, 1);
+  // hammer
+  g.fillStyle = OUT; g.fillRect(17, 9, 3, 16); g.fillRect(13, 5, 11, 5);
+  g.fillStyle = '#b8743a'; g.fillRect(18, 10, 1, 14);
+  g.fillStyle = '#7d82a3'; g.fillRect(14, 6, 9, 3);
+  // saw
+  g.fillStyle = OUT; g.fillRect(27, 5, 15, 13); g.fillRect(27, 17, 6, 8);
+  g.fillStyle = '#d9dee9'; g.fillRect(28, 6, 13, 11);
+  g.fillStyle = '#e8584f'; g.fillRect(28, 18, 4, 6);
+  g.fillStyle = OUT; for (let x = 28; x < 41; x += 2) g.fillRect(x, 16, 1, 1);
+  // screwdriver
+  g.fillStyle = OUT; g.fillRect(36, 19, 3, 9);
+  g.fillStyle = '#f4c542'; g.fillRect(37, 20, 1, 4);
+  g.fillStyle = '#c9d0de'; g.fillRect(37, 24, 1, 3);
+}
+
+const TIRE_W = 26, TIRE_H = 22;
+/** Garage: a stack of two old tyres (stands on the floor). */
+function drawTires(g: CanvasRenderingContext2D) {
+  g.clearRect(0, 0, TIRE_W, TIRE_H);
+  for (const y0 of [11, 0]) {
+    g.fillStyle = OUT; g.fillRect(1, y0, TIRE_W - 2, 11); g.fillRect(0, y0 + 1, TIRE_W, 9);
+    g.fillStyle = '#3b3f55'; g.fillRect(1, y0 + 1, TIRE_W - 2, 9);
+    g.fillStyle = '#4e536c'; g.fillRect(2, y0 + 2, TIRE_W - 4, 2);
+    g.fillStyle = '#2a2d3d';
+    for (let x = 3; x < TIRE_W - 3; x += 4) g.fillRect(x, y0 + 5, 2, 4);
+    g.fillStyle = '#8d96a6'; g.fillRect(9, y0 + 4, 8, 3);
+  }
+}
+
 export interface Decor {
   readonly group: THREE.Group;
   layout(b: RoomBounds, wainTop: number, z: number): void;
@@ -211,7 +316,16 @@ export interface Decor {
 interface Rattle { y: number; vy: number; r: number; vr: number; baseY: number; baseX: number }
 const SPRING = { k: 260, damp: 9, settle: 0.0004 };
 
-export function createDecor(): Decor {
+export interface DecorOptions {
+  /** Which items (default: the playroom's window and WANTED poster). */
+  items?: readonly DecorId[];
+  /** Curtain colours for the window. */
+  curtains?: Curtains;
+}
+
+export function createDecor(opts: DecorOptions = {}): Decor {
+  const items = new Set<DecorId>(opts.items ?? ['window', 'poster']);
+  const curtains = opts.curtains ?? PINK;
   const group = new THREE.Group();
   group.name = 'room-decor';
   const quad = new THREE.PlaneGeometry(1, 1);
@@ -231,11 +345,26 @@ export function createDecor(): Decor {
   };
   const win = mk(WIN_W, WIN_H);
   const poster = mk(POS_W, POS_H);
-  drawWindow(win.g); win.tex.needsUpdate = true;
-  const rattles = new Map<THREE.Mesh, Rattle>([
-    [win.mesh, { y: 0, vy: 0, r: 0, vr: 0, baseY: 0, baseX: 0 }],
-    [poster.mesh, { y: 0, vy: 0, r: 0, vr: 0, baseY: 0, baseX: 0 }],
-  ]);
+  // the window's spot on the wall: the window itself, or the room's big sign / pegboard
+  const spot = items.has('sign') ? mk(SIGN_W, SIGN_H) : items.has('pegboard') ? mk(PEG_W, PEG_H) : null;
+  const shelf = items.has('shelf') ? mk(SHELF_W, SHELF_H) : null;
+  const clock = items.has('clock') ? mk(CLOCK_S, CLOCK_S) : null;
+  const tires = items.has('tires') ? mk(TIRE_W, TIRE_H) : null;
+  win.mesh.visible = items.has('window');
+  poster.mesh.visible = items.has('poster');
+  drawWindow(win.g, 'day', curtains); win.tex.needsUpdate = true;
+  const drawSpot = (time: WindowTime) => {
+    if (!spot) return;
+    if (items.has('sign')) drawSign(spot.g, time); else drawPegboard(spot.g);
+    spot.tex.needsUpdate = true;
+  };
+  drawSpot('day');
+  if (shelf) { drawShelf(shelf.g); shelf.tex.needsUpdate = true; }
+  if (clock) { drawClock(clock.g); clock.tex.needsUpdate = true; }
+  if (tires) { drawTires(tires.g); tires.tex.needsUpdate = true; tires.mesh.renderOrder = 0; }
+  const rest = (): Rattle => ({ y: 0, vy: 0, r: 0, vr: 0, baseY: 0, baseX: 0 });
+  const rattles = new Map<THREE.Mesh, Rattle>([[win.mesh, rest()], [poster.mesh, rest()]]);
+  for (const it of [spot, shelf, clock]) if (it) rattles.set(it.mesh, rest());
   let roomW = 3;
   drawPoster(poster.g, null); poster.tex.needsUpdate = true;
   let posterModel: VoxelModel | null = null;
@@ -258,7 +387,29 @@ export function createDecor(): Decor {
       poster.mesh.position.set(b.right - Math.max(pW * 0.75, W * 0.22), wainTop + avail * 0.44, z);
       poster.mesh.rotation.z = 0; // pixel art stays axis-aligned (rotation eats thin strokes)
       // Hide the poster if the room is too narrow for both (very small landscape phones).
-      poster.mesh.visible = W > winW + pW + 0.35;
+      poster.mesh.visible = items.has('poster') && W > winW + pW + 0.35;
+      if (spot) {
+        const sw = spot.g.canvas.width, sh = spot.g.canvas.height;
+        const k = Math.min(winW * 1.15 / sw, avail * 0.3 / sh);
+        spot.mesh.scale.set(sw * k, sh * k, 1);
+        spot.mesh.position.set(win.mesh.position.x, wainTop + avail * 0.6, z);
+      }
+      if (shelf) {
+        const k = Math.min(pW * 0.95 / SHELF_W, 0.02);
+        shelf.mesh.scale.set(SHELF_W * k, SHELF_H * k, 1);
+        shelf.mesh.position.set(poster.mesh.position.x, poster.mesh.position.y - pH / 2 - SHELF_H * k * 0.9 - Math.min(0.25, avail * 0.08), z);
+        if (shelf.mesh.position.y - SHELF_H * k / 2 < wainTop + 0.05) shelf.mesh.position.y = wainTop + 0.05 + SHELF_H * k / 2;
+      }
+      if (clock) {
+        const s = Math.min(0.42, Math.max(0.26, avail * 0.12));
+        clock.mesh.scale.set(s, s, 1);
+        clock.mesh.position.set((win.mesh.position.x + poster.mesh.position.x) / 2, Math.min(b.ceiling - s * 0.75, wainTop + avail * 0.8), z);
+      }
+      if (tires) {
+        const k = Math.min(0.02, W * 0.0085);
+        tires.mesh.scale.set(TIRE_W * k, TIRE_H * k, 1);
+        tires.mesh.position.set(b.right - TIRE_W * k * 0.5 - 0.06, b.floor + TIRE_H * k / 2, -0.03);
+      }
       for (const [m, st] of rattles) { st.baseX = m.position.x; st.baseY = m.position.y; m.position.y = st.baseY + st.y; }
     },
     impact(strength, x, wall) {
@@ -288,8 +439,9 @@ export function createDecor(): Decor {
       }
     },
     setTime(time, tint) {
-      drawWindow(win.g, time); win.tex.needsUpdate = true;
-      win.mat.color.setHex(tint); poster.mat.color.setHex(tint);
+      drawWindow(win.g, time, curtains); win.tex.needsUpdate = true;
+      drawSpot(time);
+      for (const it of [win, poster, spot, shelf, clock, tires]) it?.mat.color.setHex(time === 'night' && it === spot && items.has('sign') ? 0xffffff : tint);
     },
     setPoster(model) {
       posterModel = model;
@@ -309,7 +461,7 @@ export function createDecor(): Decor {
       }
     },
     dispose() {
-      for (const p of [win, poster]) { p.tex.dispose(); p.mat.dispose(); }
+      for (const p of [win, poster, spot, shelf, clock, tires]) { if (p) { p.tex.dispose(); p.mat.dispose(); } }
       quad.dispose();
       group.removeFromParent();
     },

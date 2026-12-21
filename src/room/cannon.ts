@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { Avatar, Game } from '../core/contracts';
 import type { RoomBounds } from '../engine/bounds';
+import { BARREL, CARRIAGE, PEEK, drawBarrel, drawCarriage, drawPeekFace, mainColor } from './art';
+import { pixelTexture, type Attraction, type CannonEvent } from './gadget';
+
+export type { CannonEvent } from './gadget';
 
 /**
  * A circus cannon by the left-hand wall. Drop the creature at its mouth (or fling it in from a grab)
@@ -11,10 +15,6 @@ import type { RoomBounds } from '../engine/bounds';
  * Pure decoration for the physics (no collider): the creature passes in front of it. It drives the
  * avatar through the optional Avatar.stow / Avatar.launch.
  */
-
-export type CannonEvent =
-  | { type: 'cannon'; phase: 'load'; x: number; y: number }
-  | { type: 'cannon'; phase: 'fire'; x: number; y: number; speed: number };
 
 export const CANNON = {
   /** World meters per art pixel (the creature's pixel scale). */
@@ -33,77 +33,14 @@ export const CANNON = {
   cooldown: 1.6,
 };
 
-const OUT = '#3b2733';
-const BW = 26, BH = 12; // barrel art
-const CW = 22, CH = 13; // carriage art
+const BW = BARREL.w, BH = BARREL.h; // barrel art
+const CW = CARRIAGE.w, CH = CARRIAGE.h; // carriage art
+const tex = pixelTexture;
 
-function drawBarrel(g: CanvasRenderingContext2D) {
-  g.clearRect(0, 0, BW, BH);
-  // outline: a tapered tube, breech (left) rounded, muzzle ring on the right
-  g.fillStyle = OUT;
-  g.fillRect(2, 1, BW - 6, BH - 2); g.fillRect(1, 2, 2, BH - 4); g.fillRect(0, 4, 1, BH - 8);
-  g.fillRect(BW - 5, 0, 5, BH);
-  // body
-  g.fillStyle = '#5b5f7a'; g.fillRect(2, 2, BW - 7, BH - 4);
-  g.fillStyle = '#7d82a3'; g.fillRect(3, 3, BW - 9, 2);
-  g.fillStyle = '#a9aed0'; g.fillRect(4, 3, 6, 1);
-  g.fillStyle = '#41445a'; g.fillRect(2, BH - 4, BW - 7, 2);
-  // gold bands
-  g.fillStyle = '#f4b63f'; g.fillRect(8, 2, 2, BH - 4); g.fillRect(15, 2, 2, BH - 4);
-  g.fillStyle = '#c98d24'; g.fillRect(8, BH - 4, 2, 2); g.fillRect(15, BH - 4, 2, 2);
-  // muzzle ring + dark bore
-  g.fillStyle = '#e8584f'; g.fillRect(BW - 4, 1, 3, BH - 2);
-  g.fillStyle = '#ff8a7a'; g.fillRect(BW - 4, 1, 3, 1);
-  g.fillStyle = '#1a1220'; g.fillRect(BW - 2, 3, 2, BH - 6);
-  // star
-  g.fillStyle = '#fff3e0'; g.fillRect(11, 5, 3, 1); g.fillRect(12, 4, 1, 3);
-}
-
-function drawCarriage(g: CanvasRenderingContext2D) {
-  g.clearRect(0, 0, CW, CH);
-  // wooden cheek
-  g.fillStyle = OUT; g.fillRect(3, 0, 15, 7); g.fillRect(2, 1, 17, 5);
-  g.fillStyle = '#b8743a'; g.fillRect(3, 1, 15, 5);
-  g.fillStyle = '#d99a5b'; g.fillRect(4, 1, 13, 1);
-  g.fillStyle = '#8a5228'; g.fillRect(3, 5, 15, 1);
-  // trail to the ground (left)
-  g.fillStyle = OUT; g.fillRect(0, 6, 6, 5);
-  g.fillStyle = '#8a5228'; g.fillRect(1, 7, 4, 3);
-  // wheel (right of centre)
-  const cx = 13, cy = 8, r = 5;
-  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
-    const d = Math.hypot(x, y);
-    if (d > r + 0.3) continue;
-    g.fillStyle = d > r - 0.9 ? OUT : d > r - 2 ? '#e8584f' : (x === 0 || y === 0) ? '#f4b63f' : '#fff3e0';
-    g.fillRect(cx + x, cy + y, 1, 1);
-  }
-  g.fillStyle = OUT; g.fillRect(cx, cy, 1, 1);
-}
-
-function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d')!;
-  g.imageSmoothingEnabled = false;
-  draw(g);
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-export interface Cannon {
-  readonly group: THREE.Group;
-  layout(b: RoomBounds): void;
-  update(dt: number): void;
-  setAvatar(a: Avatar | null): void;
-  onEvent(cb: (e: CannonEvent) => void): () => void;
-  /** Debug/tests: stuff the creature in now (true if it was loaded). */
-  load(): boolean;
+export interface Cannon extends Attraction {
   readonly state: 'idle' | 'loaded' | 'cooldown';
-  /** Where the mouth is (world), for tests and hints. */
+  /** Where the mouth is (world), for tests and hints (same as `mouth`). */
   readonly muzzle: THREE.Vector3;
-  dispose(): void;
 }
 
 export function createCannon(game: Game): Cannon {
@@ -136,7 +73,7 @@ export function createCannon(game: Game): Cannon {
   group.add(spark);
   barrel.renderOrder = cart.renderOrder = spark.renderOrder = 2;
   // while it's inside: its face (its main colour, two googly eyes) peeks out of the mouth
-  const PW = 14, PH = 12;
+  const PW = PEEK.w, PH = PEEK.h;
   const peekCanvas = document.createElement('canvas');
   peekCanvas.width = PW; peekCanvas.height = PH;
   const peekTex = new THREE.CanvasTexture(peekCanvas);
@@ -150,25 +87,7 @@ export function createCannon(game: Game): Cannon {
   peek.renderOrder = 1;
   group.add(peek);
   const drawPeek = (a: Avatar) => {
-    const g = peekCanvas.getContext('2d')!;
-    g.clearRect(0, 0, PW, PH);
-    // the creature's most common colour
-    const m = a.model, counts = new Map<number, number>();
-    for (let i = 0; i < m.data.length; i++) { const v = m.data[i]; if (v) counts.set(v, (counts.get(v) ?? 0) + 1); }
-    let best = 0, bestN = -1;
-    for (const [k, n] of counts) if (n > bestN) { best = k; bestN = n; }
-    const col = '#' + ((m.palette[best - 1] ?? 0x6cb4ee) >>> 0).toString(16).padStart(6, '0');
-    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
-      const d = Math.hypot((x + 0.5 - PW / 2) / (PW / 2), (y + 0.5 - PH / 2) / (PH / 2));
-      if (d > 1) continue;
-      g.fillStyle = d > 0.82 ? OUT : col;
-      g.fillRect(x, y, 1, 1);
-    }
-    for (const ex of [2, 8]) {
-      g.fillStyle = OUT; g.fillRect(ex - 1, 2, 5, 5);
-      g.fillStyle = '#ffffff'; g.fillRect(ex, 3, 3, 3);
-      g.fillStyle = '#1a1220'; g.fillRect(ex + 1, 4, 2, 2);
-    }
+    drawPeekFace(peekCanvas.getContext('2d')!, mainColor(a.model));
     peekTex.needsUpdate = true;
   };
 
@@ -244,10 +163,21 @@ export function createCannon(game: Game): Cannon {
     emit({ type: 'cannon', phase: 'fire', x: muzzle.x, y: muzzle.y, speed: CANNON.speed });
   };
 
+  const standDown = () => { state = 'cooldown'; coolT = CANNON.cooldown; spark.visible = false; peek.visible = false; };
+
   const cannon: Cannon = {
+    id: 'cannon',
     group,
     get state() { return state; },
+    get busy() { return state === 'loaded'; },
     get muzzle() { return muzzle; },
+    get mouth() { return muzzle; },
+    cancel() {
+      if (state !== 'loaded') return;
+      try { avatar?.stow?.(null); } catch { /* gone */ }
+      standDown();
+    },
+    setTint(tint) { barrelMat.color.setHex(tint); cartMat.color.setHex(tint); },
     layout(b) {
       bounds = b;
       const roomW = b.right - b.left;
@@ -265,9 +195,9 @@ export function createCannon(game: Game): Cannon {
       if (Math.abs(recoil) < 1e-4 && Math.abs(recoilV) < 1e-3) { recoil = 0; recoilV = 0; }
       if (droppedT >= 0) { droppedT += dt; if (droppedT > CANNON.dropWindow) droppedT = -1; }
       const a = avatar;
-      if (state === 'loaded' && a && a.object3d.visible) {
+      if (state === 'loaded' && a && (a.stowed === false || (a.stowed === undefined && a.object3d.visible))) {
         // taken out some other way (healed, "Fresh one"): no shot
-        state = 'cooldown'; coolT = CANNON.cooldown; spark.visible = false; peek.visible = false;
+        standDown();
       }
       if (state === 'loaded') {
         fuseT -= dt;
@@ -293,7 +223,7 @@ export function createCannon(game: Game): Cannon {
       if (avatar && avatar !== next && state === 'loaded') { try { avatar.stow?.(null); } catch { /* gone */ } state = 'idle'; spark.visible = false; peek.visible = false; }
       avatar = next;
     },
-    onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    onEvent(cb) { listeners.add(cb as (e: CannonEvent) => void); return () => listeners.delete(cb as (e: CannonEvent) => void); },
     load,
     dispose() {
       unsubHand();

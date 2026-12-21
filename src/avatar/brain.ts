@@ -216,6 +216,14 @@ export class Brain {
     this.spiralUntil = this.t + TOOLS.panDizzy;
     this.dizzyUntil = Math.max(this.dizzyUntil, this.t + TOOLS.panDizzy);
   }
+  /** Spun round and round by a room gadget (the washer): spiral eyes for `seconds`. */
+  noteSpin(seconds: number): void {
+    if (this.ko) return;
+    this.sleeping = false;
+    this.hurtUntil = Math.min(this.hurtUntil, this.t);
+    this.spiralUntil = Math.max(this.spiralUntil, this.t + seconds);
+    this.dizzyUntil = Math.max(this.dizzyUntil, this.t + seconds);
+  }
   /** Mallet pancake: skip the squeezed 'hurt' eyes (squished googly eyes read better). */
   noteSquash(): void { this.hurtUntil = Math.min(this.hurtUntil, this.t); }
   setKO(on: boolean): void {
