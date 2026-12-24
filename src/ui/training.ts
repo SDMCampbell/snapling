@@ -99,13 +99,24 @@ export function createTrainingPanel(app: App, hud: BeatHud): TrainingPanel {
     if (on && el.hidden) { zero(); render(); }
     el.hidden = !on;
   };
+  // ---- fade out of the way when the creature is knocked behind the panel ---------------------
+  const bp = { x: 0, y: 0 };
+  let raf = 0, behind = false;
+  const watch = () => {
+    raf = requestAnimationFrame(watch);
+    if (el.hidden) return;
+    const b = el.getBoundingClientRect(), m = 28;
+    const on = app.world.bodyScreenPos(bp) && bp.x > b.left - m && bp.x < b.right + m && bp.y > b.top - m && bp.y < b.bottom + m;
+    if (on !== behind) { behind = on; el.classList.toggle('is-behind', on); }
+  };
   let unsubs: (() => void)[] = [];
   render();
   return {
     el,
     start() {
       if (unsubs.length) return;
-      unsubs = [hud.onTally(onTally), app.world.onRoom(sync)];
+      unsubs = [hud.onTally(onTally), app.world.onRoom(sync), () => cancelAnimationFrame(raf)];
+      raf = requestAnimationFrame(watch);
       sync();
     },
     stop() {

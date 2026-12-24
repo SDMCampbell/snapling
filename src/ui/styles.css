@@ -2554,6 +2554,9 @@ a.btn { text-decoration: none; }
   pointer-events: none;
 }
 .training[hidden] { display: none; }
+/* The creature got knocked behind it: fade so it stays visible (the buttons still work) */
+.training { transition: opacity 0.15s; }
+.training.is-behind { opacity: 0.22; }
 /* during the first-play coach its pill has the top of the room: sit under it */
 .coach:not([hidden]) ~ .training { top: calc(var(--stage-top, 160px) + 62px); }
 .screen-play.is-ko .training, .screen-play.has-status .training, .screen-play.toolbox-open .training { visibility: hidden; }

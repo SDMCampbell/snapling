@@ -1216,7 +1216,9 @@ const trainingInfo = (page) => page.evaluate(() => {
   return {
     panel, shown: !!panel,
     hud: ['.play-top', '.play-bottom', '[data-testid=tool-belt]', '[data-testid=stage-frame]'].map((s) => ({ s, hit: s.includes('frame') ? !!panel && !!box(s) && (panel.l < box(s).l || panel.t < box(s).t) : overlap(panel, box(s)) })).filter((x) => x.hit).map((x) => x.s),
-    onBody: !!panel && hasBody && o.x >= panel.l && o.x <= panel.r && o.y >= panel.t && o.y <= panel.b,
+    // under the panel counts only if the panel didn't fade out of the way
+    onBody: !!panel && hasBody && o.x >= panel.l && o.x <= panel.r && o.y >= panel.t && o.y <= panel.b && !document.querySelector('[data-testid=training]').classList.contains('is-behind'),
+    faded: document.querySelector('[data-testid=training]')?.classList.contains('is-behind') ?? false,
     hit: txt('training-hit'), str: txt('training-str'), combo: txt('training-combo'), comboDmg: txt('training-combo-dmg'), total: txt('training-total'), hits: txt('training-hits'),
     min: document.querySelector('[data-testid=training]')?.classList.contains('is-min') ?? false,
   };
@@ -1271,7 +1273,21 @@ async function trainingCheck(page, cdp, label, { touch }) {
   const hud = await page.evaluate(() => window.__snapling.app.world.damage);
   expect(+t.combo >= 2 && /%$/.test(t.comboDmg) && parseFloat(t.total) > 0 && /^\d+ hits$/.test(t.hits) && /^str \d+$/.test(t.str), `rooms ${label}: the readout counts the combo (${JSON.stringify(t)})`);
   expect(Math.abs(parseFloat(t.total) - hud * 100) < 1, `rooms ${label}: its total matches the Pulp-o-meter (${t.total} vs ${(hud * 100).toFixed(1)}%)`);
-  expect(!t.hud.length && !t.onBody, `rooms ${label}: the readout stays clear during the combo`);
+  expect(!t.hud.length && !t.onBody, `rooms ${label}: the readout stays clear during the combo (or fades)`);
+  // knocked into the top-left corner, behind the panel: it fades so the creature stays visible
+  const faded = await page.evaluate(async () => {
+    const w = window.__snapling.app.world, rb = w.game.roomBounds, el = document.querySelector('[data-testid=training]');
+    let seen = false;
+    for (let i = 0; i < 12 && !seen; i++) {
+      w.avatar.placeAt({ x: rb.left + 0.35, y: rb.ceiling - 0.45, z: 0 });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      seen = el.classList.contains('is-behind');
+    }
+    return seen;
+  });
+  expect(faded, `rooms ${label}: the readout fades when the creature is behind it`);
+  await page.waitForFunction(() => !document.querySelector('[data-testid=training]').classList.contains('is-behind'), null, { timeout: 4000 }).catch(() => {});
+  expect(!(await page.evaluate(() => document.querySelector('[data-testid=training]').classList.contains('is-behind'))), `rooms ${label}: and comes back once it falls away`);
   if (touch) await page.tap('[data-testid=training-reset]'); else await page.click('[data-testid=training-reset]');
   t = await trainingInfo(page);
   expect(t.total === '0.0%' && t.hits === '0 hits' && t.hit === '–', `rooms ${label}: reset zeroes the readout (${t.total}, ${t.hits}, ${t.hit})`);
