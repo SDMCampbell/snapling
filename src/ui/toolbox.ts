@@ -5,7 +5,13 @@
  * portrait, a side panel on landscape/desktop, whose lid flips open onto a grid of tool cards.
  *
  * While open, a scrim sits over the room so the hand can't hit anything, but the room keeps
- * animating behind it. Desktop: T toggles, 1-9 and 0 equip directly, Esc closes.
+ * animating behind it. Desktop: T toggles, 1-9 and 0 equip the original ten tools, [ and ] step through
+ * every tool, Esc closes.
+ *
+ * Scaling to many tools: the sheet is split into sections (TOOL_GROUPS) of compact cards; the phone's
+ * belt keeps thumb-sized buttons, runs the sections one after another with a thin divider between
+ * them, scrolls sideways when they don't all fit (soft fades show which way there is more) and keeps
+ * the equipped tool in view.
  */
 import type { ToolId, ToolInfo } from '../core/contracts';
 import { sfx } from '../audio';
@@ -14,7 +20,7 @@ import { isMouseDevice } from './beat';
 import { clear, h, reducedMotion } from './dom';
 import { icon } from './icons';
 import { buzz } from './platform';
-import { CARD_COPY, howParts, TOOL_TINT } from './tools';
+import { CARD_COPY, groupedTools, groupOf, howParts, keyFor, KEY_TOOLS, TOOL_GROUPS, TOOL_TINT } from './tools';
 import { setToolIcon, toolIcon } from './toolart';
 
 const LONG_PRESS_MS = 450;
@@ -109,14 +115,15 @@ export function createToolbox(app: App): Toolbox {
   };
 
   // ---- Overlay ---------------------------------------------------------------
-  const grid = h('div', { class: 'toolbox__grid', role: 'list' });
+  const grid = h('div', { class: 'toolbox__grid' });
   const closeBtn = h('button', { type: 'button', class: 'btn btn--secondary btn--icon btn--round toolbox__close', 'aria-label': 'Close toolbox', 'data-testid': 'toolbox-close', onClick: () => api.close() }, icon('close', 24));
   const tray = h('div', { class: 'toolbox__tray' },
     h('header', { class: 'toolbox__head' },
       h('span', { class: 'toolbox__badge', 'aria-hidden': 'true' }, icon('toolbox', 26)),
       h('div', { class: 'toolbox__titles' },
         h('h2', { class: 'toolbox__title', id: 'toolbox-title' }, 'Toolbox'),
-        h('p', { class: 'toolbox__sub' }, 'Pick your weapon of mass venting')),
+        h('p', { class: 'toolbox__sub' }, 'Pick your weapon of mass venting',
+          h('span', { class: 'toolbox__keys' }, ' · ', h('kbd', null, '['), ' ', h('kbd', null, ']'), ' cycle tools'))),
       closeBtn),
     grid);
   const lid = h('div', { class: 'toolbox__lid', 'aria-hidden': 'true' }, h('span', { class: 'toolbox__lid-handle' }), h('span', { class: 'toolbox__lid-latch' }));
@@ -128,17 +135,28 @@ export function createToolbox(app: App): Toolbox {
   const beltRow = h('div', { class: 'tool-belt__row' });
   const belt = h('nav', { class: 'tool-belt', 'aria-label': 'Quick tools', 'data-testid': 'tool-belt' }, beltRow);
   // Built once and updated in place, so keyboard focus stays on the button you just pressed.
+  let beltKey = '';
+  const updateFades = () => {
+    const max = beltRow.scrollWidth - beltRow.clientWidth;
+    belt.classList.toggle('is-more-left', max > 2 && beltRow.scrollLeft > 2);
+    belt.classList.toggle('is-more-right', max > 2 && beltRow.scrollLeft < max - 2);
+  };
+  beltRow.addEventListener('scroll', updateFades, { passive: true });
   const renderBelt = () => {
-    if (beltRow.childElementCount !== app.world.tools.length) {
+    const tools = groupedTools(app.world.tools);
+    const key = tools.map((t) => t.id).join(',');
+    if (key !== beltKey) {
+      beltKey = key;
       clear(beltRow);
-      belt.style.setProperty('--n', String(app.world.tools.length));
-      for (const t of app.world.tools) {
+      belt.style.setProperty('--n', String(tools.length));
+      tools.forEach((t, i) => {
+        if (i > 0 && groupOf(t) !== groupOf(tools[i - 1])) beltRow.appendChild(h('span', { class: 'tool-belt__sep', 'aria-hidden': 'true' }));
         beltRow.appendChild(h('button', {
           type: 'button', class: 'tool-belt__btn', 'aria-pressed': 'false', 'aria-label': t.name,
           title: t.name, 'data-testid': 'belt-tool', 'data-tool': t.id, style: `--tint:${TOOL_TINT[t.id] ?? 'var(--paper)'}`,
           onClick: () => { if (t.id !== current) { buzz([8, 30, 14]); app.world.setTool(t.id); } },
         }, toolIcon(t.id, 30)));
-      }
+      });
     }
     for (const b of beltRow.querySelectorAll<HTMLElement>('.tool-belt__btn')) {
       const on = b.dataset.tool === current;
@@ -148,31 +166,46 @@ export function createToolbox(app: App): Toolbox {
     const sel = beltRow.querySelector<HTMLElement>('.is-on');
     if (sel && belt.isConnected && belt.offsetParent) {
       const r = beltRow.getBoundingClientRect(), b = sel.getBoundingClientRect();
-      if (b.left < r.left + 8 || b.right > r.right - 8) beltRow.scrollBy({ left: b.left - r.left - (r.width - b.width) / 2, behavior: reducedMotion() ? 'auto' : 'smooth' });
+      // keep the equipped tool clear of the edge fades (about a button's width of margin)
+      const m = Math.min(r.width / 3, b.width * 1.2);
+      if (b.left < r.left + m || b.right > r.right - m) beltRow.scrollBy({ left: b.left - r.left - (r.width - b.width) / 2, behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
+    requestAnimationFrame(updateFades);
   };
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => updateFades()).observe(beltRow);
 
   const renderGrid = () => {
     clear(grid);
     const mouse = isMouseDevice();
-    app.world.tools.forEach((t, i) => {
+    let i = 0;
+    for (const g of TOOL_GROUPS) {
+      const list = app.world.tools.filter((t) => groupOf(t) === g.id);
+      if (!list.length) continue;
+      const cards = h('div', { class: 'toolbox__cards', role: 'list' });
+      grid.appendChild(h('section', { class: 'toolbox__group', 'aria-labelledby': `toolbox-g-${g.id}`, 'data-group': g.id },
+        h('h3', { class: 'toolbox__group-title', id: `toolbox-g-${g.id}` }, g.label),
+        cards));
+      for (const t of list) cards.appendChild(card(t, i++, mouse));
+    }
+  };
+  const card = (t: ToolInfo, i: number, mouse: boolean) => {
       const on = t.id === current;
       const parts = howParts(howTo(t));
       const copy = CARD_COPY[t.id];
       const verb = copy ? (mouse ? copy.mouse : copy.touch) : parts[0] ?? '';
-      grid.appendChild(h('button', {
+      const key = keyFor(t.id);
+      return h('button', {
         type: 'button', role: 'listitem', class: `tool-card${on ? ' is-on' : ''}`, 'aria-pressed': String(on),
         title: `${t.name}: ${t.blurb}\n${parts.join('\n')}`,
         'data-testid': 'tool-card', 'data-tool': t.id, style: `--tint:${TOOL_TINT[t.id] ?? 'var(--paper)'};--i:${i}`,
         onClick: () => api.pick(t.id),
       },
       h('span', { class: 'tool-card__art' }, toolIcon(t.id, 48)),
-      mouse && i < 10 ? h('kbd', { class: 'tool-card__key', 'aria-label': `key ${(i + 1) % 10}` }, String((i + 1) % 10)) : null,
+      mouse && key ? h('kbd', { class: 'tool-card__key', 'aria-label': `key ${key}` }, key) : null,
       on ? h('span', { class: 'tool-card__on' }, icon('check', 14), 'On') : null,
       h('span', { class: 'tool-card__name' }, t.name),
       h('span', { class: 'tool-card__blurb' }, copy?.blurb ?? t.blurb),
-      h('span', { class: 'tool-card__how' }, verb)));
-    });
+      h('span', { class: 'tool-card__how' }, verb));
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -183,8 +216,16 @@ export function createToolbox(app: App): Toolbox {
     if (e.key === 'Escape' && isOpen) { e.preventDefault(); api.close(); return; }
     if (e.key === 't' || e.key === 'T') { e.preventDefault(); api.toggle(); return; }
     if (/^[0-9]$/.test(e.key)) {
-      const t = app.world.tools[(Number(e.key) + 9) % 10];
-      if (t) { e.preventDefault(); api.pick(t.id); }
+      const id = KEY_TOOLS[(Number(e.key) + 9) % 10];
+      if (id && info(id)) { e.preventDefault(); api.pick(id); }
+      return;
+    }
+    if (e.key === '[' || e.key === ']') {
+      // step through every tool in toolbox order (wraps), new ones included
+      const list = groupedTools(app.world.tools);
+      const i = list.findIndex((t) => t.id === current);
+      const t = list[(i + (e.key === ']' ? 1 : -1) + list.length) % list.length];
+      if (t) { e.preventDefault(); if (isOpen) api.pick(t.id); else if (t.id !== current) { buzz(8); app.world.setTool(t.id); } }
       return;
     }
     if (isOpen && e.key === 'Tab') {
@@ -271,7 +312,7 @@ export function createToolbox(app: App): Toolbox {
       sfx.toolbox(true);
       buzz(10);
       const sel = grid.querySelector<HTMLElement>('.tool-card.is-on') ?? grid.querySelector<HTMLElement>('.tool-card');
-      setTimeout(() => sel?.focus({ preventScroll: true }), reducedMotion() ? 0 : 260);
+      setTimeout(() => { sel?.focus({ preventScroll: true }); sel?.scrollIntoView({ block: 'nearest' }); }, reducedMotion() ? 0 : 260);
     },
     close() {
       if (!isOpen) return;

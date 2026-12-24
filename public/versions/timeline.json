@@ -1,5 +1,5 @@
 {
-  "current_best": 24,
+  "current_best": 25,
   "versions": [
     {
       "version": 0,
@@ -300,6 +300,18 @@
       "note": "Since v15 tapping a can did nothing. A bot tapping three cans of the pyramid: v22 (served from its own commit) 0 clanks, 0 knocks; v24 5 clanks and 2 cans knocked per run on a phone, 5 clanks and two bursts of 2 on desktop, no hits on the creature. A can tapped dead centre flies a random way and can land behind the creature by the cannon; the pyramid restacks as before.",
       "path": "versions/v24/index.html",
       "date": "2026-12-18"
+    },
+    {
+      "version": 25,
+      "cycle": 5,
+      "title": "A toolbox that fits many more tools",
+      "direction": "navigation",
+      "hypothesis": "Before run 2 adds about eight weapons, a phone player can still reach every tool with a thumb: the belt keeps 38px buttons and scrolls sideways (soft fades with a chevron show there is more, the equipped tool stays in view, thin dividers mark sections), and the toolbox sheet shows every tool in compact two-column cards grouped into sections (Punch & bonk, Zap soak & tease, From afar, Way too much) with no clipped text. Desktop: 1-0 stay on the original ten, [ and ] step through every tool.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "Run 2 starts here. Between v24 and this version the game grew outside the loop (eye editor, a 9 MB first-photo download, anime-style impact frames, the Overkill Fist, five rooms incl. a Training Room, a slim phone HUD); v25 is built on that, not on the v24 snapshot. Head-to-head with current main at 390x670 (and 375x548), with the tool list projected to 18 by appending stand-ins: the old belt shrinks every button to 17px and the icons overlap; the new one keeps 38px buttons, about 8 in view, and scrolls. The old sheet clipped the how-to line on 9 of 10 cards and showed 9 of 10 at 390x670; the new one shows all 10 with nothing clipped (12 of 18 projected, then scrolls). Cost: with today's 10 tools the belt shows 8 at a time instead of all 10 at 33px; worth it once the new weapons arrive.",
+      "path": "versions/v25/index.html",
+      "date": "2026-12-24"
     }
   ]
 }

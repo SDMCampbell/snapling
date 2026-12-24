@@ -209,6 +209,7 @@ export const OVERKILL_STYLE: GloveStyle = {
 export const overkillTool: ToolDef = {
   info: {
     id: 'overkill',
+    group: 'over',
     name: 'Overkill Fist',
     blurb: 'Every. Single. Hit. Is the season finale.',
     howTo: {

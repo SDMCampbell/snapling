@@ -2,7 +2,7 @@
  * Toolbox catalogue on the UI side: the fallback list (used until/unless the engine provides
  * `game.tools`), short per-tool copy, and the 1-9, 0 key order.
  */
-import type { AvatarStatus, HitKind, ToolId, ToolInfo } from '../core/contracts';
+import type { AvatarStatus, HitKind, ToolGroup, ToolId, ToolInfo } from '../core/contracts';
 
 export const FALLBACK_TOOLS: readonly ToolInfo[] = [
   { id: 'hand', name: 'Bare hands', blurb: 'Punch, slap, grab and throw', howTo: { mouse: 'Click to punch, drag to throw', touch: 'Tap to punch, hold to throw' } },
@@ -10,11 +10,11 @@ export const FALLBACK_TOOLS: readonly ToolInfo[] = [
   { id: 'mallet', name: 'Mallet', blurb: 'Squash it flat', howTo: { mouse: 'Swing down onto it', touch: 'Swipe down onto it' } },
   { id: 'bat', name: 'Baseball bat', blurb: 'Knock it out of the park', howTo: { mouse: 'Swing sideways through it', touch: 'Swipe sideways through it' } },
   { id: 'pan', name: 'Frying pan', blurb: 'BONK. Classic.', howTo: { mouse: 'Click or swing to bonk', touch: 'Tap or swipe to bonk' } },
-  { id: 'taser', name: 'Taser', blurb: 'Bzzzt! Worse when wet', howTo: { mouse: 'Hold the button on it to zap', touch: 'Hold on it to zap' } },
-  { id: 'water', name: 'Spray bottle', blurb: 'Soak it. Then zap it.', howTo: { mouse: 'Hold to spray', touch: 'Hold to spray' } },
-  { id: 'rag', name: 'Wet rag', blurb: 'Towel-snap sting', howTo: { mouse: 'Flick fast across it', touch: 'Flick fast across it' } },
-  { id: 'feather', name: 'Feather', blurb: 'Tickle torture', howTo: { mouse: 'Wiggle over it', touch: 'Wiggle on it' } },
-  { id: 'overkill', name: 'Overkill Fist', blurb: 'Every hit is the season finale', howTo: { mouse: 'Click for a dramatic haymaker', touch: 'Tap for a dramatic haymaker' } },
+  { id: 'taser', group: 'mess', name: 'Taser', blurb: 'Bzzzt! Worse when wet', howTo: { mouse: 'Hold the button on it to zap', touch: 'Hold on it to zap' } },
+  { id: 'water', group: 'mess', name: 'Spray bottle', blurb: 'Soak it. Then zap it.', howTo: { mouse: 'Hold to spray', touch: 'Hold to spray' } },
+  { id: 'rag', group: 'mess', name: 'Wet rag', blurb: 'Towel-snap sting', howTo: { mouse: 'Flick fast across it', touch: 'Flick fast across it' } },
+  { id: 'feather', group: 'mess', name: 'Feather', blurb: 'Tickle torture', howTo: { mouse: 'Wiggle over it', touch: 'Wiggle on it' } },
+  { id: 'overkill', group: 'over', name: 'Overkill Fist', blurb: 'Every hit is the season finale', howTo: { mouse: 'Click for a dramatic haymaker', touch: 'Tap for a dramatic haymaker' } },
 ];
 
 /** Tool card accent colours (match the style palette). */
@@ -50,3 +50,25 @@ export const CARD_COPY: Record<ToolId, { blurb: string; mouse: string; touch: st
   feather: { blurb: 'Tickles, no damage', mouse: 'Hold & wiggle', touch: 'Hold & wiggle' },
   overkill: { blurb: 'Every hit is a finale', mouse: 'Click to finish', touch: 'Tap to finish' },
 };
+
+/** Toolbox sections, in order (a tool without a group counts as 'hit'). */
+export const TOOL_GROUPS: readonly { id: ToolGroup; label: string }[] = [
+  { id: 'hit', label: 'Punch & bonk' },
+  { id: 'mess', label: 'Zap, soak & tease' },
+  { id: 'throw', label: 'From afar' },
+  { id: 'over', label: 'Way too much' },
+];
+
+export const groupOf = (t: ToolInfo): ToolGroup => t.group ?? 'hit';
+
+/** The tools in toolbox order: by section, keeping each section's own order. */
+export function groupedTools(tools: readonly ToolInfo[]): ToolInfo[] {
+  return TOOL_GROUPS.flatMap((g) => tools.filter((t) => groupOf(t) === g.id));
+}
+
+/**
+ * Desktop number keys 1-9, 0 stay on the original ten tools whatever else joins the toolbox
+ * (muscle memory); every tool, new ones included, is also reachable with [ and ] (previous / next).
+ */
+export const KEY_TOOLS: readonly ToolId[] = ['hand', 'boxing', 'mallet', 'bat', 'pan', 'taser', 'water', 'rag', 'feather', 'overkill'];
+export const keyFor = (id: ToolId): string | null => { const i = KEY_TOOLS.indexOf(id); return i < 0 ? null : String((i + 1) % 10); };

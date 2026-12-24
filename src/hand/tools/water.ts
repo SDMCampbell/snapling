@@ -440,6 +440,7 @@ class WaterTool implements ToolController {
 export const waterTool: ToolDef = {
   info: {
     id: 'water',
+    group: 'mess',
     name: 'Spray bottle',
     blurb: 'Pssht! Soak it (wet things zap harder…)',
     howTo: {

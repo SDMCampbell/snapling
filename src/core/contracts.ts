@@ -209,8 +209,19 @@ export type HitKind =
 export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'water' | 'rag' | 'feather'
   | 'overkill'; // the Overkill Fist: a huge gauntlet whose every hit gets the full impact-frame sequence
 
+/**
+ * Where a tool sits in the toolbox (sections in the toolbox sheet, runs on the phone's belt):
+ *   'hit'   punch & bonk: fists and swung things
+ *   'mess'  zap, soak & tickle: gadgets that do something to it over time
+ *   'throw' from afar: things you fire or throw at it
+ *   'over'  way too much: absurd, spectacular, short cooldowns
+ */
+export type ToolGroup = 'hit' | 'mess' | 'throw' | 'over';
+
 export interface ToolInfo {
   id: ToolId;
+  /** Toolbox section (default 'hit'). */
+  group?: ToolGroup;
   name: string;        // "Boxing gloves"
   blurb: string;       // one line: "Big, bouncy haymakers"
   /** How to use it, per input type, shown in the toolbox and help. */

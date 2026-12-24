@@ -233,6 +233,7 @@ class FeatherTool implements ToolController {
 export const featherTool: ToolDef = {
   info: {
     id: 'feather',
+    group: 'mess',
     name: 'Feather',
     blurb: 'Tickle, tickle… no damage, just giggles',
     howTo: {

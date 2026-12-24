@@ -433,6 +433,7 @@ const ICON_BOX: Box = { x0: -0.25, y0: -0.2, x1: 1.65, y1: 1.4 };
 export const ragTool: ToolDef = {
   info: {
     id: 'rag',
+    group: 'mess',
     name: 'Wet rag',
     blurb: 'Twist it, snap it. Crack!',
     howTo: {

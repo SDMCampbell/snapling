@@ -429,6 +429,7 @@ class TaserTool implements ToolController {
 export const taserTool: ToolDef = {
   info: {
     id: 'taser',
+    group: 'mess',
     name: 'Taser',
     blurb: 'Bzzzt! Hold to keep it buzzing (it overheats)',
     howTo: {
