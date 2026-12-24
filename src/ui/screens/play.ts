@@ -1,7 +1,10 @@
 /**
  * Play: the whole 2D room, framed by the beat-up HUD (never covering the room itself).
- *   top:    back · name pill (tap: name + grudge) · gallery · Pulp-o-meter (+ grudge line) · mute / help
- *   bottom: compact tricks (jump / wave / spin) · Fresh (heal)   — a right-hand rail on short landscape screens
+ *   top:    back · name + Pulp-o-meter (one card; tap: name, grudge, eyes) · ⋯ menu (room, critters, move eyes,
+ *           sound, calmer hits, help) — on desktop the menu's items sit in the bar instead
+ *   bottom: toolbox · tricks bubble (jump / wave / spin pop-up) · Fresh (heal) — a right-hand rail on short
+ *           landscape screens; on desktop the tricks sit in the bar
+ * On phones the tool belt over the room's floor holds every tool, so the toolbox shrinks to a bubble.
  * Popups, combo, edge flash and the K.O. banner live in a pointer-transparent layer.
  */
 import { sfx } from '../../audio';
@@ -12,6 +15,8 @@ import { button, errorCard, toast } from '../components';
 import { clear, h } from '../dom';
 import { icon, type IconName } from '../icons';
 import { prefs } from '../platform';
+import { popMenu } from '../popmenu';
+import { calmHits, onCalmHits, setCalmHits } from '../comfort';
 import { layoutBox, type StageLayout } from '../stagebox';
 import type { AvatarAction } from '../world';
 import { createToolbox } from '../toolbox';
@@ -29,9 +34,9 @@ const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
 export function createPlay(app: App): Screen {
   const nameText = h('span', { class: 'namepill__text' });
   const namePill = h('button', {
-    type: 'button', class: 'namepill', 'aria-label': 'Edit name and grudge', 'data-testid': 'name-pill',
+    type: 'button', class: 'namepill', 'data-testid': 'name-pill',
     onClick: () => app.renameCreature(app.creatures.activeId),
-  }, nameText, icon('pencil', 18));
+  }, nameText, icon('pencil', 16));
 
   const bubble = createBubble(app, {
     followMood: true, topFallback: 0.32,
@@ -71,33 +76,65 @@ export function createPlay(app: App): Screen {
     belt: toolbox.belt,
   });
 
+  // ---- The ⋯ menu (phones) / a row of icon buttons (desktop) ------------------------------
+  const item = (o: { icon: IconName; label: string; testid: string; onClick: () => void }) => h('button', {
+    type: 'button', class: 'hud-item', 'data-testid': o.testid, onClick: o.onClick,
+  }, icon(o.icon, 24), h('span', { class: 'hud-item__label' }, o.label));
+  const switchKnob = () => h('span', { class: 'hud-item__switch', 'aria-hidden': 'true' }, h('span'));
+
+  // Rooms: a door opens the picker (R on a keyboard).
+  const roomLabel = h('span', { class: 'hud-item__label' });
+  const roomBtn = h('button', { type: 'button', class: 'hud-item room-btn', 'data-testid': 'room-btn', onClick: () => openRooms() },
+    icon('door', 24), roomLabel, h('kbd', { class: 'room-btn__key', 'aria-hidden': 'true' }, 'R'));
+  const renderRoomBtn = () => {
+    const def = roomDef(app.world.room);
+    roomLabel.textContent = `Room: ${def.name}`;
+    roomBtn.setAttribute('aria-label', `Room: ${def.name} (change room)`);
+    roomBtn.title = `Room: ${def.name} (R)`;
+  };
+  renderRoomBtn();
+  const galleryBtn = item({ icon: 'grid', label: 'Critters', testid: 'play-gallery', onClick: () => app.openGallery() });
+  galleryBtn.setAttribute('aria-label', 'Open gallery');
+  galleryBtn.title = 'Your critters';
+  const eyesBtn = item({ icon: 'eyes', label: 'Move eyes', testid: 'menu-eyes', onClick: () => { void app.editEyes(app.creatures.activeId); } });
+  eyesBtn.title = 'Move eyes';
+  // pressed = muted (the label stays put; the icon and the switch show the state)
+  const muteIco = h('span', { class: 'hud-item__ico' });
   const muteBtn = h('button', {
-    type: 'button', class: 'btn btn--secondary btn--round', 'data-testid': 'mute-btn',
+    type: 'button', class: 'hud-item', 'data-testid': 'mute-btn', 'data-keep-open': true,
     onClick: () => sfx.setMuted(!sfx.muted),
-  });
+  }, muteIco, h('span', { class: 'hud-item__label' }, 'Mute sound'), switchKnob());
   const renderMute = () => {
-    clear(muteBtn);
-    muteBtn.appendChild(icon(sfx.muted ? 'mute' : 'volume', 24));
-    muteBtn.setAttribute('aria-label', sfx.muted ? 'Sound off (tap to turn on)' : 'Sound on (tap to mute)');
+    clear(muteIco);
+    muteIco.appendChild(icon(sfx.muted ? 'mute' : 'volume', 24));
     muteBtn.setAttribute('aria-pressed', sfx.muted ? 'true' : 'false');
+    muteBtn.title = sfx.muted ? 'Sound is off' : 'Sound is on';
   };
   sfx.onMuteChange(renderMute);
   renderMute();
-  const helpBtn = button({ icon: 'help', size: 'icon', variant: 'secondary', aria: 'How to play', className: 'btn--round', onClick: () => hud.toggleHelp(), testid: 'help-btn' });
-  // Rooms: a door in the top bar opens the picker (R on a keyboard).
-  const roomBtn = button({ icon: 'door', size: 'icon', variant: 'secondary', onClick: () => openRooms(), testid: 'room-btn', className: 'room-btn' });
-  const roomBtnKey = h('span', { class: 'room-btn__key', 'aria-hidden': 'true' }, 'R');
-  roomBtn.appendChild(roomBtnKey);
-  const renderRoomBtn = () => {
-    const def = roomDef(app.world.room);
-    roomBtn.setAttribute('aria-label', `Change room (now: ${def.name})`);
-    roomBtn.title = `Room: ${def.name}`;
-  };
-  renderRoomBtn();
+  // "Calmer hits" (also in the help card): impact frames without flashes
+  const calmBtn = h('button', {
+    type: 'button', class: 'hud-item hud-item--calm', role: 'switch', 'data-testid': 'menu-calm', 'data-keep-open': true,
+    onClick: () => setCalmHits(!calmHits(), app.world.game),
+  }, icon('sparkle', 24), h('span', { class: 'hud-item__label' }, 'Calmer hits', h('small', null, 'No flashing impact frames')), switchKnob());
+  const renderCalm = (on: boolean) => calmBtn.setAttribute('aria-checked', String(on));
+  onCalmHits(renderCalm);
+  renderCalm(calmHits());
+  const helpBtn = item({ icon: 'help', label: 'How to play', testid: 'help-btn', onClick: () => hud.toggleHelp() });
+  helpBtn.title = 'How to play';
+
+  const menuPanel = h('div', { class: 'hud-menu', role: 'group', 'aria-label': 'Menu', 'data-testid': 'hud-menu' },
+    roomBtn, galleryBtn, eyesBtn, h('hr', { class: 'hud-menu__rule', 'aria-hidden': 'true' }), muteBtn, calmBtn, helpBtn);
+  const menuBtn = button({ icon: 'more', size: 'icon', variant: 'secondary', aria: 'Menu: room, critters, eyes, sound, help', className: 'hud-bubble hud-menu-btn', testid: 'hud-menu-btn' });
+  const popToggled = () => { top.classList.toggle('has-pop', menu.isOpen); bottom.classList.toggle('has-pop', tricksMenu.isOpen); };
+  const menu = popMenu({ button: menuBtn, panel: menuPanel, side: () => 'below', onToggle: popToggled });
+
   let pickerOpen = false;
   const openRooms = () => {
     if (pickerOpen || app.current !== 'play') return;
     if (toolbox.isOpen) toolbox.close();
+    menu.close();
+    tricksMenu.close();
     pickerOpen = true;
     openRoomPicker(app, () => {});
     // the sheet closes itself; track it so R doesn't stack two
@@ -132,7 +169,7 @@ export function createPlay(app: App): Screen {
     return b;
   });
   const healBtn = h('button', {
-    type: 'button', class: 'btn btn--mint btn--md heal-btn', 'data-testid': 'heal-btn', 'aria-label': 'Fresh one: heal the creature',
+    type: 'button', class: 'btn btn--mint btn--md heal-btn', 'data-testid': 'heal-btn', 'aria-label': 'Fresh one: heal the creature', title: 'Fresh one',
     onClick: () => {
       if (!app.world.avatar) return;
       const before = app.world.damage;
@@ -142,21 +179,20 @@ export function createPlay(app: App): Screen {
     },
   }, icon('heart', 24), h('span', { class: 'btn__label' }, 'Fresh'));
 
-  const tricks = h('nav', { class: 'tricks', 'aria-label': 'Tricks' }, trickBtns);
-  const bottom = h('div', { class: 'play-bottom' }, toolbox.dock, tricks, healBtn);
+  // Tricks: a bubble with a pop-up on phones (it stays open, so you can chain them), a pill on desktop.
+  const tricks = h('nav', { class: 'tricks', 'aria-label': 'Tricks', 'data-testid': 'tricks' }, trickBtns);
+  const tricksBtn = button({ icon: 'sparkle', size: 'icon', variant: 'secondary', aria: 'Tricks: jump, wave, spin', className: 'hud-bubble tricks-btn', testid: 'tricks-btn' });
+  const bottom = h('div', { class: 'play-bottom' }, toolbox.dock, h('span', { class: 'play-bottom__gap' }), tricksBtn, tricks, healBtn);
+  const tricksMenu = popMenu({
+    button: tricksBtn, panel: tricks, closeOnPick: false, onToggle: popToggled,
+    side: () => (getComputedStyle(bottom).flexDirection === 'column' ? 'left' : 'above'),
+  });
+  const idCard = h('div', { class: 'hud-id' }, namePill, hud.meter);
   const top = h('header', { class: 'play-top' },
-    h('div', { class: 'play-top__row' },
-      button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back' }),
-      namePill,
-      h('div', { class: 'play-top__end' },
-        roomBtn,
-        button({ icon: 'grid', size: 'icon', variant: 'secondary', aria: 'Open gallery', onClick: () => app.openGallery(), testid: 'play-gallery' }),
-      ),
-    ),
-    h('div', { class: 'play-top__row play-top__row--meter' },
-      hud.meter,
-      h('div', { class: 'play-side' }, muteBtn, helpBtn),
-    ),
+    button({ icon: 'back', size: 'icon', variant: 'secondary', aria: 'Back to home', onClick: () => app.go('home'), testid: 'play-back', className: 'hud-bubble' }),
+    idCard,
+    menuBtn,
+    menuPanel,
   );
 
   // The room gets everything between the top HUD and the bottom bar (or left of the rail).
@@ -201,12 +237,18 @@ export function createPlay(app: App): Screen {
   let lastAvatar: unknown = null;
   const renderStatus = () => {
     const w = app.world;
-    nameText.textContent = app.creatures.active.name;
+    const name = app.creatures.active.name;
+    if (nameText.textContent !== name) {
+      nameText.textContent = name;
+      namePill.setAttribute('aria-label', `${name}: edit name, grudge and eyes`);
+      namePill.title = `${name} (tap to edit)`;
+    }
     if (w.avatar !== lastAvatar) { lastAvatar = w.avatar; hud.reset(); w.setRound(1); }
     clear(statusBox);
     const live = !!w.avatar;
     bottom.classList.toggle('is-disabled', !live);
-    [...trickBtns, healBtn].forEach((b) => b.setAttribute('aria-disabled', live ? 'false' : 'true'));
+    [...trickBtns, healBtn, tricksBtn].forEach((b) => b.setAttribute('aria-disabled', live ? 'false' : 'true'));
+    if (!live) tricksMenu.close();
     if (w.status === 'booting' && !live) {
       statusBox.appendChild(h('div', { class: 'card loading-card', role: 'status' },
         h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', null, 'Setting up the playroom...')));
@@ -244,6 +286,8 @@ export function createPlay(app: App): Screen {
     stage,
     stageWatch: [top, bottom],
     back() {
+      if (menu.isOpen) { menu.close(true); return true; }
+      if (tricksMenu.isOpen) { tricksMenu.close(true); return true; }
       if (toolbox.isOpen) { toolbox.close(); return true; }
       return false;
     },
@@ -267,6 +311,8 @@ export function createPlay(app: App): Screen {
       }, 700);
     },
     leave() {
+      menu.close();
+      tricksMenu.close();
       window.removeEventListener('keydown', onRoomKey);
       toolbox.detach();
       coach.stop();

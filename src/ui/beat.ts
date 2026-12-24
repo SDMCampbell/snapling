@@ -149,15 +149,17 @@ export interface BeatHud {
 
 export function createBeatHud(app: App): BeatHud {
   // ---- Pulp-o-meter --------------------------------------------------------
-  const nameEl = h('span', { class: 'pulp__name' });
+  // The creature's name is shown once, by the play screen's name button next to this meter.
   const roundEl = h('span', { class: 'pulp__round', hidden: true, 'data-testid': 'round-chip' });
   const pctEl = h('span', { class: 'pulp__pct' }, '0%');
   const fill = h('div', { class: 'pulp__fill' });
   const trail = h('div', { class: 'pulp__trail' });
   const grudgeEl = h('p', { class: 'pulp__grudge' });
   const meter = h('div', { class: 'pulp', 'data-testid': 'pulp-meter', role: 'meter', 'aria-label': 'Pulp-o-meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
-    h('div', { class: 'pulp__head' }, h('span', { class: 'pulp__label' }, 'PULP-O-METER'), nameEl, roundEl, pctEl),
+    h('span', { class: 'pulp__label', 'aria-hidden': 'true' }, 'PULP-O-METER'),
+    roundEl,
     h('div', { class: 'pulp__bar' }, trail, fill, h('div', { class: 'pulp__ticks', 'aria-hidden': 'true' })),
+    pctEl,
     grudgeEl,
   );
 
@@ -171,7 +173,8 @@ export function createBeatHud(app: App): BeatHud {
     chipEls.set(k, el);
     chips.appendChild(el);
   }
-  meter.querySelector('.pulp__head')?.after(chips);
+  // they hang just under the meter, over the room's top edge (so they never resize the HUD)
+  meter.appendChild(chips);
   const renderChips = (st: Readonly<AvatarStatus>) => {
     let any = false;
     for (const k of STATUS_KEYS) {
@@ -219,7 +222,6 @@ export function createBeatHud(app: App): BeatHud {
 
   const renderMeterText = () => {
     const e = app.creatures.active;
-    nameEl.textContent = e.name;
     roundEl.hidden = stats.round < 2;
     roundEl.textContent = `Rd ${stats.round}`;
     roundEl.title = `Round ${stats.round}`;

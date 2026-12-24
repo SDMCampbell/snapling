@@ -15,10 +15,10 @@ have their own sequences. Engine: `src/engine/impact.ts` (`game.impactFrame({ po
 per-tool tuning: `src/hand/tools/impact-tuning.ts`. Safety: never more than 3 flashes (6 big brightness changes) in any
 second, inverted and white-out frames included; mostly black frames, one or two inversions per hit; past the cap a hit
 falls back to fewer light frames, then black frames with line art, then a calm frame. With `prefers-reduced-motion` or
-the **Calmer hits** switch in the help (?) sheet, hits get a short freeze with glowing lines and spikes over the normal
+the **Calmer hits** switch (in the play menu and the How to play card), hits get a short freeze with glowing lines and spikes over the normal
 picture, never an inversion or white-out.
 
-**Rooms** — the door button in the top bar (R on desktop) opens the room picker; the game remembers the last room.
+**Rooms** — "Room" in the play menu (the door in the top bar on desktop, or R) opens the room picker; the game remembers the last room.
 Each room has something to carry the creature into (drop it in or fling it in; a tap never loads one), and Fresh,
 a new creature or a room change cancels a run cleanly:
 - **Playroom**: the circus cannon (and the tin cans).
@@ -29,10 +29,16 @@ a new creature or a room change cancels a run cleanly:
 Room data (palettes, decor, which gadgets) is in `src/room/rooms.ts`, the gadgets in `src/room/attractions.ts`
 (built on `gadget.ts`, with pure timing logic in `sequence.ts`), and their pixel art in `src/room/art.ts`. The picker is in `src/ui/roompicker.ts`.
 
+**Play HUD** — built for small phones: one slim top bar (back · the creature's name with the Pulp-o-meter under it, tap it to
+edit name, grudge and eyes · a ⋯ menu with Room, Critters, Move eyes, Mute sound, Calmer hits and How to play) and a
+slim bottom bar (a toolbox bubble for tool details · a tricks bubble that pops up Jump / Wave / Spin · Fresh). The tool
+belt over the room's floor holds every tool. Pop-ups close on a tap outside or Esc and work from the keyboard
+(`src/ui/popmenu.ts`). On desktop the menu's items, the tricks and the full TOOLS case sit in the bars instead.
+
 **Controls** — mouse: click = punch, drag the creature = grab & throw, hold button & swipe = slap.
 Touch: tap = punch, hold = grab & throw, swipe = slap.
 
-**Eyes** — put the googly eyes anywhere on the creature and pick their size: "Move eyes" on the reveal card, in the name pill's dialog, or in the gallery's ⋯ menu (`src/ui/eyeeditor.ts`; placement math in `src/avatar/eyeplace.ts`).
+**Eyes** — put the googly eyes anywhere on the creature and pick their size: "Move eyes" on the reveal card, in the play menu, in the name card's dialog, or in the gallery's ⋯ menu (`src/ui/eyeeditor.ts`; placement math in `src/avatar/eyeplace.ts`).
 
 The game is **2D**: a side-view room that always fits the screen, and the creature is your photo's cut-out turned into pixel art.
 After taking a photo you get a "Check the cut-out" step with alternative cut-outs and an add/erase brush.

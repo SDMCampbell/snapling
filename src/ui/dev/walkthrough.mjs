@@ -1,6 +1,6 @@
 // UI walkthrough with Playwright + local Chrome. Start a dev server first:
 //   npx vite --port 5183 --strictPort
-//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera|broken|beat|desktop|tools]
+//   node src/ui/dev/walkthrough.mjs [baseUrl] [--mock-capture] [--only=portrait|landscape|camera|broken|beat|desktop|tools|rooms|hud]
 // Screenshots -> tests/out/ui-*.png. Exits 1 on uncaught page errors or failed assertions.
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -24,6 +24,20 @@ const shot = async (page, name) => {
 };
 const expect = (cond, msg) => { if (!cond) { problems.push(msg); console.log('  FAIL', msg); } else console.log('  ok  ', msg); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Press a play-HUD control. On phones the secondary ones live in pop-up menus (the ⋯ menu; the tricks
+ * bubble for act-*), on desktop they sit in the bars: open the menu first when the control isn't showing.
+ */
+async function hudPress(page, testid, { tap = false } = {}) {
+  const sel = `[data-testid=${testid}]`;
+  const press = (s) => (tap ? page.tap(s) : page.click(s));
+  if (!(await page.locator(sel).isVisible())) {
+    await press(testid.startsWith('act-') ? '[data-testid=tricks-btn]' : '[data-testid=hud-menu-btn]');
+    await page.waitForSelector(sel, { state: 'visible', timeout: 3000 });
+    await sleep(250);
+  }
+  await press(sel);
+}
 
 /** A fake capture module: honest-looking progress, then a flat 2D pixel "fox" (size.z === 1). */
 const MOCK_CAPTURE = `
@@ -286,7 +300,7 @@ async function checkLayout(page, label) {
     const frame = box('[data-testid=stage-frame]');
     const hud = screen === 'home'
       ? [box('.screen-home.is-active .home-panel')]
-      : [box('.screen-play.is-active .play-top__row'), box('.screen-play.is-active .play-top__row--meter'), box('.screen-play.is-active .play-bottom')];
+      : [box('.screen-play.is-active .play-top'), box('.screen-play.is-active .hud-id'), box('.screen-play.is-active .play-bottom')];
     const overlap = (a, b) => a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
     const o = { x: 0, y: 0 };
     const app = window.__snapling?.app;
@@ -422,11 +436,15 @@ async function portraitPass(browser) {
   await shot(page, '05-play');
   await checkLayout(page, 'play portrait');
   for (const a of ['jump', 'wave', 'spin']) {
-    await page.click(`[data-testid=act-${a}]`, { force: true }).catch(() => {});
+    await hudPress(page, `act-${a}`);
     await sleep(300);
   }
+  expect(await page.locator('[data-testid=tricks]').isVisible(), 'play: the tricks pop-up stays open between tricks');
   await sleep(800);
   await shot(page, '06-play-actions');
+  await page.keyboard.press('Escape');
+  await sleep(200);
+  expect(!(await page.locator('[data-testid=tricks]').isVisible()), 'play: Esc closes the tricks pop-up');
 
   // Rename via name pill
   await page.click('[data-testid=name-pill]');
@@ -441,8 +459,8 @@ async function portraitPass(browser) {
   // Eyes: name pill -> Move eyes -> drag an eye (touch) -> Done
   await eyesFlow(page, 'P', { touch: true });
 
-  // Gallery
-  await page.click('[data-testid=play-gallery]');
+  // Gallery (in the ⋯ menu on phones)
+  await hudPress(page, 'play-gallery');
   await page.waitForSelector('[data-testid=gallery-grid]');
   await sleep(600);
   await shot(page, '08-gallery');
@@ -628,12 +646,13 @@ async function beatPass(browser) {
   expect(((await page.textContent('[data-testid=coach]')) ?? '').includes('Click Sir Wobbles to punch'), 'beat: coach follows a rename');
   await page.evaluate(() => window.__snapling.app.creatures.rename(window.__snapling.app.creatures.activeId, 'Bean'));
   expect(!(await page.locator('[data-testid=controls-help]').isVisible()), 'beat: no help card over the room on first play');
-  await page.click('[data-testid=help-btn]');
+  await hudPress(page, 'help-btn');
   const helpText = (await page.textContent('[data-testid=controls-help]')) ?? '';
   expect(helpText.includes('Click to punch') && !/look around|drag to look|two fingers/i.test(helpText), 'beat: mouse controls wording (punch/grab/slap only)');
   expect((await page.locator('[data-testid=controls-help] li').count()) === 3, 'beat: three gestures in the help');
   await shot(page, 'beat-01-help');
-  await page.click('[data-testid=help-btn]');
+  await hudPress(page, 'help-btn');
+  expect(!(await page.locator('[data-testid=controls-help]').isVisible()), 'beat: ? again hides the controls');
 
   // Nothing over the creature swallows the pointer; HUD buttons keep a normal pointer cursor.
   const hitTest = await page.evaluate(() => {
@@ -643,7 +662,7 @@ async function beatPass(browser) {
     return {
       body: document.elementFromPoint(o.x, o.y)?.tagName,
       meter: getComputedStyle(document.querySelector('[data-testid=pulp-meter]')).pointerEvents,
-      muteCursor: getComputedStyle(document.querySelector('[data-testid=mute-btn]')).cursor,
+      muteCursor: [...document.querySelectorAll('[data-testid=hud-menu-btn], [data-testid=tricks-btn], [data-testid=heal-btn], [data-testid=name-pill], [data-testid=mute-btn]')].map((b) => getComputedStyle(b).cursor).find((c) => c !== 'pointer') ?? 'pointer',
     };
   });
   expect(hitTest.body === 'CANVAS', `beat: pointer over creature reaches the canvas (${hitTest.body})`);
@@ -675,10 +694,12 @@ async function beatPass(browser) {
   expect(!(await page.locator('[data-testid=combo]').evaluate((e) => e.classList.contains('is-on'))), 'beat: combo resets after 1.5 s');
 
   // Mute toggles and persists.
-  await page.click('[data-testid=mute-btn]');
+  await hudPress(page, 'mute-btn');
   const muted = await page.evaluate(() => [document.querySelector('[data-testid=mute-btn]').getAttribute('aria-pressed'), localStorage.getItem('snapling.muted')]);
   expect(muted[0] === 'true' && muted[1] === '1', 'beat: mute toggles + persists');
-  await page.click('[data-testid=mute-btn]');
+  await hudPress(page, 'mute-btn');
+  expect(await page.evaluate(() => document.querySelector('[data-testid=mute-btn]').getAttribute('aria-pressed')) === 'false', 'beat: mute toggles back');
+  await page.keyboard.press('Escape');
 
   // Grudge via name pill.
   await page.click('[data-testid=name-pill]');
@@ -722,7 +743,7 @@ async function beatPass(browser) {
   expect(dmg > 0 && healed === 0, `beat: heal button (${dmg.toFixed(2)} -> ${healed})`);
 
   // Help button toggles; grudge persists across reload.
-  await page.click('[data-testid=help-btn]');
+  await hudPress(page, 'help-btn');
   expect(await page.locator('[data-testid=controls-help]').isVisible(), 'beat: ? shows controls again');
   // "Reload": a fresh page in the same browser profile (same IndexedDB + localStorage).
   await page.close();
@@ -745,7 +766,7 @@ async function beatPass(browser) {
   await t.page.evaluate(() => { window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push({ kind: r.kind, ko: r.ko })); });
   await sleep(2200);
   expect(((await t.page.textContent('[data-testid=coach]')) ?? '').includes('Tap Bean to punch'), 'beat: touch coach wording');
-  await t.page.click('[data-testid=help-btn]');
+  await hudPress(t.page, 'help-btn', { tap: true });
   const tHelp = (await t.page.textContent('[data-testid=controls-help]')) ?? '';
   expect(tHelp.includes('Tap to punch') && !/two fingers|look around/i.test(tHelp), 'beat: touch controls wording (no look-around)');
   await shot(t.page, 'beat-06-landscape-help');
@@ -986,13 +1007,14 @@ async function toolsPass(browser) {
     }
     await sleep(700);
   }
-  // Quick swap: the chip, then long-press.
+  // Quick swap. Phones: the belt holds every tool, so the chip makes way for it (the chip itself is
+  // checked on desktop below); long-press on the toolbox bubble still swaps back.
   const t0 = await page.evaluate(() => window.__snapling.app.world.tool);
-  expect(await page.locator('[data-testid=tool-last]').isVisible(), 'tools: last-tool chip visible');
-  await page.click('[data-testid=tool-last]');
+  expect(!(await page.locator('[data-testid=tool-last]').isVisible()) && await page.locator('[data-testid=tool-belt]').isVisible(), 'tools: phones swap tools on the belt (no quick-swap chip)');
+  await page.click('[data-testid=belt-tool][data-tool=pan]');
   await sleep(250);
   const t1 = await page.evaluate(() => window.__snapling.app.world.tool);
-  expect(t1 !== t0, `tools: quick-swap chip (${t0} -> ${t1})`);
+  expect(t1 === 'pan' && t1 !== t0, `tools: one tap on the belt (${t0} -> ${t1})`);
   const bb = await page.locator('[data-testid=toolbox-btn]').boundingBox();
   await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
   await page.mouse.down(); await sleep(650); await page.mouse.up();
@@ -1010,7 +1032,7 @@ async function toolsPass(browser) {
   await page.keyboard.press('Escape');
   await sleep(350);
   expect(await page.locator('.toolbox').isHidden(), 'tools: Esc closes the toolbox');
-  await page.click('[data-testid=help-btn]');
+  await hudPress(page, 'help-btn');
   await sleep(300);
   const helpTool = (await page.textContent('[data-testid=help-tool]').catch(() => '')) ?? '';
   expect(helpTool.length > 3, `tools: help lists the current tool ("${helpTool.slice(0, 50)}")`);
@@ -1022,7 +1044,21 @@ async function toolsPass(browser) {
   const dp = await d.newPage();
   dp.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
   await toolsSetup(dp);
+  await pickTool(dp, 'boxing');
+  await sleep(300);
   await pickTool(dp, 'taser');
+  await sleep(300);
+  expect(await dp.locator('[data-testid=tool-last]').isVisible(), 'tools: last-tool chip visible (desktop)');
+  await dp.click('[data-testid=tool-last]');
+  await sleep(250);
+  const dSwap = await dp.evaluate(() => window.__snapling.app.world.tool);
+  expect(dSwap === 'boxing', `tools: quick-swap chip (taser -> ${dSwap})`);
+  const dbb = await dp.locator('[data-testid=toolbox-btn]').boundingBox();
+  await dp.mouse.move(dbb.x + dbb.width / 2, dbb.y + dbb.height / 2);
+  await dp.mouse.down(); await sleep(650); await dp.mouse.up();
+  await sleep(250);
+  const dLong = await dp.evaluate(() => ({ tool: window.__snapling.app.world.tool, open: !document.querySelector('.toolbox').hidden }));
+  expect(dLong.tool === 'taser' && !dLong.open, `tools: long-press swaps back without opening (desktop, boxing -> ${dLong.tool})`);
   await dp.click('[data-testid=toolbox-btn]');
   await dp.waitForSelector('.toolbox.is-open');
   await sleep(800);
@@ -1141,7 +1177,7 @@ async function carryInto(page, cdp, id, { checkHeld = false } = {}) {
 }
 
 async function switchRoomByPicker(page, id, { touch }) {
-  if (touch) await page.tap('[data-testid=room-btn]'); else await page.click('[data-testid=room-btn]');
+  await hudPress(page, 'room-btn', { tap: touch });
   await page.waitForSelector('[data-testid=room-grid]', { timeout: 4000 });
   await sleep(350);
   if (touch) await page.tap(`[data-testid=room-${id}]`); else await page.click(`[data-testid=room-${id}]`);
@@ -1183,7 +1219,7 @@ async function roomsPhone(browser) {
   {
     const { ctx, page, cdp } = await roomsSetup(browser, 'phone');
     expect(await page.evaluate(() => window.__snapling.app.world.room) === 'playroom', 'rooms: the first room is the playroom');
-    await page.tap('[data-testid=room-btn]');
+    await hudPress(page, 'room-btn', { tap: true });
     await page.waitForSelector('[data-testid=room-grid]', { timeout: 4000 }).catch(() => {});
     await sleep(500);
     const cards = await page.locator('.room-card').count();
@@ -1284,6 +1320,191 @@ async function roomsDesk(browser) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// The play HUD on small phones: one slim top bar + a slim bottom bar, secondary controls in
+// pop-up menus from icon bubbles (thumb-sized, tap-outside / Esc to close, keyboard + screen reader).
+// ---------------------------------------------------------------------------
+async function hudPass(browser) {
+  console.log('\n== Play HUD (small phones, touch)');
+  // the room's share of the screen on phones (before the slim HUD: 291 px of 548, 413 of 670, 303 of 390)
+  const MIN_ROOM = { '375x548': 400, '390x670': 520, '360x640': 490, '844x390': 315 };
+  for (const [w, hgt] of [[375, 548], [390, 670], [360, 640], [844, 390]]) {
+    const label = `${w}x${hgt}`;
+    const { ctx, page } = await newPage(browser, { width: w, height: hgt });
+    await page.goto(base);
+    await page.waitForSelector('.screen-home.is-active');
+    await page.waitForFunction(() => document.body.dataset.world !== 'booting', null, { timeout: 40000 }).catch(() => {});
+    await page.click('[data-testid=play-btn]');
+    await page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
+    await sleep(2200);
+    const r = await checkLayout(page, `hud ${label}`);
+    const roomH = r.frame ? Math.round(r.frame.b - r.frame.t) : 0;
+    expect(roomH >= MIN_ROOM[label], `hud ${label}: the room gets the height (${roomH} px, at least ${MIN_ROOM[label]})`);
+    // first play: the coach tip is slim, sits in the room, and lets a punch through
+    const coach = await page.evaluate(() => {
+      const p = document.querySelector('[data-testid=coach]'); const b = p.getBoundingClientRect();
+      const f = document.querySelector('[data-testid=stage-frame]').getBoundingClientRect();
+      const t = document.querySelector('.coach__text').getBoundingClientRect();
+      return { h: Math.round(b.height), inRoom: b.top >= f.top - 1, through: document.elementFromPoint(t.left + 4, t.top + t.height / 2)?.tagName };
+    });
+    expect(coach.h <= 48 && coach.inRoom, `hud ${label}: the coach tip is slim and inside the room (${coach.h} px)`);
+    expect(coach.through === 'CANVAS', `hud ${label}: the coach tip doesn't block the room (${coach.through})`);
+    await shot(page, `hud-${label}-1`);
+    // the bubbles: all visible, thumb-sized, nothing redundant
+    const bubbles = await page.evaluate(() => ['play-back', 'name-pill', 'hud-menu-btn', 'toolbox-btn', 'tricks-btn', 'heal-btn'].map((id) => {
+      const e = document.querySelector(`[data-testid=${id}]`); const b = e?.getBoundingClientRect();
+      const box = id === 'name-pill' ? e.closest('.hud-id').getBoundingClientRect() : b;
+      return { id, vis: !!e && e.offsetParent !== null && b.width > 0, w: Math.round(box.width), h: Math.round(box.height) };
+    }));
+    const small = bubbles.filter((b) => !b.vis || b.w < 44 || b.h < 44);
+    expect(!small.length, `hud ${label}: every HUD bubble showing and at least 44 px (${JSON.stringify(small.length ? small : bubbles.map((b) => `${b.id} ${b.w}x${b.h}`))})`);
+    expect(!(await page.locator('[data-testid=tool-last]').isVisible()) && await page.locator('[data-testid=tool-belt]').isVisible(), `hud ${label}: the belt holds the tools (no TOOLS case chip)`);
+    const nameOnce = await page.evaluate(() => {
+      const name = window.__snapling.app.creatures.active.name;
+      const walk = document.createTreeWalker(document.querySelector('.screen-play'), NodeFilter.SHOW_TEXT);
+      let n = 0;
+      while (walk.nextNode()) { const t = walk.currentNode; if (t.textContent.trim() === name && t.parentElement.offsetParent && !t.parentElement.closest('.coach, .bubble')) n++; }
+      return n;
+    });
+    expect(nameOnce === 1, `hud ${label}: the name is shown once (${nameOnce})`);
+
+    // ⋯ menu: opens anchored under its bubble, focus moves in, items thumb-sized, tap outside closes
+    await page.tap('[data-testid=hud-menu-btn]');
+    await sleep(350);
+    const m = await page.evaluate(() => {
+      const btn = document.querySelector('[data-testid=hud-menu-btn]'), menu = document.querySelector('[data-testid=hud-menu]');
+      const b = btn.getBoundingClientRect(), p = menu.getBoundingClientRect();
+      return {
+        exp: btn.getAttribute('aria-expanded'), ctrl: btn.getAttribute('aria-controls') === menu.id, focus: document.activeElement?.dataset.testid,
+        near: p.top >= b.bottom - 2 && p.top - b.bottom < 24 && p.right <= innerWidth && p.bottom <= innerHeight && p.left >= 0,
+        items: [...menu.querySelectorAll('button')].filter((e) => e.offsetParent).map((e) => ({ id: e.dataset.testid, h: Math.round(e.getBoundingClientRect().height) })),
+      };
+    });
+    expect(m.exp === 'true' && m.ctrl, `hud ${label}: the menu bubble says it's expanded`);
+    expect(m.near, `hud ${label}: the menu pops up next to its bubble, on screen`);
+    expect(m.focus === 'room-btn', `hud ${label}: focus moves into the menu (${m.focus})`);
+    const ids = m.items.map((i) => i.id);
+    expect(['room-btn', 'play-gallery', 'menu-eyes', 'mute-btn', 'menu-calm', 'help-btn'].every((i) => ids.includes(i)), `hud ${label}: the menu has room, critters, eyes, sound, calmer hits, help (${ids.join(', ')})`);
+    expect(m.items.every((i) => i.h >= 44), `hud ${label}: menu items are thumb-sized (${m.items.map((i) => i.h).join(', ')})`);
+    await shot(page, `hud-${label}-2-menu`);
+    // Calmer hits: the menu switch and the help card's switch are one setting
+    await page.tap('[data-testid=menu-calm]');
+    await sleep(150);
+    const calm = await page.evaluate(() => ({ menu: document.querySelector('[data-testid=menu-calm]').getAttribute('aria-checked'), pref: localStorage.getItem('snapling.calmHits'), open: document.querySelector('[data-testid=hud-menu]').classList.contains('is-open') }));
+    expect(calm.menu === 'true' && calm.pref === '1' && calm.open, `hud ${label}: Calmer hits from the menu (stays open to see it) ${JSON.stringify(calm)}`);
+    await page.tap('[data-testid=menu-calm]');
+    // tap the room: closes, and doesn't leave focus inside a hidden menu
+    const f = r.frame;
+    await page.touchscreen.tap(f.l + 30, f.t + (f.b - f.t) * 0.35);
+    await sleep(250);
+    expect(await page.evaluate(() => !document.querySelector('[data-testid=hud-menu]').classList.contains('is-open') && document.querySelector('[data-testid=hud-menu-btn]').getAttribute('aria-expanded') === 'false'), `hud ${label}: a tap outside closes the menu`);
+    // each item does its job
+    await hudPress(page, 'menu-eyes', { tap: true });
+    expect(await page.waitForSelector('[data-testid=eye-editor]', { timeout: 4000 }).then(() => true).catch(() => false), `hud ${label}: Move eyes opens the eye editor`);
+    await page.keyboard.press('Escape');
+    await sleep(500);
+    await hudPress(page, 'play-gallery', { tap: true });
+    expect(await page.waitForSelector('[data-testid=gallery-grid]', { timeout: 4000 }).then(() => true).catch(() => false), `hud ${label}: Critters opens the gallery`);
+    await page.keyboard.press('Escape');
+    await sleep(400);
+    await hudPress(page, 'room-btn', { tap: true });
+    expect(await page.waitForSelector('[data-testid=room-grid]', { timeout: 4000 }).then(() => true).catch(() => false), `hud ${label}: the room picker opens from the menu`);
+    await page.keyboard.press('Escape');
+    await sleep(400);
+    expect(await page.evaluate(() => document.activeElement?.dataset.testid) === 'hud-menu-btn', `hud ${label}: closing the picker gives focus back to the menu bubble`);
+    await hudPress(page, 'help-btn', { tap: true });
+    await sleep(200);
+    expect(await page.locator('[data-testid=controls-help]').isVisible(), `hud ${label}: How to play shows the controls`);
+    await hudPress(page, 'help-btn', { tap: true });
+
+    // tricks bubble: pop-up next to it, stays open for a combo of tricks, tap outside closes
+    await page.tap('[data-testid=tricks-btn]');
+    await sleep(350);
+    const tr = await page.evaluate(() => {
+      const b = document.querySelector('[data-testid=tricks-btn]').getBoundingClientRect(), p = document.querySelector('[data-testid=tricks]').getBoundingClientRect();
+      return { near: Math.min(Math.abs(p.bottom - b.top), Math.abs(p.right - b.left)) < 24 && p.left >= 0 && p.top >= 0 && p.right <= innerWidth, sizes: [...document.querySelectorAll('.trick')].map((e) => Math.round(Math.min(e.offsetWidth, e.offsetHeight))) };
+    });
+    expect(tr.near && tr.sizes.every((s2) => s2 >= 44), `hud ${label}: the tricks pop up by their bubble, thumb-sized (${tr.sizes.join(', ')})`);
+    await shot(page, `hud-${label}-3-tricks`);
+    for (const a of ['jump', 'wave']) { await page.tap(`[data-testid=act-${a}]`); await sleep(250); }
+    expect(await page.locator('[data-testid=tricks]').isVisible(), `hud ${label}: the tricks stay up between tricks`);
+    await page.touchscreen.tap(f.l + 30, f.t + (f.b - f.t) * 0.35);
+    await sleep(250);
+    expect(!(await page.locator('[data-testid=tricks]').isVisible()), `hud ${label}: a tap outside closes the tricks`);
+    // heal and the toolbox bubble stay one tap away
+    await page.tap('[data-testid=toolbox-btn]');
+    expect(await page.waitForSelector('.toolbox.is-open', { timeout: 3000 }).then(() => true).catch(() => false), `hud ${label}: the toolbox bubble opens the toolbox (tool details)`);
+    await page.tap('[data-testid=toolbox-close]');
+    await sleep(400);
+    await ctx.close();
+  }
+
+  console.log('\n== Play HUD (keyboard, 390x670)');
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 670 }, deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
+    await page.addInitScript(() => { localStorage.setItem('snapling.coachDone', '1'); localStorage.setItem('snapling.helpSeen', '1'); });
+    await page.goto(base);
+    await page.waitForSelector('.screen-home.is-active');
+    await page.click('[data-testid=play-btn]');
+    await page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
+    await sleep(1500);
+    await page.focus('[data-testid=hud-menu-btn]');
+    await page.keyboard.press('Enter');
+    await sleep(200);
+    let k = await page.evaluate(() => document.activeElement?.dataset.testid);
+    expect(k === 'room-btn', `hud keys: Enter opens the menu with focus on its first item (${k})`);
+    await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+    k = await page.evaluate(() => document.activeElement?.dataset.testid);
+    expect(k === 'menu-eyes', `hud keys: arrow keys move through the menu (${k})`);
+    await page.keyboard.press('End');
+    expect(await page.evaluate(() => document.activeElement?.dataset.testid) === 'help-btn', 'hud keys: End goes to the last item');
+    await page.keyboard.press('Escape');
+    await sleep(150);
+    k = await page.evaluate(() => ({ f: document.activeElement?.dataset.testid, open: document.querySelector('[data-testid=hud-menu]').classList.contains('is-open') }));
+    expect(k.f === 'hud-menu-btn' && !k.open, `hud keys: Esc closes the menu and focus returns to its bubble (${JSON.stringify(k)})`);
+    await page.keyboard.press('Space');
+    await sleep(150);
+    await page.keyboard.press('Shift+Tab'); // from the first item back to its bubble: still open
+    const still = await page.evaluate(() => document.querySelector('[data-testid=hud-menu]').classList.contains('is-open'));
+    await page.keyboard.press('Shift+Tab'); // and on to the name: focus has left, so it closes
+    await sleep(150);
+    expect(still && !(await page.evaluate(() => document.querySelector('[data-testid=hud-menu]').classList.contains('is-open'))), 'hud keys: the menu closes when focus leaves it');
+    // tricks by keyboard
+    await page.focus('[data-testid=tricks-btn]');
+    await page.keyboard.press('Enter');
+    await sleep(200);
+    expect(await page.evaluate(() => document.activeElement?.dataset.testid) === 'act-jump', 'hud keys: the tricks pop-up takes focus');
+    await page.keyboard.press('Escape');
+    await sleep(150);
+    expect(await page.evaluate(() => document.activeElement?.dataset.testid) === 'tricks-btn', 'hud keys: Esc returns focus to the tricks bubble');
+    await ctx.close();
+  }
+
+  console.log('\n== Play HUD (desktop 1280x800: everything in the bars)');
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => { problems.push(`pageerror: ${e.message}`); console.log('  PAGEERROR', e.message); });
+    await page.addInitScript(() => { localStorage.setItem('snapling.coachDone', '1'); localStorage.setItem('snapling.helpSeen', '1'); });
+    await page.goto(base);
+    await page.waitForSelector('.screen-home.is-active');
+    await page.click('[data-testid=play-btn]');
+    await page.waitForFunction(() => !!window.__snapling?.app.world.avatar, null, { timeout: 20000 });
+    await sleep(1500);
+    const d = await page.evaluate(() => {
+      const vis = (id) => { const e = document.querySelector(`[data-testid=${id}]`); return !!e && e.offsetParent !== null; };
+      return { inline: ['room-btn', 'play-gallery', 'menu-eyes', 'mute-btn', 'help-btn', 'act-jump', 'act-wave', 'act-spin', 'heal-btn', 'toolbox-btn'].filter((i) => !vis(i)), bubbles: ['hud-menu-btn', 'tricks-btn'].filter(vis) };
+    });
+    expect(!d.inline.length && !d.bubbles.length, `hud desktop: room, critters, eyes, sound, help, tricks, Fresh and Tools in the bars, no menu bubbles (${JSON.stringify(d)})`);
+    const roomH = await page.evaluate(() => Math.round(document.querySelector('[data-testid=stage-frame]').getBoundingClientRect().height));
+    expect(roomH >= 626, `hud desktop: the room is no shorter than before (${roomH} px)`);
+    await checkLayout(page, 'hud desktop');
+    await ctx.close();
+  }
+}
+
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   if (!only || only === 'portrait') await portraitPass(browser);
@@ -1293,6 +1514,7 @@ try {
   if (!only || only === 'desktop') await desktopPass(browser);
   if (!only || only === 'tools') await toolsPass(browser);
   if (!only || only === 'rooms') await roomsPass(browser);
+  if (!only || only === 'hud') await hudPass(browser);
 } finally {
   await browser.close();
 }

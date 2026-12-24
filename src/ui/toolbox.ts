@@ -1,6 +1,7 @@
 /**
  * The toolbox: a chunky button in the play HUD (showing the equipped tool), a quick-swap chip for
- * the previous tool (long-press the button does the same), and the toolbox itself: a bottom sheet in
+ * the previous tool (long-press the button does the same) — on phones, where the tool belt holds every
+ * tool, just a small toolbox bubble (tool details) — and the toolbox itself: a bottom sheet in
  * portrait, a side panel on landscape/desktop, whose lid flips open onto a grid of tool cards.
  *
  * While open, a scrim sits over the room so the hand can't hit anything, but the room keeps
@@ -59,6 +60,8 @@ export function createToolbox(app: App): Toolbox {
   h('span', { class: 'toolbox-btn__handle', 'aria-hidden': 'true' }),
   h('span', { class: 'toolbox-btn__window' }, btnIco),
   h('span', { class: 'toolbox-btn__label' }, 'Tools'),
+  // phones, where the tool belt already holds every tool: a small bubble with a toolbox on it
+  h('span', { class: 'toolbox-btn__ico', 'aria-hidden': 'true' }, icon('toolbox', 26)),
   keyHint);
   const lastIco = toolIcon('hand', 26);
   const lastChip = h('button', {
