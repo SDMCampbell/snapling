@@ -1205,6 +1205,91 @@ async function runGadget(page, cdp, id, label, opts = {}) {
   await page.waitForFunction((id) => window.__gadget.some((e) => e.g === id && e.p === 'done'), id, { timeout: 5000 }).catch(() => {});
 }
 
+/** The training room's readout: where it sits (clear of the HUD, the belt, the combo and the creature) and what it says. */
+const trainingInfo = (page) => page.evaluate(() => {
+  const box = (sel) => { const e = document.querySelector(sel); if (!e || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+  const overlap = (a, b) => !!a && !!b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+  const panel = box('[data-testid=training]');
+  const o = { x: 0, y: 0 };
+  const hasBody = window.__snapling.app.world.bodyScreenPos(o);
+  const txt = (id) => document.querySelector(`[data-testid=${id}]`)?.textContent ?? '';
+  return {
+    panel, shown: !!panel,
+    hud: ['.play-top', '.play-bottom', '[data-testid=tool-belt]', '[data-testid=stage-frame]'].map((s) => ({ s, hit: s.includes('frame') ? !!panel && !!box(s) && (panel.l < box(s).l || panel.t < box(s).t) : overlap(panel, box(s)) })).filter((x) => x.hit).map((x) => x.s),
+    onBody: !!panel && hasBody && o.x >= panel.l && o.x <= panel.r && o.y >= panel.t && o.y <= panel.b,
+    hit: txt('training-hit'), str: txt('training-str'), combo: txt('training-combo'), comboDmg: txt('training-combo-dmg'), total: txt('training-total'), hits: txt('training-hits'),
+    min: document.querySelector('[data-testid=training]')?.classList.contains('is-min') ?? false,
+  };
+});
+
+/** Fling the creature hard at a side wall; it must stay inside the room (the walls stop it like everywhere else). */
+async function flingAtWall(page, cdp, side) {
+  const b = await bodyScreen(page);
+  if (!b) return null;
+  const vw = await page.evaluate(() => innerWidth);
+  const x1 = side < 0 ? 4 : vw - 4;
+  if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [b] });
+  else { await page.mouse.move(b.x, b.y); await page.mouse.down(); }
+  await sleep(450);
+  for (let i = 1; i <= 5; i++) {
+    const p = { x: b.x + (x1 - b.x) * i / 5, y: b.y - 30 * i / 5 };
+    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] }); else await page.mouse.move(p.x, p.y);
+    await sleep(16);
+  }
+  if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await page.mouse.up();
+  // sample the creature's centre for a while: never past a wall
+  return page.evaluate(async () => {
+    const w = window.__snapling.app.world, rb = w.game.roomBounds;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity;
+    for (let i = 0; i < 40; i++) {
+      const p = w.avatar.position;
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y);
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    return { inside: minX > rb.left && maxX < rb.right && minY > rb.floor - 0.05, minX, maxX, left: rb.left, right: rb.right };
+  });
+}
+
+/** The training room: the readout counts a combo and resets, collapses to a tab, no gadgets, walls hold. */
+async function trainingCheck(page, cdp, label, { touch }) {
+  expect(await switchRoomByPicker(page, 'training', { touch }) === 'training', `rooms ${label}: picker -> training room`);
+  await page.evaluate(() => { window.__snapling.app.world.heal(); window.__snapling.app.world.game.setTool('hand'); });
+  await sleep(1200);
+  expect(await page.evaluate(() => window.__snapling.app.world.attractions().length) === 0 && !(await page.evaluate(() => window.__snapling.app.world.attractionScreenPos({ x: 0, y: 0 }))), `rooms ${label}: the training room has nothing in it`);
+  expect(!(await page.locator('.coach.coach--hint').isVisible().catch(() => false)), `rooms ${label}: no room tip in the training room`);
+  let t = await trainingInfo(page);
+  expect(t.shown && !t.hud.length && !t.onBody, `rooms ${label}: the training readout shows, clear of the HUD and the creature (${JSON.stringify({ hud: t.hud, onBody: t.onBody })})`);
+  expect(t.total === '0.0%' && t.hits === '0 hits', `rooms ${label}: the readout starts at zero (${t.total}, ${t.hits})`);
+  for (let i = 0; i < 4; i++) {
+    const b = await bodyScreen(page);
+    if (touch) await page.touchscreen.tap(b.x, b.y); else await page.mouse.click(b.x, b.y);
+    await sleep(230);
+  }
+  await sleep(120);
+  t = await trainingInfo(page);
+  await shot(page, `R-training-${label}`);
+  const hud = await page.evaluate(() => window.__snapling.app.world.damage);
+  expect(+t.combo >= 2 && /%$/.test(t.comboDmg) && parseFloat(t.total) > 0 && /^\d+ hits$/.test(t.hits) && /^str \d+$/.test(t.str), `rooms ${label}: the readout counts the combo (${JSON.stringify(t)})`);
+  expect(Math.abs(parseFloat(t.total) - hud * 100) < 1, `rooms ${label}: its total matches the Pulp-o-meter (${t.total} vs ${(hud * 100).toFixed(1)}%)`);
+  expect(!t.hud.length && !t.onBody, `rooms ${label}: the readout stays clear during the combo`);
+  if (touch) await page.tap('[data-testid=training-reset]'); else await page.click('[data-testid=training-reset]');
+  t = await trainingInfo(page);
+  expect(t.total === '0.0%' && t.hits === '0 hits' && t.hit === '–', `rooms ${label}: reset zeroes the readout (${t.total}, ${t.hits}, ${t.hit})`);
+  if (touch) await page.tap('[data-testid=training-toggle]'); else await page.click('[data-testid=training-toggle]');
+  t = await trainingInfo(page);
+  const minPref = await page.evaluate(() => localStorage.getItem('snapling.trainingPanel'));
+  expect(t.min && t.panel && t.panel.r - t.panel.l < 120 && minPref === 'min' && !(await page.locator('[data-testid=training-total]').isVisible()), `rooms ${label}: the readout folds to a small tab (${t.panel && Math.round(t.panel.r - t.panel.l)} px)`);
+  if (touch) await page.tap('[data-testid=training-toggle]'); else await page.click('[data-testid=training-toggle]');
+  expect(!(await trainingInfo(page)).min, `rooms ${label}: and opens again`);
+  for (const side of [-1, 1]) {
+    await page.evaluate(() => window.__snapling.app.world.heal()); await sleep(900);
+    const r = await flingAtWall(page, cdp, side);
+    expect(!!r && r.inside, `rooms ${label}: a fling at the ${side < 0 ? 'left' : 'right'} wall stays in the room (${r && `${r.minX.toFixed(2)}..${r.maxX.toFixed(2)} in ${r.left.toFixed(2)}..${r.right.toFixed(2)}`})`);
+  }
+  await sleep(800);
+  await checkLayout(page, `rooms training ${label}`);
+}
+
 async function roomsPass(browser) {
   // a thrown step (a timeout) is reported as a problem with its message, and the other half still runs
   const guarded = async (label, fn) => {
@@ -1223,7 +1308,8 @@ async function roomsPhone(browser) {
     await page.waitForSelector('[data-testid=room-grid]', { timeout: 4000 }).catch(() => {});
     await sleep(500);
     const cards = await page.locator('.room-card').count();
-    expect(cards === 4, `rooms: the picker shows every room (${cards})`);
+    expect(cards === 5, `rooms: the picker shows every room (${cards})`);
+    expect(await page.locator('.room-card').nth(4).getAttribute('data-room') === 'training', 'rooms: the training room comes after the other four');
     expect(await page.locator('[data-testid=room-playroom]').getAttribute('aria-pressed') === 'true', 'rooms: the picker marks the room you are in');
     const fit = await page.evaluate(() => [...document.querySelectorAll('.room-card')].every((c) => { const r = c.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5 && r.width >= 140; }));
     expect(fit, 'rooms: the room cards fit the phone');
@@ -1258,6 +1344,7 @@ async function roomsPhone(browser) {
       expect(ev.includes('cancel') && !ev.includes('payoff'), `rooms: Fresh mid-press cancels it (${ev.join(',')})`);
       expect(st.vis && !st.stowed && st.flat < 0.05, `rooms: after Fresh the creature is out and unhurt (${JSON.stringify(st)})`);
     } else expect(false, 'rooms: could not load the press for the Fresh check');
+    await trainingCheck(page, cdp, 'phone', { touch: true });
     // a room switch mid-run (the washer, with the creature hidden inside)
     expect(await switchRoomByPicker(page, 'laundromat', { touch: true }) === 'laundromat', 'rooms: picker -> laundromat');
     await page.evaluate(() => { window.__snapling.app.world.heal(); window.__gadget = []; }); await sleep(900);
@@ -1310,6 +1397,30 @@ async function roomsDesk(browser) {
     await page.evaluate(() => window.__snapling.app.world.setRoom('garage')); await sleep(1000);
     await runGadget(page, null, 'press', 'desk');
     await checkLayout(page, 'rooms garage desktop');
+    await trainingCheck(page, null, 'desk', { touch: false });
+    // every tool works in the training room (a click, a fast swipe across, and a hold for the hold tools)
+    {
+      const tools = await page.evaluate(() => window.__snapling.app.world.tools.map((t) => t.id));
+      const missed = [];
+      for (const id of tools) {
+        await page.evaluate((id) => { window.__snapling.app.world.heal(); window.__snapling.app.world.game.setTool(id); window.__hits = []; window.__snapling.app.world.onHit((r) => window.__hits.push(r.tool)); }, id);
+        await sleep(1300);
+        let b = await bodyScreen(page);
+        await page.mouse.click(b.x, b.y); await sleep(700);
+        b = await bodyScreen(page);
+        await page.mouse.move(b.x - 150, b.y); await page.mouse.down();
+        for (let i = 1; i <= 8; i++) { await page.mouse.move(b.x - 150 + 300 * i / 8, b.y); await sleep(16); }
+        await page.mouse.up(); await sleep(700);
+        b = await bodyScreen(page);
+        await page.mouse.move(b.x, b.y); await page.mouse.down();
+        for (let i = 0; i < 14; i++) { await page.mouse.move(b.x + Math.sin(i * 1.3) * 25, b.y + Math.cos(i * 1.7) * 10); await sleep(50); }
+        await page.mouse.up(); await sleep(500);
+        const n = await page.evaluate((id) => window.__hits.filter((t) => t === id).length, id);
+        if (!n) missed.push(id);
+      }
+      expect(!missed.length, `rooms: every tool lands in the training room (${missed.length ? `missed: ${missed.join(', ')}` : tools.length + ' tools'})`);
+      await page.evaluate(() => window.__snapling.app.world.game.setTool('hand'));
+    }
     // and back home: the cannon still works in the playroom
     await page.evaluate(() => window.__snapling.app.world.setRoom('playroom')); await sleep(1000);
     await page.evaluate(() => { window.__snapling.app.world.heal(); window.__gadget = []; }); await sleep(900);
@@ -1436,6 +1547,15 @@ async function hudPass(browser) {
     expect(await page.waitForSelector('.toolbox.is-open', { timeout: 3000 }).then(() => true).catch(() => false), `hud ${label}: the toolbox bubble opens the toolbox (tool details)`);
     await page.tap('[data-testid=toolbox-close]');
     await sleep(400);
+    // the training room's readout on this phone: clear of the bars, the belt, the combo and the creature, also mid-combo
+    await page.evaluate(() => window.__snapling.app.world.setRoom('training'));
+    await sleep(1400);
+    for (let i = 0; i < 4; i++) { const b = await bodyScreen(page); if (b) await page.touchscreen.tap(b.x, b.y); await sleep(230); }
+    const tr2 = await trainingInfo(page);
+    const comboBox = await page.evaluate(() => { const e = document.querySelector('[data-testid=combo]'); const b = e.getBoundingClientRect(); return e.classList.contains('is-on') ? { l: b.left, t: b.top, r: b.right, b: b.bottom } : null; });
+    const onCombo = !!comboBox && !!tr2.panel && tr2.panel.l < comboBox.r && comboBox.l < tr2.panel.r && tr2.panel.t < comboBox.b && comboBox.t < tr2.panel.b;
+    expect(tr2.shown && !tr2.hud.length && !tr2.onBody && !onCombo && +tr2.combo >= 2, `hud ${label}: the training readout fits, clear of the HUD, the combo and the creature (${JSON.stringify({ hud: tr2.hud, onBody: tr2.onBody, onCombo, combo: tr2.combo, w: tr2.panel && Math.round(tr2.panel.r - tr2.panel.l), h: tr2.panel && Math.round(tr2.panel.b - tr2.panel.t) })})`);
+    await shot(page, `hud-${label}-4-training`);
     await ctx.close();
   }
 

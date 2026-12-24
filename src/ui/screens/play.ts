@@ -23,6 +23,7 @@ import { createToolbox } from '../toolbox';
 import { createCoach } from '../coach';
 import { createFightFx } from '../fight';
 import { openRoomPicker } from '../roompicker';
+import { createTrainingPanel } from '../training';
 import { roomDef, type AttractionId } from '../../room/rooms';
 
 const TRICKS: { id: AvatarAction; label: string; icon: IconName }[] = [
@@ -44,6 +45,7 @@ export function createPlay(app: App): Screen {
     minTop: () => app.stageBox.top + 6,
   });
   const hud = createBeatHud(app);
+  const training = createTrainingPanel(app, hud);
   const fight = createFightFx(app, bubble);
   const COMEBACKS = ["I'm back! That was a warm-up.", "Round {n}? I've been training!", 'Ha! Missed me?', 'Again? Fine. Bring it!', "Didn't even hurt. Much."];
   hud.onRound((n) => app.world.setRound(n));
@@ -156,7 +158,7 @@ export function createPlay(app: App): Screen {
     const def = roomDef(id);
     setTimeout(() => {
       if (app.current !== 'play') return;
-      bubble.say(id === 'playroom' ? 'Home sweet home.' : `The ${def.name.toLowerCase()}? Why?`, 2000, { mood: 'curious' });
+      bubble.say(id === 'playroom' ? 'Home sweet home.' : def.training ? 'Training mode? Bring it.' : `The ${def.name.toLowerCase()}? Why?`, 2000, { mood: def.training ? 'angry' : 'curious' });
       coach.roomHint(id);
     }, 450);
   });
@@ -217,6 +219,7 @@ export function createPlay(app: App): Screen {
     top,
     hud.combo,
     coach.el,
+    training.el,
     bubble.el,
     hud.help,
     statusBox,
@@ -295,6 +298,7 @@ export function createPlay(app: App): Screen {
       app.world.resume();
       renderStatus();
       hud.start();
+      training.start();
       bubble.start();
       fight.start();
       toolbox.attach();
@@ -318,6 +322,7 @@ export function createPlay(app: App): Screen {
       coach.stop();
       fight.stop();
       bubble.stop();
+      training.stop();
       hud.stop();
     },
   };

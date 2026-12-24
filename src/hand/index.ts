@@ -120,6 +120,8 @@ export class Hand {
   get velocity(): THREE.Vector3 { return this.ptrVel; }
   /** Mid-action (punch, slam, swing...). */
   get isPunching() { return this.ctl.busy; }
+  /** The equipped tool's remaining cooldown (1 just used .. 0 ready; 0 for tools without one). */
+  get cooldown(): number { return this.ctl.cooldown ?? 0; }
   /** True while the cursor is on screen. */
   get visible() { return this.appear > 0.01; }
   /** The tool's business end (world, z = 0). Do not mutate. */

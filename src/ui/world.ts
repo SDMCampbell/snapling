@@ -63,6 +63,8 @@ export interface World {
   readonly tools: readonly ToolInfo[];
   /** Equipped tool. */
   readonly tool: ToolId;
+  /** The equipped tool's remaining cooldown, 1 just used .. 0 ready. */
+  readonly toolCooldown: number;
   /** Equip a tool. Returns false if the engine refused (unknown id / no engine). */
   setTool(id: ToolId): boolean;
   /** Tool changed (from setTool or an engine 'equip' event). */
@@ -270,6 +272,9 @@ export function createWorld(stage: HTMLElement): World {
       } catch { return FALLBACK_TOOLS; }
     },
     get tool() { return tool; },
+    get toolCooldown() {
+      try { const c = Number(game?.toolCooldown ?? 0); return Number.isFinite(c) ? Math.max(0, Math.min(1, c)) : 0; } catch { return 0; }
+    },
     setTool(id) {
       if (game && typeof game.setTool === 'function') {
         try { game.setTool(id); } catch (e) { console.warn('[ui] setTool failed:', e); return false; }

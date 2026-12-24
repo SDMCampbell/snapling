@@ -40,7 +40,7 @@ uniform float uPxPerM;  // CSS px per meter (for crisp 1-2px lines)
 uniform vec3 uWallTop, uWallBottom, uWallDots, uWainscot, uWainscotStripe, uRail, uRailShade, uBaseboard;
 uniform vec3 uFloorA, uFloorB, uFloorGrout, uFloorLip;
 uniform vec3 uFrame0, uFrameLight, uFrameShade, uOutline;
-uniform vec2 uStyle;    // wall pattern (0 dots, 1 tiles, 2 stripes, 3 blocks), floor pattern (0 planks, 1 checker, 2 concrete)
+uniform vec2 uStyle;    // wall pattern (0 dots, 1 tiles, 2 stripes, 3 blocks, 4 practice grid), floor pattern (0 planks, 1 checker, 2 concrete, 3 practice grid)
 varying vec2 vWorld;
 
 float sdRoundBox(vec2 p, vec2 b, float r) {
@@ -94,7 +94,7 @@ void main() {
     vec2 dc = vec2((fract((p.x - c.x) / sw) - 0.25) * sw, (fract(p.y / 0.3) - 0.5) * 0.3);
     float dd = length(dc) - 0.02;
     wall = mix(wall, uRail, (1.0 - band) * (1.0 - smoothstep(-aa, aa, dd)) * 0.35);
-  } else {
+  } else if (wallStyle < 3.5) {
     // cinder blocks in running bond
     float bw = 0.4, bh = 0.2;
     float r0 = floor((p.y - F) / bh);
@@ -104,11 +104,23 @@ void main() {
     float mortar = 1.0 - smoothstep(0.01, 0.01 + aa, m);
     wall *= 1.0 - 0.05 * step(0.5, fract(r0 * 0.37 + floor((p.x - c.x) / bw + mod(r0, 2.0) * 0.5) * 0.61));
     wall = mix(wall, uWallDots, mortar * 0.9);
+  } else {
+    // practice grid (training room): 1 m lines out from the room's centre and up from the floor, faint
+    // 25 cm lines between, and a centre mark
+    vec2 q = vec2(p.x - c.x, p.y - F);
+    vec2 dm = abs(fract(q + 0.5) - 0.5);
+    vec2 ds = abs(fract(q * 4.0 + 0.5) - 0.5) * 0.25;
+    float major = 1.0 - smoothstep(px * 0.6, px * 1.6, min(dm.x, dm.y));
+    float minor = 1.0 - smoothstep(px * 0.25, px * 0.9, min(ds.x, ds.y));
+    wall = mix(wall, uWallDots, minor * 0.45);
+    wall = mix(wall, uWallDots, major);
+    wall = mix(wall, uRail, (1.0 - smoothstep(px * 0.8, px * 2.0, abs(q.x))) * 0.6);
   }
 
   // wainscot (lower panel) + rail + baseboard
   float wainTop = F + clamp((C - F) * 0.2, 0.42, 0.7);
-  if (p.y < wainTop) {
+  bool practice = wallStyle > 3.5; // the grid runs down to the baseboard: no wainscot or rail
+  if (p.y < wainTop && !practice) {
     vec3 wc = uWainscot;
     if (wallStyle > 1.5 && wallStyle < 2.5) {
       // kitchen: little white backsplash tiles
@@ -123,17 +135,19 @@ void main() {
     }
     wall = wc;
   }
-  float railH = 0.045;
-  float dRail = abs(p.y - (wainTop + railH * 0.5)) - railH * 0.5;
-  wall = mix(wall, uRail, 1.0 - smoothstep(-aa, aa, dRail));
-  // small shadow under the rail
-  float underRail = smoothstep(wainTop, wainTop - 0.05, p.y) * step(p.y, wainTop);
-  wall = mix(wall, uRailShade, underRail * 0.25);
+  if (!practice) {
+    float railH = 0.045;
+    float dRail = abs(p.y - (wainTop + railH * 0.5)) - railH * 0.5;
+    wall = mix(wall, uRail, 1.0 - smoothstep(-aa, aa, dRail));
+    // small shadow under the rail
+    float underRail = smoothstep(wainTop, wainTop - 0.05, p.y) * step(p.y, wainTop);
+    wall = mix(wall, uRailShade, underRail * 0.25);
+  }
   float baseH = 0.09;
   float dBase = p.y - (F + baseH);
   vec3 base = uBaseboard;
   // garage: hazard stripes along the bottom of the wall
-  if (wallStyle > 2.5) base = mix(uBaseboard, uOutline, step(0.5, fract((p.x + p.y) / 0.16)) * 0.85);
+  if (wallStyle > 2.5 && wallStyle < 3.5) base = mix(uBaseboard, uOutline, step(0.5, fract((p.x + p.y) / 0.16)) * 0.85);
   wall = mix(wall, base, 1.0 - smoothstep(-aa, aa, dBase));
   wall = mix(wall, uRailShade, (1.0 - smoothstep(0.0, 1.5 * px, abs(dBase))) * 0.55);
 
@@ -163,6 +177,20 @@ void main() {
       tile = mix(uFloorA, uFloorB, step(0.5, fract(sin(dot(floor(p * 40.0), vec2(12.9898, 78.233))) * 43758.5453)) * 0.8);
       float st = length((p - vec2(c.x + 0.35, F - fb * 0.55)) * vec2(1.0, 2.6)) - 0.16;
       tile = mix(tile, uFloorGrout, (1.0 - smoothstep(-aa, aa, st)) * 0.45);
+    }
+    if (fStyle > 2.5) {
+      // practice grid: 1 m panels (alternating a touch) with the wall's lines carried down, 25 cm ticks, the centre mark
+      float qx = p.x - c.x;
+      float dmx = abs(fract(qx + 0.5) - 0.5);
+      float dsx = abs(fract(qx * 4.0 + 0.5) - 0.5) * 0.25;
+      float dy = abs(fract((F - p.y) / rowH + 0.5) - 0.5) * rowH;
+      float major = 1.0 - smoothstep(px * 0.6, px * 1.6, min(dmx, dy));
+      float minor = 1.0 - smoothstep(px * 0.25, px * 0.9, dsx);
+      tile = mix(uFloorA, uFloorB, mod(floor(qx), 2.0));
+      tile = mix(tile, uFloorGrout, minor * 0.4);
+      tile = mix(tile, uFloorGrout, major * 0.9);
+      tile = mix(tile, uRail, (1.0 - smoothstep(px * 0.8, px * 2.0, abs(qx))) * 0.75);
+      grout = 0.0;
     }
     tile *= 1.0 - 0.06 * smoothstep(0.0, 0.5, tl.y);      // soft shade inside each tile
     floorC = mix(tile, uFloorGrout, grout * 0.8);

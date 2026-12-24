@@ -415,6 +415,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     debug,
     tools: TOOLS,
     get tool() { return hand.tool; },
+    get toolCooldown() { return hand.cooldown; },
     setTool,
     get roomBounds() { return getRoomBounds(); },
     onRoomBounds: (cb) => onRoomBoundsChange(cb),

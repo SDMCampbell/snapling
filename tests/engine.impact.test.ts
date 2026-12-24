@@ -3,7 +3,7 @@ import {
   FRAME_LUMINANCE, MAX_CHANGES_PER_S, chooseSequence, countChanges, darkOnly, defaultSequence, frameDurations, isChange,
   oneInversion, shortInversion,
 } from '../src/engine/impact';
-import { IMPACT, overkillImpact } from '../src/hand/tools/impact-tuning';
+import { IMPACT, OVERKILL_TIMING, overkillImpact } from '../src/hand/tools/impact-tuning';
 import type { ImpactFrameKind } from '../src/core/contracts';
 
 const light = (k: ImpactFrameKind) => FRAME_LUMINANCE[k] > 0.3;
@@ -67,9 +67,12 @@ describe('impact frame sequences', () => {
   });
 
   it('an Overkill combo stays under 3 flashes a second and still frames every hit', () => {
+    // the fastest the Fist can land: one super punch per cooldown (the freeze only adds to the gap)
+    const gap = OVERKILL_TIMING.cooldown * 1000 + 20;
+    expect(gap).toBeGreaterThanOrEqual(500);
     const hits = Array.from({ length: 12 }, (_, c) => {
       const spec = overkillImpact(c);
-      return { at: c * 520, wanted: [...spec.sequence!], I: spec.intensity, hold: spec.hold };
+      return { at: c * gap, wanted: [...spec.sequence!], I: spec.intensity, hold: spec.hold };
     });
     const { changes, played } = simulate(hits);
     expect(maxInAnySecond(changes)).toBeLessThanOrEqual(MAX_CHANGES_PER_S);

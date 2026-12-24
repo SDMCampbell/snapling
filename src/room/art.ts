@@ -487,6 +487,11 @@ export function drawPressLever(g: G): void {
 // ------------------------------------------------------------------------------------------
 
 export const PREVIEW = { w: 112, h: 84, floor: 72 };
+/** 5-row glyphs for the training room's preview lettering. */
+const PRACTICE_GLYPHS: Record<string, string[]> = {
+  T: ['111', '010', '010', '010', '010'], R: ['110', '101', '110', '101', '101'], A: ['010', '101', '111', '101', '101'],
+  I: ['111', '010', '010', '010', '111'], N: ['1001', '1101', '1011', '1001', '1001'], G: ['0111', '1000', '1011', '1001', '0111'],
+};
 
 /** A little picture of a room (its day palette, wall pattern, poster, and attractions) for the picker. */
 export function drawRoomPreview(g: G, def: RoomDef): void {
@@ -505,17 +510,49 @@ export function drawRoomPreview(g: G, def: RoomDef): void {
   if (def.style.wall === 0) { for (let y = 4; y < floor - 14; y += 9) for (let x = (y % 18 === 4 ? 3 : 7); x < w; x += 9) rect(g, x, y, 2, 2, dots); }
   else if (def.style.wall === 1) { for (let y = 0; y < floor - 12; y += 7) rect(g, 0, y, w, 1, dots); for (let x = 3; x < w; x += 7) rect(g, x, 0, 1, floor - 12, dots); }
   else if (def.style.wall === 2) { for (let x = 0; x < w; x += 8) rect(g, x, 0, 4, floor - 12, dots); }
+  else if (def.style.wall === 4) {
+    // practice grid: a line every "metre" (14 px) out from the centre and up from the floor, faint quarter ticks
+    const cx = w / 2;
+    for (let x = cx % 14; x < w; x += 14) rect(g, Math.round(x), 0, 1, floor, dots);
+    for (let y = floor - 14; y > 0; y -= 14) rect(g, 0, y, w, 1, dots);
+    g.globalAlpha = 0.35;
+    for (let x = (cx % 14) + 7; x < w; x += 14) rect(g, Math.round(x), 0, 1, floor, dots);
+    for (let y = floor - 7; y > 0; y -= 14) rect(g, 0, y, w, 1, dots);
+    g.globalAlpha = 1;
+  }
   else { for (let y = 0; y < floor - 12; y += 6) { rect(g, 0, y, w, 1, dots); for (let x = ((y / 6) % 2) * 6; x < w; x += 12) rect(g, x, y, 1, 6, dots); } }
   // wainscot + rail + floor
-  rect(g, 0, floor - 12, w, 12, hex(P.wainscot));
-  rect(g, 0, floor - 13, w, 2, hex(P.rail));
+  const practice = def.style.wall === 4;
+  if (!practice) {
+    rect(g, 0, floor - 12, w, 12, hex(P.wainscot));
+    rect(g, 0, floor - 13, w, 2, hex(P.rail));
+  }
   for (let x = 0; x < w; x++) for (let y = floor; y < h; y++) {
-    const tile = def.style.floor === 2 ? 0 : (Math.floor(x / 8) + Math.floor((y - floor) / 6)) % 2;
+    const tile = def.style.floor === 2 ? 0 : def.style.floor === 3 ? Math.floor((x - w / 2) / 14) & 1 : (Math.floor(x / 8) + Math.floor((y - floor) / 6)) % 2;
     g.fillStyle = hex(tile ? P.floorB : P.floorA); g.fillRect(x, y, 1, 1);
   }
+  if (def.style.floor === 3) {
+    for (let x = (w / 2) % 14; x < w; x += 14) rect(g, Math.round(x), floor, 1, h - floor, hex(P.floorGrout));
+    rect(g, 0, floor + 6, w, 1, hex(P.floorGrout));
+  }
   rect(g, 0, floor, w, 1, hex(P.outline));
-  // the WANTED poster (every room has one)
-  rect(g, w - 24, 10, 13, 17, OUT); rect(g, w - 23, 11, 11, 15, '#fff1cf'); rect(g, w - 22, 12, 9, 2, '#d6336c'); rect(g, w - 21, 16, 7, 7, '#ffe2c2');
+  if (practice) {
+    // the centre mark and the TRAINING lettering
+    rect(g, w / 2, 0, 1, h, hex(P.rail));
+    const word = 'TRAINING';
+    const width = [...word].reduce((a, ch) => a + PRACTICE_GLYPHS[ch][0].length + 1, -1);
+    let x = Math.round((w - width) / 2);
+    rect(g, x - 2, 15, width + 4, 9, hex(P.wallTop));
+    g.fillStyle = hex(P.rail);
+    for (const ch of word) {
+      const rows = PRACTICE_GLYPHS[ch];
+      rows.forEach((row, j) => [...row].forEach((b, i) => { if (b === '1') g.fillRect(x + i, 17 + j, 1, 1); }));
+      x += rows[0].length + 1;
+    }
+  } else {
+    // the WANTED poster (every room with attractions has one)
+    rect(g, w - 24, 10, 13, 17, OUT); rect(g, w - 23, 11, 11, 15, '#fff1cf'); rect(g, w - 22, 12, 9, 2, '#d6336c'); rect(g, w - 21, 16, 7, 7, '#ffe2c2');
+  }
   const blit = (draw: (gg: G) => void, cw: number, ch: number, x: number, y: number) => {
     const [c, gg] = makeCanvas(cw, ch); draw(gg); g.drawImage(c, x, y);
   };

@@ -233,6 +233,22 @@ export function createToolbox(app: App): Toolbox {
   };
   let unsubTool: (() => void) | null = null;
 
+  // ---- Cooldown (the Overkill Fist): the equipped tool's belt button and the toolbox window dim and
+  // a sweep fills round them until it's ready again (the cursor shows the same sweep) ----------------
+  let coolRaf = 0;
+  let coolShown = 0;
+  let coolEls: HTMLElement[] = [];
+  const coolTick = () => {
+    coolRaf = requestAnimationFrame(coolTick);
+    const c = app.world.toolCooldown;
+    if (Math.abs(c - coolShown) < 0.008 && (c > 0) === (coolShown > 0)) return;
+    coolShown = c;
+    const targets = c > 0 ? [btn, beltRow.querySelector<HTMLElement>(`.tool-belt__btn[data-tool="${current}"]`)].filter((e): e is HTMLElement => !!e) : [];
+    for (const e of coolEls) if (!targets.includes(e)) { e.classList.remove('is-cooling'); e.style.removeProperty('--cool'); }
+    for (const e of targets) { e.classList.add('is-cooling'); e.style.setProperty('--cool', c.toFixed(3)); }
+    coolEls = targets;
+  };
+
   const api: Toolbox = {
     dock,
     el,
@@ -288,6 +304,8 @@ export function createToolbox(app: App): Toolbox {
       renderBelt();
       window.addEventListener('keydown', onKey);
       unsubTool = app.world.onTool(onTool);
+      cancelAnimationFrame(coolRaf);
+      coolRaf = requestAnimationFrame(coolTick);
     },
     detach() {
       if (!attached) return;
@@ -297,6 +315,10 @@ export function createToolbox(app: App): Toolbox {
       window.removeEventListener('keydown', onKey);
       unsubTool?.();
       unsubTool = null;
+      cancelAnimationFrame(coolRaf);
+      for (const e of coolEls) { e.classList.remove('is-cooling'); e.style.removeProperty('--cool'); }
+      coolEls = [];
+      coolShown = 0;
     },
   };
   renderDock();

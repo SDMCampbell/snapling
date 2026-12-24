@@ -4,21 +4,35 @@ import { ATTRACTION_NAMES, DEFAULT_ROOM, ROOMS, deriveTimes, normalizeRoomId, ro
 const TIMES = ['day', 'dusk', 'night'] as const;
 
 describe('rooms', () => {
-  it('has the playroom first, unique ids, and at least one attraction in every room', () => {
+  it('has the playroom first, unique ids, and at least one attraction in every room but the training room', () => {
     expect(ROOMS[0].id).toBe('playroom');
     expect(DEFAULT_ROOM).toBe('playroom');
     expect(new Set(ROOMS.map((r) => r.id)).size).toBe(ROOMS.length);
-    expect(ROOMS.length).toBeGreaterThanOrEqual(4);
+    expect(ROOMS.map((r) => r.id)).toEqual(['playroom', 'laundromat', 'kitchen', 'garage', 'training']);
     for (const r of ROOMS) {
-      expect(r.attractions.length).toBeGreaterThan(0);
       expect(r.name.length).toBeGreaterThan(0);
+      if (r.training) continue;
+      expect(r.attractions.length).toBeGreaterThan(0);
       expect(r.target).toBe(ATTRACTION_NAMES[r.attractions[0]]);
     }
     expect(roomDef('playroom').attractions).toEqual(['cannon']);
     expect(roomDef('playroom').props).toContain('cans');
   });
 
+  it('has a bare training room: a practice grid, no attractions, props or poster, and the readout on', () => {
+    const t = roomDef('training');
+    expect(t.id).toBe('training');
+    expect(t.name).toBe('Training Room');
+    expect(t.training).toBe(true);
+    expect(t.attractions).toEqual([]);
+    expect(t.props).toEqual([]);
+    expect(t.decor).toEqual(['label']);
+    expect(t.style).toEqual({ wall: 4, floor: 3 });
+    expect(ROOMS.filter((r) => r.training).map((r) => r.id)).toEqual(['training']);
+  });
+
   it('falls back to the playroom for unknown or missing saved rooms', () => {
+    expect(normalizeRoomId('training')).toBe('training');
     expect(normalizeRoomId('kitchen')).toBe('kitchen');
     expect(normalizeRoomId('garage')).toBe('garage');
     expect(normalizeRoomId(null)).toBe('playroom');

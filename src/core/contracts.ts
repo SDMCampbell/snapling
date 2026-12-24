@@ -359,6 +359,8 @@ export interface Game {
   /** The toolbox: all tools, in display order. */
   readonly tools: readonly ToolInfo[];
   readonly tool: ToolId;
+  /** Optional: the equipped tool's remaining cooldown, 1 just used .. 0 ready (the Overkill Fist has one). */
+  readonly toolCooldown?: number;
   setTool(id: ToolId): void;
   /** Subscribe to taps that did not start a grab. */
   onTap(cb: (e: TapEvent) => void): () => void;

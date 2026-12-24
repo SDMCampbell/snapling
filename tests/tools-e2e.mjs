@@ -24,7 +24,8 @@ const PLAN = [
   { tool: 'water', gesture: 'hold', kind: 'splash', min: 3, status: 'wet' },
   { tool: 'rag', gesture: 'swipe', kind: 'whip', min: 3 },
   { tool: 'feather', gesture: 'wiggle', kind: 'tickle', min: 3 },
-  // every Overkill Fist hit plays an impact frame
+  // every Overkill Fist hit plays an impact frame (each tap waits out its half-second cooldown; the
+  // cooldown itself is checked after the plan)
   { tool: 'overkill', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3 },
 ];
 
@@ -58,7 +59,12 @@ async function run(label, ctxOpts, touch) {
     for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : 5); i++) {
       const b = await body();
       if (p.gesture === 'tap') {
-        if (touch) await page.touchscreen.tap(b.x, b.y); else await page.mouse.click(b.x, b.y);
+        if (p.tool === 'overkill') {
+          await page.waitForFunction(() => !window.__snapling.app.world.game.impactFrameActive && window.__snapling.app.world.toolCooldown === 0, null, { timeout: 4000 }).catch(() => {});
+          await sleep(60);
+        }
+        const b2 = p.tool === 'overkill' ? await body() : b;
+        if (touch) await page.touchscreen.tap(b2.x, b2.y); else await page.mouse.click(b2.x, b2.y);
         await sleep(p.tool === 'mallet' ? 250 : p.tool === 'overkill' ? 800 : 450);
         await sampleStatus();
         await sleep(p.tool === 'mallet' ? 500 : 0);
@@ -85,6 +91,34 @@ async function run(label, ctxOpts, touch) {
     if (!ok) failed = true;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} ${p.tool}: ${n} ${p.kind}${p.status ? `, peak ${p.status} ${peak.toFixed(2)}` : ''}${p.impactFrames ? `, ${frames} impact frames` : ''}`);
     await page.screenshot({ path: resolve(root, `tests/out/tools-e2e-${label}-${p.tool}.png`) });
+  }
+  // Overkill cooldown: a second press right after a super punch lands nothing; the cooldown shows on the
+  // equipped tool's button (belt on phones, the toolbox window on desktop); once it's ready the next press lands
+  {
+    await page.evaluate(() => { window.__snapling.app.world.heal(); window.__snapling.app.world.game.setTool('overkill'); window.__hits = []; });
+    await sleep(2200);
+    const b = await body();
+    const tap = async () => { if (touch) await page.touchscreen.tap(b.x, b.y); else await page.mouse.click(b.x, b.y); };
+    await tap();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const cd = await page.evaluate(() => ({ c: window.__snapling.app.world.toolCooldown, ui: document.querySelector('.is-cooling')?.dataset.tool ?? document.querySelector('.is-cooling')?.className ?? null }));
+    await sleep(90);
+    await tap();
+    await sleep(90);
+    await tap();
+    await page.waitForFunction(() => !window.__snapling.app.world.game.impactFrameActive, null, { timeout: 4000 }).catch(() => {});
+    await sleep(250);
+    const during = await page.evaluate(() => window.__hits.filter((h) => h.tool === 'overkill' && h.kind === 'punch').length);
+    await page.waitForFunction(() => window.__snapling.app.world.toolCooldown === 0, null, { timeout: 4000 }).catch(() => {});
+    const ready = await page.evaluate(() => ({ c: window.__snapling.app.world.toolCooldown, ui: document.querySelectorAll('.is-cooling').length }));
+    await sleep(100);
+    const b3 = await body();
+    if (touch) await page.touchscreen.tap(b3.x, b3.y); else await page.mouse.click(b3.x, b3.y);
+    await sleep(700);
+    const after = await page.evaluate(() => window.__hits.filter((h) => h.tool === 'overkill' && h.kind === 'punch').length);
+    const ok = cd.c > 0.5 && !!cd.ui && during === 1 && ready.c === 0 && ready.ui === 0 && after === 2;
+    if (!ok) failed = true;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} overkill cooldown: right after a punch ${cd.c.toFixed(2)} (shown on ${cd.ui}), 3 quick presses -> ${during} hit, ready -> ${ready.c} (${ready.ui} shown), next press -> ${after} hits`);
   }
   // wet + zap short circuit must deal more damage than dry zapping
   const dmg = await page.evaluate(async () => {

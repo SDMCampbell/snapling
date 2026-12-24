@@ -17,6 +17,7 @@
  *   baseball bat   swings >= 0.35 (bunts never)               0.55-1.0    red        L X / L X U / L X U T (longest hold)
  *                  (a launch into the wall: HOME RUN!)        1.0         gold       L U X L B T, beam along the flight
  *   Overkill Fist  EVERY hit, escalating with the chain       1.05-1.5    purple     L X U T .. L X L X B U T, crack from the 3rd
+ *                  (at most one super punch per OVERKILL_TIMING.cooldown s)
  */
 import type { ImpactSpec } from './types';
 
@@ -67,6 +68,18 @@ export const IMPACT = {
   soaked(): ImpactSpec {
     return { intensity: 0.3, palette: 'water', frames: 1, word: 'SOAKED!' };
   },
+};
+
+/**
+ * The Overkill Fist's rhythm, in seconds of live time (freezes from hit-stop and impact frames don't count):
+ *   cooldown     a super punch (tap or uppercut) can't be thrown again until this long after the last one;
+ *                presses in between do nothing (the cursor and the belt icon show a sweep until it's ready)
+ *   chainWindow  landed hits this close keep the chain (and the punch strength) escalating; must stay well
+ *                above the cooldown so a player who hits again as soon as it's ready still builds a chain
+ */
+export const OVERKILL_TIMING = {
+  cooldown: 0.5,
+  chainWindow: 1.6,
 };
 
 /** The Overkill Fist's sound words (popped up right after each frame), one per hit in a chain (the last ones repeat). */

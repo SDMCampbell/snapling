@@ -8,7 +8,8 @@ import { getRoomBounds } from '../../engine/bounds';
 import { POSES, approachPose, copyPose, makePose, mixPose, type GlovePose, type PoseSprite } from '../glove';
 import { pickAtPoint } from '../pick';
 import { HAND } from '../tuning';
-import { Ghosts, blit, placement, speedLines } from './art';
+import { Ghosts, OUTLINE, blit, placement, speedLines } from './art';
+import { Cooldown } from './cooldown';
 import type { ImpactSpec, ToolController, ToolHost } from './types';
 
 export interface GloveStyle {
@@ -41,6 +42,12 @@ export interface GloveStyle {
   impact?(strength: number, chain: number, swipe: boolean): ImpactSpec | null;
   /** Seconds between landed hits that keep the chain going (default HAND.comboWindow). */
   readonly chainWindow?: number;
+  /**
+   * Seconds (live time) between punches and swipe hits: a press while it runs does nothing, and the
+   * cursor shows a sweep until it's ready. With a cooldown the punch-strength combo also counts in live
+   * time over chainWindow (HAND.comboWindow would be shorter than the cooldown).
+   */
+  readonly cooldown?: number;
   /** Drawn under the glove (screen CSS px at the glove's centre): auras and the like. */
   drawBehind?(g: CanvasRenderingContext2D, x: number, y: number, unitCss: number, dpr: number, time: number, charge: number): void;
 }
@@ -97,6 +104,9 @@ export class GloveTool implements ToolController {
   private posW = 0;
   private impact = 0;
   private readonly impactDir = new THREE.Vector3(1, 0, 0);
+  /** Between super punches (styles with a cooldown); `readyPing` flashes a ring when it comes back. */
+  private readonly cool: Cooldown | null;
+  private readyPing = 0;
 
   // --- swipe lunge ------------------------------------------------------------------
   private lungeT = -1;
@@ -126,13 +136,18 @@ export class GloveTool implements ToolController {
     this.sprite = style.makeSprite();
     this.backSprite = style.makeBackSprite?.() ?? null;
     this.punchWindup = style.windup;
+    this.cool = style.cooldown ? new Cooldown(style.cooldown) : null;
   }
 
   get busy() { return this.punching; }
+  /** Remaining cooldown, 1 just used .. 0 ready. */
+  get cooldown() { return this.cool?.fraction ?? 0; }
   get anchor(): THREE.Vector3 { return this.shown; }
 
   equip() {
     this.shown.copy(this.h.ptr);
+    // (equip also runs when the cursor pops back in: the cooldown carries on, so a fresh touch can't skip it;
+    // it only runs down while the tool is out, so swapping tools doesn't skip it either)
     this.ghosts.clear();
     this.punching = false;
     this.fistW = this.oriW = this.posW = 0;
@@ -153,6 +168,12 @@ export class GloveTool implements ToolController {
   // ---------------------------------------------------------------------------------
 
   tap(point: THREE.Vector3, entity: Entity | null) {
+    if (this.cool) {
+      // one super punch per cooldown: a press before it's ready does nothing (no queue either)
+      if (!this.cool.trigger()) return;
+      this.startPunch(point, entity);
+      return;
+    }
     if (this.punching && !this.punchHitDone) {
       if (this.queue.length < HAND.maxQueuedPunches) this.queue.push({ point: point.clone(), entity });
       return;
@@ -176,6 +197,7 @@ export class GloveTool implements ToolController {
 
   swipeHit(entity: Entity, point: THREE.Vector3, speed: number, dir: THREE.Vector3): boolean {
     if (speed < this.st.swipeThreshold) return false;
+    if (this.cool && !this.cool.trigger()) return false;
     this.h.hit(entity, {
       kind: this.st.swipeKind,
       point,
@@ -215,8 +237,10 @@ export class GloveTool implements ToolController {
   private startPunch(point: THREE.Vector3, entity: Entity | null) {
     const st = this.st;
     const chained = this.punching || this.fistW > 0.6;
-    const now = this.h.time;
-    this.comboCount = now - this.lastPunchTime < HAND.comboWindow ? this.comboCount + 1 : 0;
+    // with a cooldown the punches come slower than HAND.comboWindow: count the combo in live time over the chain window
+    const now = this.cool ? this.liveTime : this.h.time;
+    const win = this.cool ? (st.chainWindow ?? HAND.comboWindow) : HAND.comboWindow;
+    this.comboCount = now - this.lastPunchTime < win ? this.comboCount + 1 : 0;
     this.lastPunchTime = now;
 
     this.punching = true;
@@ -326,6 +350,8 @@ export class GloveTool implements ToolController {
     if (dt <= 0) return;
     const animDt = frozen ? 0 : dt;
     this.liveTime += animDt;
+    if (this.cool?.tick(animDt)) this.readyPing = 1;
+    this.readyPing = Math.max(0, this.readyPing - dt / 0.22);
     // where: exactly at the pointer (the grab point while holding)
     this.shown.copy(this.h.ptr);
     this.updatePunch(animDt);
@@ -530,6 +556,34 @@ export class GloveTool implements ToolController {
       speedLines(g, s.x, s.y, h.vel.x, -h.vel.y, unitCss, k, dpr);
       this.ghosts.draw(g, dpr, k);
     }
+    // cooling down: the fist dims and a ring sweeps round it; a quick ring ping when it's ready again
+    const cooling = this.cooldown > 0 && s.scale > 0.01;
+    if (cooling) g.globalAlpha = 0.62;
     blit(g, this.sprite.ref, s, dpr, unitCss);
+    g.globalAlpha = 1;
+    if ((cooling || this.readyPing > 0) && s.scale > 0.01) this.drawCooldown(g, s.x, s.y, unitCss * s.scale, dpr);
+  }
+
+  /** The cooldown ring around the cursor: the part still to go is dark, the part done fills clockwise from the top. */
+  private drawCooldown(g: CanvasRenderingContext2D, x: number, y: number, unit: number, dpr: number) {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const r = Math.max(14, unit * 0.62);
+    const w = Math.max(3, unit * 0.075);
+    const left = this.cooldown;
+    g.save();
+    g.lineCap = 'round';
+    if (left > 0) {
+      const a0 = -Math.PI / 2, a1 = a0 + (1 - left) * Math.PI * 2;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+      g.lineWidth = w + 3; g.strokeStyle = OUTLINE; g.globalAlpha = 0.5; g.stroke();
+      g.globalAlpha = 1;
+      g.beginPath(); g.arc(x, y, r, a0, a1);
+      g.lineWidth = w; g.strokeStyle = '#ffe14d'; g.stroke();
+    } else {
+      const k = 1 - this.readyPing;
+      g.beginPath(); g.arc(x, y, r * (1 + 0.35 * k), 0, Math.PI * 2);
+      g.lineWidth = w * (1 - 0.6 * k); g.strokeStyle = '#ffe14d'; g.globalAlpha = this.readyPing; g.stroke();
+    }
+    g.restore();
   }
 }

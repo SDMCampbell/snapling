@@ -2052,6 +2052,15 @@ a.btn { text-decoration: none; }
   .tool-belt__btn { --w: 36px; height: 34px; }
 }
 
+/* Tool cooldown (the Overkill Fist): the equipped tool's belt button and the toolbox window dim, and a
+   dark wedge sweeps away clockwise from the top until it's ready (--cool: 1 just used .. 0 ready). */
+.tool-belt__btn { position: relative; }
+.tool-belt__btn.is-cooling .tool-ico, .toolbox-btn.is-cooling .toolbox-btn__tool { opacity: 0.5; filter: saturate(0.4); }
+.tool-belt__btn.is-cooling::after, .toolbox-btn.is-cooling .toolbox-btn__window::after {
+  content: ''; position: absolute; inset: 1px; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(transparent calc((1 - var(--cool, 0)) * 360deg), rgba(59, 39, 51, 0.5) 0);
+}
+
 /* --------------------------------------------------------------------------
    Fighting back: wind-up bubble, COUNTER! call, cracked glass
    -------------------------------------------------------------------------- */
@@ -2524,4 +2533,61 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .pop.is-in { animation: none; }
   .hud-item__switch, .hud-item__switch > span { transition: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Training room readout: a compact practice-mode panel in the room's top-left corner (the combo
+   counter has the top-right). Only its two buttons take taps; punches go through the rest.
+   -------------------------------------------------------------------------- */
+.training {
+  position: absolute; z-index: 2;
+  left: calc(var(--stage-left, 0px) + 8px);
+  top: calc(var(--stage-top, 160px) + 8px);
+  width: 138px;
+  padding: 2px 4px 5px;
+  border-radius: 12px;
+  background: rgba(28, 32, 54, 0.84);
+  box-shadow: 0 0 0 2px var(--ink), 0 3px 0 2px var(--ink);
+  color: #fff;
+  font: 600 12px/1.15 var(--font);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.training[hidden] { display: none; }
+/* during the first-play coach its pill has the top of the room: sit under it */
+.coach:not([hidden]) ~ .training { top: calc(var(--stage-top, 160px) + 62px); }
+.screen-play.is-ko .training, .screen-play.has-status .training, .screen-play.toolbox-open .training { visibility: hidden; }
+.training__head { display: flex; align-items: center; justify-content: space-between; gap: 2px; }
+.training__toggle, .training__reset {
+  pointer-events: auto; touch-action: manipulation; cursor: pointer;
+  border: 0; background: transparent; color: inherit; font: inherit;
+  min-height: 30px; border-radius: 8px;
+}
+.training__toggle { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px 0 4px; flex: 1; min-width: 0; text-align: left; }
+.training__title { font-weight: 700; font-size: 11px; letter-spacing: 0.12em; color: #8fb4ff; }
+.training__chev { width: 0; height: 0; border: 5px solid transparent; border-top: 6px solid #8fb4ff; border-bottom: 0; transition: transform 0.15s; }
+.training.is-min .training__chev { transform: rotate(-90deg); }
+.training__reset { width: 30px; display: grid; place-items: center; color: #cfd8ff; }
+.training__reset:active, .training__toggle:active { background: rgba(255, 255, 255, 0.14); }
+.training__toggle:focus-visible, .training__reset:focus-visible { outline: 2px solid var(--sun); outline-offset: 1px; }
+.training__body { display: grid; gap: 1px; padding: 0 4px; }
+.training__row { display: grid; grid-template-columns: 42px 1fr auto; align-items: baseline; gap: 4px; }
+.training__k { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #aab3cf; }
+.training__v { font-size: 14px; font-weight: 700; color: var(--sun); }
+.training__s { font-size: 11px; color: #d7dcf0; text-align: right; }
+.training__row--combo.is-done .training__v, .training__row--combo.is-done .training__s { opacity: 0.5; }
+.training.is-min { width: auto; padding: 2px 2px; }
+.training.is-min .training__body, .training.is-min .training__reset { display: none; }
+@media (min-width: 900px) and (min-height: 600px) {
+  .training { width: 170px; left: calc(var(--stage-left, 0px) + 12px); top: calc(var(--stage-top, 160px) + 12px); font-size: 14px; }
+  .training__row { grid-template-columns: 52px 1fr auto; }
+  .training__title { font-size: 12px; }
+  .training__k { font-size: 11px; }
+  .training__v { font-size: 17px; }
+  .training__s { font-size: 13px; }
+}
+@media (max-height: 600px) {
+  .training { width: 128px; }
+  .training__toggle, .training__reset { min-height: 26px; }
+  .training__v { font-size: 13px; }
 }

@@ -87,7 +87,10 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     if (step < 0) api.stop();
   };
 
+  /** A room with nothing to carry it into (the training room) skips the grab step. */
+  const noThing = () => !roomDef(app.world.room).attractions.length;
   const show = (i: number) => {
+    if (STEPS[i].id === 'cannon' && noThing() && i + 1 < STEPS.length) i++;
     step = i;
     const s = STEPS[i];
     clearTimeout(stepTimer);
@@ -184,7 +187,7 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       punches = 0;
       skip.hidden = false;
       el.hidden = false;
-      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onProps(onProps), app.world.onTool(() => advance('tools')), app.creatures.onChange(renderText), app.world.onRoom(renderText)];
+      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onProps(onProps), app.world.onTool(() => advance('tools')), app.creatures.onChange(renderText), app.world.onRoom(() => { if (step >= 0 && STEPS[step].id === 'cannon' && noThing()) advance('cannon'); else renderText(); })];
       raf = requestAnimationFrame(tick);
       show(0);
       return true;

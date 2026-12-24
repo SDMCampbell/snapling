@@ -30,6 +30,7 @@ const GLYPHS: Record<string, string[]> = {
   Y: ['101', '101', '010', '010', '010'],
   S: ['011', '100', '010', '001', '110'],
   O: ['010', '101', '101', '101', '010'],
+  I: ['111', '010', '010', '010', '111'],
   P: ['110', '101', '110', '100', '100'],
   '&': ['010', '101', '010', '101', '011'],
 };
@@ -297,6 +298,14 @@ function drawTires(g: CanvasRenderingContext2D) {
   }
 }
 
+/** The training room's wall lettering: TRAINING in pixel glyphs, drawn faint over the grid. */
+const LABEL_TEXT = 'TRAINING';
+const LABEL_W = [...LABEL_TEXT].reduce((w, ch) => w + (GLYPHS[ch]?.[0].length ?? 3) + 1, 0) + 1, LABEL_H = 7;
+function drawLabel(g: CanvasRenderingContext2D) {
+  g.clearRect(0, 0, LABEL_W, LABEL_H);
+  pixelText(g, LABEL_TEXT, 1, 1, '#5b8def');
+}
+
 export interface Decor {
   readonly group: THREE.Group;
   layout(b: RoomBounds, wainTop: number, z: number): void;
@@ -350,6 +359,8 @@ export function createDecor(opts: DecorOptions = {}): Decor {
   const shelf = items.has('shelf') ? mk(SHELF_W, SHELF_H) : null;
   const clock = items.has('clock') ? mk(CLOCK_S, CLOCK_S) : null;
   const tires = items.has('tires') ? mk(TIRE_W, TIRE_H) : null;
+  const label = items.has('label') ? mk(LABEL_W, LABEL_H) : null;
+  if (label) { drawLabel(label.g); label.tex.needsUpdate = true; label.mat.opacity = 0.32; }
   win.mesh.visible = items.has('window');
   poster.mesh.visible = items.has('poster');
   drawWindow(win.g, 'day', curtains); win.tex.needsUpdate = true;
@@ -410,6 +421,12 @@ export function createDecor(opts: DecorOptions = {}): Decor {
         tires.mesh.scale.set(TIRE_W * k, TIRE_H * k, 1);
         tires.mesh.position.set(b.right - TIRE_W * k * 0.5 - 0.06, b.floor + TIRE_H * k / 2, -0.03);
       }
+      if (label) {
+        // centred high on the wall, a few art pixels tall: there, but quiet
+        const k = Math.min(Math.max(0.012, avail * 0.008), W * 0.34 / LABEL_W);
+        label.mesh.scale.set(LABEL_W * k, LABEL_H * k, 1);
+        label.mesh.position.set((b.left + b.right) / 2, wainTop + avail * 0.62, z);
+      }
       for (const [m, st] of rattles) { st.baseX = m.position.x; st.baseY = m.position.y; m.position.y = st.baseY + st.y; }
     },
     impact(strength, x, wall) {
@@ -441,7 +458,7 @@ export function createDecor(opts: DecorOptions = {}): Decor {
     setTime(time, tint) {
       drawWindow(win.g, time, curtains); win.tex.needsUpdate = true;
       drawSpot(time);
-      for (const it of [win, poster, spot, shelf, clock, tires]) it?.mat.color.setHex(time === 'night' && it === spot && items.has('sign') ? 0xffffff : tint);
+      for (const it of [win, poster, spot, shelf, clock, tires, label]) it?.mat.color.setHex(time === 'night' && it === spot && items.has('sign') ? 0xffffff : tint);
     },
     setPoster(model) {
       posterModel = model;
@@ -461,7 +478,7 @@ export function createDecor(opts: DecorOptions = {}): Decor {
       }
     },
     dispose() {
-      for (const p of [win, poster, spot, shelf, clock, tires]) { if (p) { p.tex.dispose(); p.mat.dispose(); } }
+      for (const p of [win, poster, spot, shelf, clock, tires, label]) { if (p) { p.tex.dispose(); p.mat.dispose(); } }
       quad.dispose();
       group.removeFromParent();
     },

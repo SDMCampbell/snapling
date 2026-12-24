@@ -10,7 +10,10 @@ with a spiky burst and smaller bursts around it, a cross flare with shards, a wh
 tinted burst; RGB-split fringes in the tool's colour (bat red-white, home run gold, taser cyan, water teal, Overkill
 purple). Then it snaps back with a shake and the sound word pops up. How big depends on the tool and how hard the hit
 was (feather and rag never; weak hits get one faint frame over the scene; the bat goes huge, the home run longest); the
-Overkill Fist plays a full sequence on every hit and escalates with its combo, up to glowing screen cracks. Room machines
+Overkill Fist plays a full sequence on every hit and escalates with its combo, up to glowing screen cracks; it has a
+0.5 s cooldown between super punches (a press before it's ready does nothing; the cursor and the tool's belt icon, or the
+Tools window on desktop, show a sweep until it's ready; the combo window, 1.6 s of live time, stays well above it so
+chains still build; both values are `OVERKILL_TIMING` in `impact-tuning.ts`). Room machines
 have their own sequences. Engine: `src/engine/impact.ts` (`game.impactFrame({ point, intensity, palette, sequence, ... })`);
 per-tool tuning: `src/hand/tools/impact-tuning.ts`. Safety: never more than 3 flashes (6 big brightness changes) in any
 second, inverted and white-out frames included; mostly black frames, one or two inversions per hit; past the cap a hit
@@ -19,12 +22,17 @@ the **Calmer hits** switch (in the play menu and the How to play card), hits get
 picture, never an inversion or white-out.
 
 **Rooms** — "Room" in the play menu (the door in the top bar on desktop, or R) opens the room picker; the game remembers the last room.
-Each room has something to carry the creature into (drop it in or fling it in; a tap never loads one), and Fresh,
+Each room but the training room has something to carry the creature into (drop it in or fling it in; a tap never loads one), and Fresh,
 a new creature or a room change cancels a run cleanly:
 - **Playroom**: the circus cannon (and the tin cans).
 - **Laundromat**: a giant washing machine. A spin cycle with suds behind the porthole, then it is spat out soggy and dizzy.
 - **Kitchen**: a toaster that heats it up and pops it into the ceiling (TOING!), and a microwave that cooks it crispy (DING!).
 - **Garage**: a hydraulic press. The lever drops, it hisses down and flattens it (KRUNCH!).
+- **Training Room**: a bare fighting-game practice stage for testing (a light-grey wall and floor with a metre grid,
+  a centre mark and a faint TRAINING label; no props, no attractions). A small readout in the room's top-left corner
+  shows the last hit (its damage as a share of the Pulp-o-meter, and its strength), the combo as the HUD counts it with
+  its damage, and the total since the last reset, with a reset button; its header folds it to a small tab (remembered).
+  The numbers come from the beat HUD's tally (`onTally` in `src/ui/beat.ts`); the panel is `src/ui/training.ts`.
 
 Room data (palettes, decor, which gadgets) is in `src/room/rooms.ts`, the gadgets in `src/room/attractions.ts`
 (built on `gadget.ts`, with pure timing logic in `sequence.ts`), and their pixel art in `src/room/art.ts`. The picker is in `src/ui/roompicker.ts`.

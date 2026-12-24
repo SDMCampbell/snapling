@@ -4,7 +4,8 @@
  * Every room has the same physics (the floor, walls and ceiling fitted to the screen, see
  * src/engine/bounds.ts); what changes is the look (palette per time of day, wall and floor pattern,
  * wall decor) and what is in it: physical props (the tin cans) and attractions, the gadgets that do
- * something to the creature when you carry it in (src/room/attractions.ts).
+ * something to the creature when you carry it in (src/room/attractions.ts). The training room is the
+ * exception: a bare practice stage with a metre grid and nothing in it, for testing hits.
  */
 
 /** Tweakable palette (sRGB hex). Pastel toy-room stage. */
@@ -14,25 +15,30 @@ export type RoomPalette = Record<'wallTop' | 'wallBottom' | 'wallDots' | 'wainsc
 /** Time of day: rounds move the room from day to sunset to night (pastel all the way). */
 export type RoomTime = 'day' | 'dusk' | 'night';
 
-export type RoomId = 'playroom' | 'laundromat' | 'kitchen' | 'garage';
+export type RoomId = 'playroom' | 'laundromat' | 'kitchen' | 'garage' | 'training';
 export type AttractionId = 'cannon' | 'washer' | 'toaster' | 'microwave' | 'press';
 export type PropId = 'cans';
-export type DecorId = 'window' | 'poster' | 'sign' | 'clock' | 'pegboard' | 'tires' | 'shelf';
+export type DecorId = 'window' | 'poster' | 'sign' | 'clock' | 'pegboard' | 'tires' | 'shelf' | 'label';
 
-/** Backdrop patterns (shader uniforms): wall 0 dots, 1 square tiles, 2 striped paper, 3 cinder blocks; floor 0 planks, 1 checkerboard, 2 concrete. */
-export interface RoomStyle { wall: 0 | 1 | 2 | 3; floor: 0 | 1 | 2 }
+/**
+ * Backdrop patterns (shader uniforms): wall 0 dots, 1 square tiles, 2 striped paper, 3 cinder blocks,
+ * 4 practice grid (no wainscot); floor 0 planks, 1 checkerboard, 2 concrete, 3 practice grid.
+ */
+export interface RoomStyle { wall: 0 | 1 | 2 | 3 | 4; floor: 0 | 1 | 2 | 3 }
 
 export interface RoomDef {
   id: RoomId;
   name: string;
   /** The main attraction, as the picker card names it ("Giant washing machine"). */
   attraction: string;
-  /** The thing you drop it into, for the coach ("the washing machine"). */
+  /** The thing you drop it into, for the coach ("the washing machine"); empty in a room without attractions. */
   target: string;
   /** One line for the picker card. */
   blurb: string;
-  /** Attractions, the first one is the one the coach points at. */
+  /** Attractions, the first one is the one the coach points at (none in the training room). */
   attractions: AttractionId[];
+  /** A practice room: no attractions or props, and the training readout (last hit, combo, total) shows. */
+  training?: boolean;
   props: PropId[];
   decor: DecorId[];
   style: RoomStyle;
@@ -114,6 +120,17 @@ const GARAGE_DAY: RoomPalette = {
   frame: 0x8f9aae, frameLight: 0xb3bccc, frameShade: 0x707b90, outline: 0x2e3446,
 };
 
+/**
+ * The training room: a cool light-grey practice stage. The wall's grid lines are wallDots (1 m lines
+ * solid, 25 cm lines faint), the floor's are floorGrout, and the centre mark and the TRAINING label use rail.
+ */
+const TRAINING_DAY: RoomPalette = {
+  wallTop: 0xeef1f6, wallBottom: 0xe2e7ef, wallDots: 0xb9c2d1,
+  wainscot: 0xd9dfe8, wainscotStripe: 0xd2d9e3, rail: 0x5b8def, railShade: 0x8e98ab, baseboard: 0xf8fafd,
+  floorA: 0xd5dbe5, floorB: 0xccd3de, floorGrout: 0xa3adbf, floorLip: 0x8a94a8,
+  frame: 0x98a2b5, frameLight: 0xbfc7d5, frameShade: 0x788297, outline: 0x2e3547,
+};
+
 export const ROOMS: readonly RoomDef[] = [
   {
     id: 'playroom', name: 'Playroom', attraction: 'Circus cannon', target: 'the cannon',
@@ -139,6 +156,12 @@ export const ROOMS: readonly RoomDef[] = [
     blurb: 'Pull the lever. Pancake.',
     attractions: ['press'], props: [], decor: ['pegboard', 'poster', 'tires'],
     style: { wall: 3, floor: 2 }, palettes: deriveTimes(GARAGE_DAY),
+  },
+  {
+    id: 'training', name: 'Training Room', attraction: 'Practice stage', target: '',
+    blurb: 'Nothing in the way. Hit readout on.',
+    attractions: [], props: [], decor: ['label'], training: true,
+    style: { wall: 4, floor: 3 }, palettes: deriveTimes(TRAINING_DAY),
   },
 ];
 

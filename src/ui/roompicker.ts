@@ -62,7 +62,7 @@ export function openRoomPicker(app: App, onPicked?: (id: RoomId) => void): () =>
     cards[Math.max(0, Math.min(cards.length - 1, i + step))].focus();
   });
   const body = h('div', { class: 'rooms', 'data-testid': 'room-picker' },
-    h('p', { class: 'rooms__lead' }, 'Every room has something to stuff it into. Carry it there and let go.'),
+    h('p', { class: 'rooms__lead' }, 'Most rooms have something to stuff it into. Carry it there and let go.'),
     grid,
   );
   close = sheet('Pick a room', body);

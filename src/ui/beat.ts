@@ -145,6 +145,12 @@ export interface BeatHud {
   heal(): void;
   /** Called when a new round starts (heal after a K.O.), with the new round number. */
   onRound(fn: (round: number) => void): void;
+  /**
+   * Every hit the HUD has counted (blocked ones too, with r.blocked), with the combo as the HUD counts
+   * it (tick tools count once per burst, so their follow-up ticks come with the same combo); and
+   * { hit: null, combo: 0 } when the combo runs out. The training room's readout listens to this.
+   */
+  onTally(fn: (t: { hit: HitResult | null; combo: number }) => void): () => void;
 }
 
 export function createBeatHud(app: App): BeatHud {
@@ -387,14 +393,16 @@ export function createBeatHud(app: App): BeatHud {
     requestAnimationFrame(check);
   };
 
+  const tallyFns = new Set<(t: { hit: HitResult | null; combo: number }) => void>();
+  const tally = (hit: HitResult | null) => { for (const fn of tallyFns) { try { fn({ hit, combo: comboCount }); } catch (e) { console.error('[beat] tally', e); } } };
   const onHit = (r: HitResult) => {
     // Bounced off its guard: a small grey BLOCKED!, no hit, no combo.
-    if (r.blocked) { popup(r); buzz(6); return; }
+    if (r.blocked) { popup(r); buzz(6); tally(r); return; }
     // Tick tools (taser, spray, feather) count once per burst for combo/hits and share one popup.
     if (TICK_KINDS.has(r.kind)) {
       const fresh = tickPopup(r);
       if (r.ko) { restart(flash, 'is-on'); buzz([40, 60, 80]); finisher(r); setTimeout(() => showKo(), reducedMotion() ? 200 : finishFor(stats.round).cardMs); }
-      if (!fresh) return;
+      if (!fresh) { tally(r); return; }
     }
     const now = performance.now();
     if (!stats.firstHitAt) stats.firstHitAt = now;
@@ -405,7 +413,9 @@ export function createBeatHud(app: App): BeatHud {
     comboTimer = window.setTimeout(() => {
       combo.classList.remove('is-on');
       comboCount = 0;
+      tally(null);
     }, COMBO_WINDOW_MS);
+    tally(r);
     if (comboCount >= 2) {
       comboN.textContent = String(comboCount);
       combo.style.setProperty('--grow', String(Math.min(1.9, 1 + comboCount * 0.045)));
@@ -634,7 +644,9 @@ export function createBeatHud(app: App): BeatHud {
       koThisRound = false;
       stats.hits = 0; stats.bestCombo = 0; stats.firstHitAt = 0; koHitAt = 0;
       comboCount = 0;
+      clearTimeout(comboTimer);
       combo.classList.remove('is-on');
+      tally(null);
       shown = trailV = app.world.damage;
       clear(koHost);
       setKoOpen(false);
@@ -649,6 +661,7 @@ export function createBeatHud(app: App): BeatHud {
       prefs.set('helpSeen', '1');
     },
     onRound(fn) { roundFns.push(fn); },
+    onTally(fn) { tallyFns.add(fn); return () => tallyFns.delete(fn); },
     toggleHelp() {
       if (help.hidden) hud.showHelp(false); else help.hidden = true;
     },

@@ -4,6 +4,8 @@
  * but EVERY hit that lands plays the full impact-frame sequence, escalating with the chain: more
  * frames, more spikes and flung bursts, a stronger beam, a longer hold, glowing screen cracks from the
  * third hit, and a big sound word right after each frame (see overkillImpact in impact-tuning.ts).
+ * A short cooldown (OVERKILL_TIMING) keeps it to one super punch per half second; the cursor and the
+ * belt icon show a sweep until it's ready.
  */
 import type { GlovePose, PoseSprite } from '../glove';
 import { HAND } from '../tuning';
@@ -12,7 +14,7 @@ import {
   type Box, type SpriteRef,
 } from './art';
 import { GloveTool, type GloveStyle } from './glove-tool';
-import { overkillImpact } from './impact-tuning';
+import { OVERKILL_TIMING, overkillImpact } from './impact-tuning';
 import type { ToolDef } from './types';
 
 const C = {
@@ -197,8 +199,10 @@ export const OVERKILL_STYLE: GloveStyle = {
   swipeFist: true,
   makeSprite: () => new GauntletSprite(),
   impact: (_s, chain) => overkillImpact(chain),
-  // the freeze itself takes a while: keep the chain going across it
-  chainWindow: 1.6,
+  // the freeze itself takes a while: keep the chain going across it (and well past the cooldown)
+  chainWindow: OVERKILL_TIMING.chainWindow,
+  // one super punch every half second: a press before it's ready does nothing
+  cooldown: OVERKILL_TIMING.cooldown,
   drawBehind: drawAura,
 };
 

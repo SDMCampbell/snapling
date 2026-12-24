@@ -99,6 +99,8 @@ export interface ToolController {
   readonly anchor: THREE.Vector3;
   /** The tool sends its own 'swing' (whoosh) events. */
   readonly ownSwing: boolean;
+  /** Optional: remaining cooldown before the tool can be used again, 1 just used .. 0 ready. */
+  readonly cooldown?: number;
   /** A drag that starts on a creature swings the tool (bat / rag) instead of grabbing it;
    *  a still press-and-hold still grabs. */
   readonly dragSwings?: boolean;
