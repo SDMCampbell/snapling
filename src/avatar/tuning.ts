@@ -299,6 +299,9 @@ export const TOOLS = {
   malletDamage: 0.085,
   /** Sky Anvil: a landing anvil squashes like the mallet and hurts a lot (~7-8 drops to K.O., about as fast as the Overkill Fist). */
   anvilDamage: 0.14,
+  /** Pocket Black Hole: the spit is a punch that hurts like a heavy blow, then the far wall finishes the job. */
+  blackholeDamage: 2.6,
+  blackholeKnock: 1.2,
   batDamage: 0.07,
   panDamage: 0.075,
   whackFloor: 0.3,

@@ -30,6 +30,7 @@ const THROTTLE: Record<string, number> = {
   tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8, overkill: 0.12,
   anvil: 0.2, anvilWhistle: 0.3, anvilThud: 0.2,
   plungerFire: 0.12, plungerStick: 0.08, plungerPop: 0.1,
+  holeOpen: 0.5, holeSpit: 0.3, holeFizzle: 0.3,
   slingStretch: 0.3, slingTwang: 0.12, slingHit: 0.06, slingBounce: 0.05,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
@@ -699,6 +700,39 @@ class SfxEngine {
     noise(bus, t, { filter: 'bandpass', freq: 700, q: 1.4, dur: 0.12, gain: 0.08, attack: 0.01 });
   }
 
+  /**
+   * The Pocket Black Hole tears open and pulls for `durS`: a deep VWOOM that sinks, a wobbling low drone
+   * and a suction whoosh that rises in pitch as it pulls harder.
+   */
+  holeOpen(durS = 1.1) {
+    const d = Math.max(0.4, Math.min(1.6, durS));
+    const g = this.gate('holeOpen', d + 0.2, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 180 * vary(0.04), to: 46, glide: 0.25, dur: 0.4, gain: 0.5, attack: 0.004 });
+    tone(bus, t + 0.05, { type: 'sawtooth', from: 55, to: 82, glide: d, dur: d, gain: 0.07, attack: 0.1, vibrato: { rate: 9, depth: 6 } });
+    noise(bus, t + 0.05, { filter: 'bandpass', freq: 260, freqTo: 2200, q: 2.2, dur: d, gain: 0.16, attack: d * 0.85 });
+    tone(bus, t + 0.1, { type: 'triangle', from: 900, to: 140, glide: d * 0.9, dur: d * 0.9, gain: 0.05, attack: 0.05, vibrato: { rate: 14, depth: 40 } });
+  }
+
+  /** It spits it out: a rubbery PTOO chirp, a deep boom and a burst of air. */
+  holeSpit(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('holeSpit', 0.9, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'triangle', from: 240 * vary(0.05), to: 1100, glide: 0.06, dur: 0.09, gain: 0.22, attack: 0.002 });
+    noise(bus, t + 0.05, { filter: 'highpass', freq: 1800, dur: 0.03, gain: 0.5 });
+    tone(bus, t + 0.06, { from: 130, to: 34, glide: 0.4, dur: 0.55, gain: 0.7 + 0.2 * s, attack: 0.003 });
+    noise(bus, t + 0.06, { filter: 'lowpass', freq: 2400, freqTo: 160, dur: 0.45, gain: 0.4, attack: 0.004 });
+  }
+
+  /** A hole with nothing to swallow (or torn away) closes: a sad sinking bwoo. */
+  holeFizzle() {
+    const g = this.gate('holeFizzle', 0.5); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'triangle', from: 420, to: 90, glide: 0.35, dur: 0.38, gain: 0.14, attack: 0.01, vibrato: { rate: 11, depth: 14 } });
+    noise(bus, t, { filter: 'bandpass', freq: 900, freqTo: 200, q: 1.5, dur: 0.3, gain: 0.05 });
+  }
+
   /** Two-note "wheee-whoo" whistle + crowd noise swell for a home run. */
   cheer() {
     const g = this.gate('cheer', 1.6); if (!g) return;
@@ -788,7 +822,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

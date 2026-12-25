@@ -210,7 +210,8 @@ export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'w
   | 'overkill' // the Overkill Fist: a huge gauntlet whose every hit gets the full impact-frame sequence
   | 'anvil'    // the Sky Anvil: a gigantic anvil dropped out of the sky onto the creature
   | 'slingshot' // pull back and fire rubber balls that bounce round the room
-  | 'plunger';  // a plunger on a bungee: shoot it, it sticks, reel the creature in, fling it
+  | 'plunger'  // a plunger on a bungee: shoot it, it sticks, reel the creature in, fling it
+  | 'blackhole'; // a pocket black hole: sucks the creature in along a spiral, spits it into the far wall
 
 /**
  * Where a tool sits in the toolbox (sections in the toolbox sheet, runs on the phone's belt):
@@ -287,8 +288,9 @@ export interface TapEvent {
  *   'electric' electric cyan (zaps, short circuits)
  *   'water'    teal (soakings, the washer)
  *   'purple'   violet (the Overkill Fist)
+ *   'void'     hot orange-magenta, an accretion disk's colours (the Pocket Black Hole)
  */
-export type ImpactPalette = 'ink' | 'red' | 'gold' | 'electric' | 'water' | 'purple';
+export type ImpactPalette = 'ink' | 'red' | 'gold' | 'electric' | 'water' | 'purple' | 'void';
 
 /**
  * One frame of an impact sequence:

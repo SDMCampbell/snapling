@@ -1,5 +1,5 @@
 {
-  "current_best": 28,
+  "current_best": 29,
   "versions": [
     {
       "version": 0,
@@ -347,6 +347,18 @@
       "featured": false,
       "note": "The second 'From afar' weapon. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): every tap sticks (3/3 THWUCKs a pass, 1.6% each) and a tap-yank moved it ~350 px on the phone; held, it follows the finger on the cord and a fling smashes it into the wall (1.6-3.5% more). The first build reeled it right into your fist, so it looked like the bare-hand grab; the cord now stops at 0.75 m, so the plunger, the taut yellow cord and the creature stay apart. A tap-spam fired 86 plungers in 8 s for 103%; it now has to come back before the next shot: 54% in 8 s, under the bare hand's 94% (it is for moving it about, not damage). A big fling gets a small water-blue SHLOOP! frame (calm frame with the word under reduced motion). Sounds play without errors but were not heard.",
       "path": "versions/v28/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 29,
+      "cycle": 6,
+      "title": "Pocket Black Hole",
+      "direction": "core-interaction",
+      "hypothesis": "A second outlandish weapon that changes the room, not just the creature: tap anywhere (or on it, and it opens just above it) and a tiny black hole tears open; the room darkens toward its edges, streaks and loose pixel bits spiral in, and the creature is dragged in along a tightening spiral under a glowing accretion disk, then spat out (PTOOIE!!) across the room into the far wall. One hole at a time and a 1.7 s cooldown.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The second 'Way too much' weapon after the Sky Anvil, and the first that does something to the whole room. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): every hole caught it and spat it (5/5 per run, both inputs), 9.2% for the spit plus 2.5-5.5% for the wall: 73% in 8 s of tapping as fast as it allows (5 holes), under the bare hand's 93% and the Overkill Fist's 93% (it is for the show). First builds swung the creature round the room on a long arm into the ceiling and walls before it was spat (an extra full-strength smash credited to the bare hand); the swirl now only starts within 0.6 m of the hole, a creature far away is pulled straight in, and the hole keeps clear of the walls, floor and ceiling: no smash before the spit in 4 traced holes. A grab mid-pull takes it out of the hole (it fizzles). One inversion per hole (3 brightness changes), a new hot orange-magenta impact tint; Calmer hits gets a calm frame with the word. Sounds (VWOOM, suction, PTOO boom, fizzle) play without errors but were not heard.",
+      "path": "versions/v29/index.html",
       "date": "2026-12-24"
     }
   ]

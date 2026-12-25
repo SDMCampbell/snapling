@@ -473,7 +473,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
         else if (tool !== 'bat') brain.noteBonk();
         break;
       default: // punch, slap, smash
-        if (impulse) motor.hit(point, direction, strength, tool === 'boxing' ? TOOLS.boxingKnock : tool === 'overkill' ? TOOLS.overkillKnock : tool === 'slingshot' ? TOOLS.slingKnock : 1);
+        if (impulse) motor.hit(point, direction, strength, tool === 'boxing' ? TOOLS.boxingKnock : tool === 'overkill' ? TOOLS.overkillKnock : tool === 'slingshot' ? TOOLS.slingKnock : tool === 'blackhole' ? TOOLS.blackholeKnock : 1);
         eyes.flinch(strength);
         flash = Math.max(flash, 0.25 + 0.45 * strength);
         brain.noteHit(strength, kind);

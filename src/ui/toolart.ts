@@ -19,6 +19,7 @@ const SVG: Record<ToolId, string> = {
   slingshot: `<path d="M22 44V27L12 9M26 44V27l10-18" stroke-width="7"/><path d="M22 44V27L12 9M26 44V27l10-18" stroke="#d9a066" stroke-width="3.5"/><path d="M12 9c4 10 20 10 24 0" stroke="#ff5a4e" stroke-width="2.5"/><circle cx="24" cy="15" r="4.5" fill="#ff4f6d"/>`,
   plunger: `<path d="M18 30l16-16" stroke-width="8"/><path d="M18 30l16-16" stroke="#d9a066" stroke-width="4"/><path d="M8 30c0-6 6-12 12-12l6 6-8 14c-6 0-10-3-10-8z" fill="#ff4f5e"/><path d="M34 14c4-2 8 2 6 6" stroke="#ffd23f" stroke-width="3"/>`,
   anvil: `<path d="M5 15c5-3 9-3 13-3h26v7l-10 1c-3 3-3 6-2 9l5 2 2 8H11l2-8 5-2c1-3 1-6-2-8C12 19 8 18 5 15z" fill="#5d6478"/><path d="M18 12h26v4H18z" fill="#d7ddea"/><path d="M17 24h16" stroke="#ff5148" stroke-width="3"/>`,
+  blackhole: `<ellipse cx="24" cy="26" rx="20" ry="7" transform="rotate(-14 24 26)" stroke="#ff7a3a" stroke-width="4"/><circle cx="24" cy="25" r="9" fill="#0b0614"/><path d="M6 30c8 6 28 4 36-8" stroke="#ffb347" stroke-width="3"/><rect x="8" y="8" width="5" height="5" fill="#ffd23f"/>`,
   overkill: `<path d="M15 31h18l3 13H12z" fill="#4b3f78"/><rect x="11" y="16" width="26" height="17" rx="5" fill="#ff5148"/><rect x="11" y="7" width="26" height="12" rx="4" fill="#f1eeff"/><path d="M17.5 7v12M24 7v12M30.5 7v12" fill="none" stroke-width="2"/><circle cx="24" cy="38" r="2.5" fill="#3df0ff"/>`,
 };
 

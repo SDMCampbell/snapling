@@ -2,7 +2,7 @@
 
 Snap a photo of the thing that wronged you and it becomes a living, squishy voxel creature you can punch, slap, grab, throw and beat to a pulp.
 
-**Toolbox** — glove, boxing gloves, mallet, baseball bat, frying pan, taser, spray bottle, wet rag, feather, Overkill Fist (keys 1–9 and 0 on desktop). Wet creatures short-circuit when tased.
+**Toolbox** — glove, boxing gloves, mallet, baseball bat, frying pan, taser, spray bottle, wet rag, feather, Overkill Fist (keys 1–9 and 0 on desktop), plus slingshot, bungee plunger, Sky Anvil and Pocket Black Hole ([ and ] step through every tool). Wet creatures short-circuit when tased. The Pocket Black Hole (`src/hand/tools/blackhole.ts`) opens where you tap (above the creature if you tap on it), darkens the room as it pulls everything in, drags the creature in along a spiral and spits it into the far wall; one hole per 1.7 s (`BLACKHOLE_TIMING`).
 
 **Impact frames** — big hits freeze for a beat and cut through a few held frames in a glowing line-art style
 (drawn by one GPU pass per frame): the creature and the tool traced as glowing lines on black, an inverted white frame

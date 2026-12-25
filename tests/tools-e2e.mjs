@@ -33,6 +33,8 @@ const PLAN = [
   { tool: 'slingshot', gesture: 'pull', kind: 'punch', min: 3 },
   // the bungee plunger: a tap shoots it, it sticks (THWUCK, a 'slap') and yanks; it has to come back first
   { tool: 'plunger', gesture: 'tap', kind: 'slap', min: 3, wait: 750 },
+  // the pocket black hole: a tap opens it, it sucks it in and spits it out (a 'punch' with an impact frame)
+  { tool: 'blackhole', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3, cooldown: true, wait: 1500 },
 ];
 
 async function run(label, ctxOpts, touch) {

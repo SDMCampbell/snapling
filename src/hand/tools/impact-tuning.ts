@@ -21,6 +21,8 @@
  *   slingshot      hard shots >= 0.8, bank shots always            0.35-0.5    red / gold subtle / L, "BANK SHOT!"
  *   Sky Anvil      every drop that lands, bigger in a row         1.05-1.4    ink        L B U .. L X L X B U T, beam from above, crack from the 3rd
  *                  (one drop per ANVIL_TIMING.cooldown s)
+ *   Black Hole     the spit (every hole that caught it)          1.1 / 1.25  void       L X U T, beam along the spit; K.O.: L X L B U T
+ *                  (one hole per BLACKHOLE_TIMING.cooldown s)
  */
 import type { ImpactSpec } from './types';
 
@@ -150,4 +152,28 @@ export function anvilImpact(chain: number): ImpactSpec {
 export function slingImpact(s: number, bank: boolean): ImpactSpec | null {
   if (bank) return { intensity: 0.4 + 0.15 * ramp(s, 0.5, 1), palette: 'gold', frames: 1, word: 'BANK SHOT!' };
   return s >= 0.8 ? { intensity: 0.35, palette: 'red', frames: 1 } : null;
+}
+
+/**
+ * The Pocket Black Hole's rhythm, in seconds of live time: one hole per `cooldown`, counted from the tap
+ * (the hole itself lasts about 1.1 s before it spits, then collapses).
+ */
+export const BLACKHOLE_TIMING = {
+  cooldown: 1.7,
+};
+
+/**
+ * The spit out of the black hole: a full sequence in the hot 'void' tint, the white-out beam streaking
+ * along the way it's spat (`dir`). One inversion per hole, and at most one hole every BLACKHOLE_TIMING.cooldown
+ * seconds, so it stays well inside the flash cap. A K.O. spit gets a longer cut and its own word. The
+ * beam streaks along the hit's direction, which the hole sets to the way it spits.
+ */
+export function blackholeImpact(ko: boolean): ImpactSpec {
+  return {
+    intensity: ko ? 1.25 : 1.1,
+    palette: 'void',
+    sequence: ko ? ['lines', 'cross', 'lines', 'beam', 'urchin', 'tint'] : ['lines', 'cross', 'urchin', 'tint'],
+    hold: ko ? 1.15 : 1.05,
+    word: ko ? 'SPAGHETTIFIED!!' : 'PTOOIE!!',
+  };
 }

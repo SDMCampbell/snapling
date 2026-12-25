@@ -5,6 +5,7 @@
 import type { ToolId, ToolInfo } from '../../core/contracts';
 import { anvilTool } from './anvil';
 import { batTool } from './bat';
+import { blackholeTool } from './blackhole';
 import { boxingTool } from './boxing';
 import { featherTool } from './feather';
 import { handTool } from './hand';
@@ -20,7 +21,7 @@ import { waterTool } from './water';
 
 export const TOOL_DEFS: readonly ToolDef[] = [
   handTool, boxingTool, malletTool, batTool, panTool, taserTool, waterTool, ragTool, featherTool, overkillTool,
-  slingshotTool, plungerTool, anvilTool,
+  slingshotTool, plungerTool, anvilTool, blackholeTool,
 ];
 
 /** All tools, in display order. */

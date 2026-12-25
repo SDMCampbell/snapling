@@ -45,6 +45,7 @@ const TOOL_WORDS: Partial<Record<ToolId, Words>> = {
   pan: { soft: ['BONK!', 'CLANG!'], hard: ['BONG!!', 'CLAAANG!'] },
   anvil: { soft: ['KA-CHUNK!', 'KLANG!'], hard: ['KA-CHUNK!!', 'KLANNNG!!'] },
   plunger: { soft: ['THWUCK!', 'SHLUP!'], hard: ['THWUCK!!', 'SHLORP!'] },
+  blackhole: { soft: ['PTOO!', 'BLORP!'], hard: ['PTOOIE!!', 'YOINK!!'] },
   slingshot: { soft: ['PLINK!', 'BOINK!', 'THWIP!'], hard: ['BULLSEYE!', 'BOINNNG!', 'THWAP!'] },
   rag: WORDS.whip,
   feather: WORDS.tickle,
@@ -430,7 +431,7 @@ export function createBeatHud(app: App): BeatHud {
     restart(meter, 'is-hit');
     if (TICK_KINDS.has(r.kind)) { buzz(8); return; }
     // The Overkill Fist's and the Sky Anvil's sound words come with their impact frames (popped up when they snap back).
-    if ((r.tool !== 'overkill' && r.tool !== 'anvil') || r.kind === 'smash') popup(r);
+    if ((r.tool !== 'overkill' && r.tool !== 'anvil' && r.tool !== 'blackhole') || r.kind === 'smash') popup(r);
     const s = r.strength || 0;
     if (s > 0.75 || r.ko) {
       // no edge flash on top of a full-screen impact frame (flash budget)

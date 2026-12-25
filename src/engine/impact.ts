@@ -123,6 +123,7 @@ const TINTS: Record<ImpactPalette, Tint> = {
   electric: { glow: 0x30d4ff, rim: 0xc4f4ff, tint: 0x2a78ff, streak: 0x12405a },
   water: { glow: 0x28e0cc, rim: 0xc0fff4, tint: 0x129a90, streak: 0x0e3c3a },
   purple: { glow: 0xb050ff, rim: 0xe8ccff, tint: 0x9a4cc8, streak: 0x36184c },
+  void: { glow: 0xff7a3a, rim: 0xffd9b8, tint: 0xd0306a, streak: 0x3a1024 },
 };
 const rgb = (h: number, out: THREE.Vector3) => out.set(((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255);
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
