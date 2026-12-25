@@ -68,8 +68,8 @@ Read them first. This file only adds what is specific to Snapling.
   (`git checkout <strongest commit> -- <changed source paths>`), and commit `v<N> (discarded): <title>`
   with only the snapshot, timeline entry and state file. The live source must always be the strongest
   version.
-- End every commit message with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Never put a
-  model name anywhere else in the repo.
+- End every commit message with the `Co-Authored-By:` line the lead gives you for the session. Never put
+  a model name anywhere in the repo's files.
 
 ## Limits
 
