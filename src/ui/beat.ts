@@ -48,6 +48,7 @@ const TOOL_WORDS: Partial<Record<ToolId, Words>> = {
   blackhole: { soft: ['PTOO!', 'BLORP!'], hard: ['PTOOIE!!', 'YOINK!!'] },
   bubble: { soft: ['BLUB!', 'PLIP!'], hard: ['KER-PLOP!', 'SPLAT!'] },
   slingshot: { soft: ['PLINK!', 'BOINK!', 'THWIP!'], hard: ['BULLSEYE!', 'BOINNNG!', 'THWAP!'] },
+  peel: { soft: ['WHOOPS!', 'SLIP!', 'WHOA!'], hard: ['WHOOOPS!!', "BANANA'D!", 'WHOA-OA!'] },
   rag: WORDS.whip,
   feather: WORDS.tickle,
 };
@@ -57,7 +58,10 @@ const MATERIAL_WORDS: Record<Exclude<Material, 'jelly'>, Words> = {
   plush: { soft: ['FWUMP!', 'FLUMF!', 'PFFT!'], hard: ['FWOOMP!', 'POOF!!', 'WHUMPF!'] },
   rubber: { soft: ['BWOMP!', 'SQUEAK!', 'BOIP!'], hard: ['BWOOOMP!', 'SQUEEEAK!', 'BA-BOING!'] },
 };
+/** Landing on its back after a banana-peel slip (a 'smash' the peel delivers). */
+const PEEL_LAND: Words = { soft: ['THUD!', 'FLOP!', 'OOF!'], hard: ['SPLAT!', 'KER-THUD!', 'FLUMP!'] };
 const wordsFor = (r: HitResult, mat: Material = 'jelly'): Words => {
+  if (r.kind === 'smash' && r.tool === 'peel') return PEEL_LAND;
   const tool = r.kind !== 'smash' && r.tool ? TOOL_WORDS[r.tool] : undefined;
   if (tool) return tool;
   if (mat !== 'jelly' && (r.kind === 'punch' || r.kind === 'slap') && Math.random() < 0.45) return MATERIAL_WORDS[mat];

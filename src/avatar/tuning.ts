@@ -304,6 +304,15 @@ export const TOOLS = {
   /** Bubble Wand: the pop's sting (a slap) is worth this many slaps; it scales with how high the float got. */
   bubblePopDamage: 1.8,
   blackholeKnock: 1.2,
+  /** Banana peel: the slip is a slap worth this many; its feet go out and it flips backward (spin, rad/s at strength 1), then lands on its back. */
+  peelDamage: 1.2,
+  /** The shove is nearly the same for every slip (push + pushSpeed x strength, times knock): up to about its own height. */
+  peelPush: 0.5,
+  peelPushSpeed: 0.2,
+  peelKnock: 1.35,
+  peelSpin: 7,
+  /** ...and sees stars for this long (s) after a wipeout (a slip at strength >= 0.8). */
+  peelDizzy: 1.4,
   batDamage: 0.07,
   panDamage: 0.075,
   whackFloor: 0.3,

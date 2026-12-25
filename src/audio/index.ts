@@ -33,6 +33,7 @@ const THROTTLE: Record<string, number> = {
   holeOpen: 0.5, holeSpit: 0.3, holeFizzle: 0.3,
   bubbleBlow: 0.25, bubblePlip: 0.07, bubbleEngulf: 0.5, bubblePop: 0.12,
   slingStretch: 0.3, slingTwang: 0.12, slingHit: 0.06, slingBounce: 0.05,
+  peelToss: 0.15, peelSplat: 0.1, peelSlip: 0.25,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
 };
@@ -673,6 +674,32 @@ class SfxEngine {
     tone(bus, t, { from: 380 + 300 * s, to: 220, glide: 0.05, dur: 0.07, gain: 0.06 + 0.12 * s, attack: 0.001 });
   }
 
+  /** A banana peel is tossed: a soft floppy flutter. */
+  peelToss() {
+    const g = this.gate('peelToss', 0.2); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 600, freqTo: 1300, q: 1.2, dur: 0.14, gain: 0.07, attack: 0.03 });
+    tone(bus, t, { type: 'triangle', from: 420, to: 300, glide: 0.1, dur: 0.1, gain: 0.03, vibrato: { rate: 30, depth: 40 } });
+  }
+
+  /** It lands on the floor: a small wet splat. */
+  peelSplat() {
+    const g = this.gate('peelSplat', 0.15); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'lowpass', freq: 1400, q: 1.5, dur: 0.05, gain: 0.2, attack: 0.002 });
+    tone(bus, t, { from: 230 * vary(0.08), to: 120, glide: 0.05, dur: 0.07, gain: 0.12, attack: 0.001 });
+  }
+
+  /** The slip: a squeak of a sole, then a slide whistle shooting up (higher and longer for a wipeout). */
+  peelSlip(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('peelSlip', 0.5, true); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 2600, freqTo: 3800, q: 6, dur: 0.07, gain: 0.22 + 0.1 * s, attack: 0.004 });
+    tone(bus, t + 0.03, { from: 420 * vary(0.05), to: 1300 + 700 * s, glide: 0.2 + 0.1 * s, dur: 0.26 + 0.14 * s, gain: 0.2 + 0.08 * s, attack: 0.01, vibrato: { rate: 7, depth: 14 } });
+    tone(bus, t + 0.03, { type: 'triangle', from: 840, to: 2600 + 1400 * s, glide: 0.2 + 0.1 * s, dur: 0.24 + 0.12 * s, gain: 0.05, attack: 0.01 });
+  }
+
   /** The bungee plunger shoots out: a rubbery fwip with the cord whirring after it. */
   plungerFire() {
     const g = this.gate('plungerFire', 0.12); if (!g) return;
@@ -856,7 +883,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196, bubble: 1175 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196, bubble: 1175, peel: 784 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

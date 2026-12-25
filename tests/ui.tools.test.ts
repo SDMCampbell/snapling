@@ -5,7 +5,7 @@ import type { ToolInfo } from '../src/core/contracts';
 describe('toolbox order', () => {
   it('groups tools by section, keeping each section in its own order', () => {
     const order = groupedTools(FALLBACK_TOOLS).map((t) => t.id);
-    expect(order).toEqual(['hand', 'boxing', 'mallet', 'bat', 'pan', 'taser', 'water', 'rag', 'feather', 'bubble', 'slingshot', 'plunger', 'overkill', 'anvil', 'blackhole']);
+    expect(order).toEqual(['hand', 'boxing', 'mallet', 'bat', 'pan', 'taser', 'water', 'rag', 'feather', 'bubble', 'slingshot', 'plunger', 'peel', 'overkill', 'anvil', 'blackhole']);
     const extra = [...FALLBACK_TOOLS, { id: 'x', name: 'X', group: 'throw', blurb: '', howTo: { mouse: '', touch: '' } } as unknown as ToolInfo];
     const ids = groupedTools(extra).map((t) => t.id as string);
     expect(ids.indexOf('x')).toBe(ids.indexOf('overkill') - 1); // 'throw' comes before 'over'

@@ -37,6 +37,9 @@ const PLAN = [
   { tool: 'blackhole', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3, cooldown: true, wait: 1500 },
   // the bubble wand: hold beside it and blow until it floats off in a big bubble (soapy: wet), then tap to pop it (a 'slap')
   { tool: 'bubble', gesture: 'blowpop', kind: 'slap', min: 2, status: 'wet' },
+  // the banana peel: a trap. Tap the floor beside it and it wanders over and slips (a 'slap'); tapped on it, the peel
+  // lands at its feet. Each slip ends with a thud on its back (a 'smash' of the peel's, checked after the plan)
+  { tool: 'peel', gesture: 'trap', kind: 'slap', min: 3 },
 ];
 
 async function run(label, ctxOpts, touch) {
@@ -87,6 +90,12 @@ async function run(label, ctxOpts, touch) {
         const b2 = await body();
         if (touch) await page.touchscreen.tap(b2.x, b2.y); else await page.mouse.click(b2.x, b2.y);
         await sleep(1200);
+      } else if (p.gesture === 'trap') {
+        const fy = await page.evaluate(() => { const o = { x: 0, y: 0 }; window.__snapling.app.world.screenPos({ x: 0, y: 0.02, z: 0 }, o); return o.y; });
+        const side = b.x > vw / 2 ? -1 : 1;
+        if (i % 2) { if (touch) await page.touchscreen.tap(b.x, b.y); else await page.mouse.click(b.x, b.y); }
+        else { const x = clampX(b.x + side * 75); if (touch) await page.touchscreen.tap(x, fy - 8); else await page.mouse.click(x, fy - 8); }
+        await sleep(2600);
       } else if (p.gesture === 'pull') {
         const side = b.x > vw / 2 ? -1 : 1, fx = clampX(b.x + side * vw * 0.25), fy = b.y - 20;
         await down(fx, fy);
@@ -111,9 +120,11 @@ async function run(label, ctxOpts, touch) {
     const hits = await page.evaluate(() => window.__hits);
     const n = hits.filter((h) => h.kind === p.kind && h.tool === p.tool).length;
     const frames = (await page.evaluate(() => window.__snapling.app.world.game.impactFrameCount ?? 0)) - frames0;
-    const ok = n >= p.min && (!p.status || peak > 0.15) && (!p.impactFrames || frames >= p.impactFrames);
+    // a peel slip ends on its back: the landing is the peel's own 'smash'
+    const lands = p.tool === 'peel' ? hits.filter((h) => h.kind === 'smash' && h.tool === 'peel').length : -1;
+    const ok = n >= p.min && (!p.status || peak > 0.15) && (!p.impactFrames || frames >= p.impactFrames) && (lands < 0 || lands >= 2);
     if (!ok) failed = true;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} ${p.tool}: ${n} ${p.kind}${p.status ? `, peak ${p.status} ${peak.toFixed(2)}` : ''}${p.impactFrames ? `, ${frames} impact frames` : ''}`);
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} ${p.tool}: ${n} ${p.kind}${p.status ? `, peak ${p.status} ${peak.toFixed(2)}` : ''}${p.impactFrames ? `, ${frames} impact frames` : ''}${lands >= 0 ? `, ${lands} landings` : ''}`);
     await page.screenshot({ path: resolve(root, `tests/out/tools-e2e-${label}-${p.tool}.png`) });
   }
   // Overkill cooldown: a second press right after a super punch lands nothing; the cooldown shows on the

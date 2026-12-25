@@ -279,8 +279,8 @@ export class Hand {
   // Hits & events
   // ---------------------------------------------------------------------------------
 
-  private emit(type: HandEventType, point: THREE.Vector3, speed = this.speedValue) {
-    this.host.emitHand({ type, tool: this.toolId, speed, point: point.clone().setZ(0) });
+  private emit(type: HandEventType, point: THREE.Vector3, speed = this.speedValue, tool: ToolId = this.toolId) {
+    this.host.emitHand({ type, tool, speed, point: point.clone().setZ(0) });
   }
 
   /** Deliver a hit from the current tool, with the standard juice (see Juice). */
@@ -294,7 +294,7 @@ export class Hand {
       direction: dir,
       speed: h.speed,
       strength: clamp(h.strength, 0, 1),
-      tool: this.toolId,
+      tool: h.tool ?? this.toolId,
     };
     let res: HitResult | null = null;
     if (entity?.receiveHit) {
@@ -367,7 +367,7 @@ export class Hand {
       },
       entityAt: (x, y) => hittableAt(this.host.entities, x, y),
       hit: (e, h, j) => this.landHit(e, h, j),
-      emit: (type, point, speed) => this.emit(type, point, speed),
+      emit: (type, point, speed, tool) => this.emit(type, point, speed, tool),
       burst: (k, at) => this.host.burst(k, at),
       shake: (v) => this.host.shake(v),
       hitStop: (ms) => this.host.hitStop(ms),
@@ -452,7 +452,10 @@ export class Hand {
       this.hiddenForImpact = hide;
       this.overlay.style.visibility = hide ? 'hidden' : '';
     }
-    if (this.appear <= 0.01 && !want && !this.ctl.busy && !this.ctl.effects) {
+    // traps other tools left in the room (banana peels) stay live while this tool is equipped
+    let traps: ToolController[] | null = null;
+    for (const c of this.ctls.values()) if (c !== this.ctl && c.lingers && c.linger) (traps ??= []).push(c);
+    if (this.appear <= 0.01 && !want && !this.ctl.busy && !this.ctl.effects && !traps) {
       this.clearOverlay();
       return;
     }
@@ -462,6 +465,13 @@ export class Hand {
     g.globalAlpha = 1;
     // no drop shadows while traced: they would become lines too
     artFlags.shadows = !hide;
+    if (traps) {
+      for (const c of traps) {
+        try { c.linger!(dt, frozen, g); } catch (err) { console.error('[hand] lingering tool failed', err); }
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 1;
+      }
+    }
     try {
       this.ctl.draw(g, dt);
     } catch (err) {

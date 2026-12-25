@@ -473,7 +473,11 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
         else if (tool !== 'bat') brain.noteBonk();
         break;
       default: // punch, slap, smash
-        if (impulse) motor.hit(point, direction, strength, tool === 'boxing' ? TOOLS.boxingKnock : tool === 'overkill' ? TOOLS.overkillKnock : tool === 'slingshot' ? TOOLS.slingKnock : tool === 'blackhole' ? TOOLS.blackholeKnock : 1);
+        // a banana peel: its feet shoot out along the hit and it flips backward
+        if (impulse && tool === 'peel') {
+          motor.hit(point, direction, TOOLS.peelPush + TOOLS.peelPushSpeed * strength, TOOLS.peelKnock, Math.sign(direction.x || 1) * TOOLS.peelSpin * (0.7 + 0.3 * strength));
+          if (strength >= 0.8 && !wasKO) brain.noteSpin(TOOLS.peelDizzy);
+        } else if (impulse) motor.hit(point, direction, strength, tool === 'boxing' ? TOOLS.boxingKnock : tool === 'overkill' ? TOOLS.overkillKnock : tool === 'slingshot' ? TOOLS.slingKnock : tool === 'blackhole' ? TOOLS.blackholeKnock : 1);
         eyes.flinch(strength);
         flash = Math.max(flash, 0.25 + 0.45 * strength);
         brain.noteHit(strength, kind);
@@ -835,6 +839,10 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       launchTool = 'hand'; launchT = 3;
       cannonT = opts?.shot === false ? 0 : 1.6;
       brain.noteRelease(Math.min(Math.hypot(vx, vy), MOTION.maxReleaseSpeed));
+    },
+
+    lure(x: number) {
+      if (!disposed && !stowedAt) brain.noteLure(x);
     },
 
     treat(t: GadgetTreatment) {

@@ -19,13 +19,14 @@ export const FALLBACK_TOOLS: readonly ToolInfo[] = [
   { id: 'plunger', group: 'throw', name: 'Bungee Plunger', blurb: 'Stick it, reel it, fling it', howTo: { mouse: 'Hold, move, let go', touch: 'Hold, move, let go' } },
   { id: 'anvil', group: 'over', name: 'Sky Anvil', blurb: 'Drop one from the sky', howTo: { mouse: 'Click to drop an anvil on it', touch: 'Tap to drop an anvil on it' } },
   { id: 'bubble', group: 'mess', name: 'Bubble Wand', blurb: 'Float it off, then pop it', howTo: { mouse: 'Hold to blow, click to pop', touch: 'Hold to blow, tap to pop' } },
+  { id: 'peel', group: 'throw', name: 'Banana Peel', blurb: 'A trap: it slips on it', howTo: { mouse: 'Click the floor to lay one', touch: 'Tap the floor to lay one' } },
   { id: 'blackhole', group: 'over', name: 'Pocket Black Hole', blurb: 'Swallows it, spits it out', howTo: { mouse: 'Click anywhere', touch: 'Tap anywhere' } },
 ];
 
 /** Tool card accent colours (match the style palette). */
 export const TOOL_TINT: Record<ToolId, string> = {
   hand: 'var(--sun-l)', boxing: '#ffd3cc', mallet: '#ffe2b8', bat: '#f3e1c6', pan: '#dfe3ea',
-  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2', anvil: '#dfe4f0', slingshot: '#ffe0d6', plunger: '#ffe7a8', blackhole: '#e6d6ff', bubble: '#d8f3ff',
+  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2', anvil: '#dfe4f0', slingshot: '#ffe0d6', plunger: '#ffe7a8', blackhole: '#e6d6ff', bubble: '#d8f3ff', peel: '#fff2b0',
 };
 
 /** Tick-based kinds: many small hits per second, coalesced in the HUD. */
@@ -59,6 +60,7 @@ export const CARD_COPY: Record<ToolId, { blurb: string; mouse: string; touch: st
   plunger: { blurb: 'Stick it, reel it, fling it', mouse: 'Hold, move, let go', touch: 'Hold, move, let go' },
   blackhole: { blurb: 'Swallows it, spits it out', mouse: 'Click anywhere', touch: 'Tap anywhere' },
   bubble: { blurb: 'Float it off, then pop it', mouse: 'Hold to blow, click to pop', touch: 'Hold to blow, tap to pop' },
+  peel: { blurb: 'A trap. Whoops!', mouse: 'Click the floor', touch: 'Tap the floor' },
 };
 
 /**
@@ -83,6 +85,7 @@ export const TOOL_TEACH: Record<ToolId, { touch: string; mouse: string; glyph: '
   anvil: { touch: 'Tap {name} to drop an anvil on it!', mouse: 'Click {name} to drop an anvil on it!', glyph: 'tap' },
   blackhole: { touch: 'Tap anywhere to open a black hole!', mouse: 'Click anywhere to open a black hole!', glyph: 'sparkle' },
   bubble: { touch: 'Hold near {name} to blow bubbles, then tap!', mouse: 'Hold near {name} to blow bubbles, then click!', glyph: 'drop' },
+  peel: { touch: 'Tap the floor near {name} to lay a banana peel!', mouse: 'Click the floor near {name} to lay a banana peel!', glyph: 'toss' },
 };
 
 /** Toolbox sections, in order (a tool without a group counts as 'hit'). */

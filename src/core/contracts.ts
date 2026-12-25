@@ -212,7 +212,8 @@ export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'w
   | 'slingshot' // pull back and fire rubber balls that bounce round the room
   | 'plunger'  // a plunger on a bungee: shoot it, it sticks, reel the creature in, fling it
   | 'blackhole' // a pocket black hole: sucks the creature in along a spiral, spits it into the far wall
-  | 'bubble';   // a bubble wand: hold to blow bubbles; enough and it floats off in a big one; tap to pop it
+  | 'bubble'   // a bubble wand: hold to blow bubbles; enough and it floats off in a big one; tap to pop it
+  | 'peel';    // a banana peel: toss it on the floor, a trap; the creature slips when it steps on it
 
 /**
  * Where a tool sits in the toolbox (sections in the toolbox sheet, runs on the phone's belt):
@@ -441,6 +442,8 @@ export interface Avatar extends Entity {
    * By default the first thing it hits is a cannon-shot smash (x3); `shot: false` makes it an ordinary throw.
    */
   launch?(vx: number, vy: number, spin?: number, opts?: { shot?: boolean }): void;
+  /** Optional (bait, e.g. a banana peel on the floor): something interesting lies at world x; an idle creature wanders over for a look. */
+  lure?(x: number): void;
   /** Optional (room gadgets): what a gadget did to it (soaked, cooked, pressed flat, spun dizzy, a blow). */
   treat?(fx: GadgetTreatment): HitResult | null;
 }

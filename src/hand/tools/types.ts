@@ -15,6 +15,8 @@ export interface ToolHit {
   direction: THREE.Vector3;
   speed: number;
   strength: number;
+  /** Whose hit it is, when not the equipped tool's: a trap a tool left in the room (see ToolController.lingers). */
+  tool?: ToolId;
 }
 
 /**
@@ -69,7 +71,8 @@ export interface ToolHost {
   /** First hittable entity covering (x, y). */
   entityAt(x: number, y: number): Entity | null;
   hit(entity: Entity | null, h: ToolHit, juice?: Juice): HitResult | null;
-  emit(type: HandEventType, point: THREE.Vector3, speed?: number): void;
+  /** `tool`: whose event it is, when not the equipped tool's (a lingering trap). */
+  emit(type: HandEventType, point: THREE.Vector3, speed?: number, tool?: ToolId): void;
   burst(kind: BurstKind, at: THREE.Vector3): void;
   shake(v: number): void;
   hitStop(ms: number): void;
@@ -109,6 +112,13 @@ export interface ToolController {
    * hole), so DOM panels over the room can fade out of its way. False when there's none.
    */
   effectRect?(out: { l: number; t: number; r: number; b: number }): boolean;
+  /**
+   * Optional: this tool left things in the room (traps) that stay live while another tool is equipped.
+   * While true and not equipped, the hand calls `linger` every frame instead of update / draw.
+   */
+  readonly lingers?: boolean;
+  /** Update and draw what was left in the room (no cursor). Hits and events from here must name their `tool`. */
+  linger?(dt: number, frozen: boolean, g: CanvasRenderingContext2D): void;
   equip(): void;
   /** Quick click / tap at `point` (`entity` = under it, or null). */
   tap(point: THREE.Vector3, entity: Entity | null): void;

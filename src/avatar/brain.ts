@@ -224,6 +224,15 @@ export class Brain {
     this.spiralUntil = Math.max(this.spiralUntil, this.t + seconds);
     this.dizzyUntil = Math.max(this.dizzyUntil, this.t + seconds);
   }
+  /** Bait on the floor at x: if it's idle it wanders over for a look (ignored while it has anything else on its mind). */
+  noteLure(x: number): void {
+    if (this.ko || this.sleeping || this.mood !== 'idle' || !Number.isFinite(x)) return;
+    const B = this.bounds();
+    const lim = this.motor.restRadius * 0.5;
+    this.wanderX = THREE.MathUtils.clamp(x, B.left + lim, B.right - lim);
+    this.lookAround = null;
+    this.decideT = 0;
+  }
   /** Mallet pancake: skip the squeezed 'hurt' eyes (squished googly eyes read better). */
   noteSquash(): void { this.hurtUntil = Math.min(this.hurtUntil, this.t); }
   setKO(on: boolean): void {

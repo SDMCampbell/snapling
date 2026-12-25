@@ -21,6 +21,7 @@
  *   slingshot      hard shots >= 0.8, bank shots always            0.35-0.5    red / gold subtle / L, "BANK SHOT!"
  *   Sky Anvil      every drop that lands, bigger in a row         1.05-1.4    ink        L B U .. L X L X B U T, beam from above, crack from the 3rd
  *                  (one drop per ANVIL_TIMING.cooldown s)
+ *   banana peel    the landing after a wipeout (a slip at speed)   0.36-0.5    gold       subtle / L, "WIPEOUT!"
  *   Black Hole     the spit (every hole that caught it)          1.1 / 1.25  void       L X U T, beam along the spit; K.O.: L X L B U T
  *                  (one hole per BLACKHOLE_TIMING.cooldown s)
  */
@@ -176,4 +177,9 @@ export function blackholeImpact(ko: boolean): ImpactSpec {
     hold: ko ? 1.15 : 1.05,
     word: ko ? 'SPAGHETTIFIED!!' : 'PTOOIE!!',
   };
+}
+
+/** A banana-peel slip: only a wipeout (it crossed the peel at speed) gets a frame, a small gold one, as it lands on its back. */
+export function peelImpact(slip: number): ImpactSpec | null {
+  return slip >= 0.8 ? { intensity: 0.36 + 0.14 * ramp(slip, 0.8, 1), palette: 'gold', frames: 1, word: 'WIPEOUT!' } : null;
 }
