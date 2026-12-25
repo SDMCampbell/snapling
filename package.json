@@ -17,7 +17,9 @@
     "test:tools": "node tests/tools-e2e.mjs",
     "snapshot": "node scripts/snapshot.mjs",
     "test:versions": "node tests/versions-check.mjs",
-    "test:deploy": "node tests/deploy-update-check.mjs"
+    "test:deploy": "node tests/deploy-update-check.mjs",
+    "balance": "node tests/time-to-ko.mjs",
+    "sound-levels": "node tests/sound-levels.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

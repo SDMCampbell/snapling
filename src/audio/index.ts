@@ -40,6 +40,28 @@ const THROTTLE: Record<string, number> = {
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
 };
 
+/**
+ * Level trims per sound (x amplitude), from the offline loudness pass over every weapon (run 2, v36): each
+ * sound rendered on its own with renderOffline and compared by its loudest 50 ms. Payoff hits sit around
+ * -5 to -11 dB, a tool's signature cue (a whistle, a flip) around -13 to -20 dB, small cues (a toss, a
+ * whoosh, a tick) around -28 to -36 dB. Sounds not listed play as written.
+ */
+const LEVEL: Record<string, number> = {
+  anvilWhistle: 1.6, plungerStick: 1.6,
+  peelToss: 1.8, peelSlip: 1.4,
+  trackLay: 4, trainWhistle: 2, trainHit: 1.33,
+  gravityCharge: 1.9, gravityFlip: 1.6, gravityBack: 1.6, gravityRattle: 4,
+};
+
+/** A bus `level` times as loud as `bus` (a gain node in front of it; freed with the sounds that use it). */
+function trimmed(bus: Bus, level: number | undefined): Bus {
+  if (!level || level === 1) return bus;
+  const g = bus.ctx.createGain();
+  g.gain.value = level;
+  g.connect(bus.out);
+  return { ctx: bus.ctx, out: g, noise: bus.noise };
+}
+
 /** The room gadgets (src/room/attractions.ts). */
 export type GadgetSound = 'washer' | 'toaster' | 'microwave' | 'press';
 
@@ -113,7 +135,7 @@ class SfxEngine {
 
   /** Returns the bus + start time if this sound may play now, else null. */
   private gate(kind: string, durS: number, essential = false): [Bus, number] | null {
-    if (this.offline) return [this.offline.bus, this.offline.at];
+    if (this.offline) return [trimmed(this.offline.bus, LEVEL[kind]), this.offline.at];
     const ctx = this.ctx, bus = this.bus;
     if (!ctx || !bus || this._muted || ctx.state !== 'running') return null;
     const now = ctx.currentTime;
@@ -123,7 +145,7 @@ class SfxEngine {
     this.last.set(kind, now);
     this.voices++;
     setTimeout(() => { this.voices = Math.max(0, this.voices - 1); }, durS * 1000 + 60);
-    return [bus, now + 0.005];
+    return [trimmed(bus, LEVEL[kind]), now + 0.005];
   }
 
   // ---------------------------------------------------------------- impacts

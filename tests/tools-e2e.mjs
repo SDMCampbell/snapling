@@ -75,7 +75,8 @@ async function run(label, ctxOpts, touch) {
     const frames0 = await page.evaluate(() => window.__snapling.app.world.game.impactFrameCount ?? 0);
     let peak = 0;
     const sampleStatus = async () => { if (p.status) peak = Math.max(peak, await page.evaluate((k) => window.__snapling.app.world.avatar?.status?.[k] ?? 0, p.status)); };
-    for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : p.gesture === 'blowpop' ? 3 : 5); i++) {
+    // (three gravity flips, not five: five can add up to a K.O., and its card would cover the room for the checks after)
+    for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : p.gesture === 'blowpop' || p.gesture === 'charge' ? 3 : 5); i++) {
       const b = await body();
       if (p.gesture === 'tap') {
         if (p.cooldown) {
@@ -112,7 +113,7 @@ async function run(label, ctxOpts, touch) {
       } else if (p.gesture === 'charge') {
         await page.waitForFunction(() => !window.__snapling.app.world.game.impactFrameActive && window.__snapling.app.world.toolCooldown === 0, null, { timeout: 6000 }).catch(() => {});
         const hx = vw / 2, hy = ctxOpts.viewport.height * 0.4;
-        await down(hx, hy); await sleep(i % 2 ? 1250 : 600); await up(); await sleep(2600);
+        await down(hx, hy); await sleep(i === 1 ? 1250 : 600); await up(); await sleep(2600);
       } else if (p.gesture === 'pull') {
         const side = b.x > vw / 2 ? -1 : 1, fx = clampX(b.x + side * vw * 0.25), fy = b.y - 20;
         await down(fx, fy);

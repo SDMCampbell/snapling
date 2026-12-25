@@ -286,14 +286,18 @@ export const FIGHT = {
  * Budget targets: mallet ~12 solid hits to KO, taser ~15 s dry / ~6 s wet, feather never.
  */
 export const TOOLS = {
-  /** Boxing gloves: punches with extra damage and much bigger knockback. */
-  boxingDamage: 1.15,
+  /**
+   * Boxing gloves: every punch lands at strength 0.7 (a bare tap is about 0.5) and knocks it twice as far. The
+   * multiplier trims that so a glove flurry (K.O. in about 7 s at five taps a second) sits with the bat and the
+   * mallet, not ahead of every 'way too much' tool (it was 1.15: K.O. in 5.9 s, the fastest thing in the toolbox).
+   */
+  boxingDamage: 0.95,
   boxingKnock: 2,
   /** Overkill Fist: punches hit harder still and send it flying (the impact frames are the real show). */
   overkillDamage: 1.3,
   overkillKnock: 2.4,
-  /** Slingshot balls: a punch from afar, a bit harder than a bare-hand punch, a modest knock. */
-  slingDamage: 1.5,
+  /** Slingshot balls: a punch from afar, a good deal harder than a bare-hand punch (an aimed shot should pay: K.O. about 16 s), a modest knock. */
+  slingDamage: 1.8,
   slingKnock: 1.3,
   /** Whacks. */
   malletDamage: 0.085,

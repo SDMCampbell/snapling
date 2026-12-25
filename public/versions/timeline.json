@@ -1,5 +1,5 @@
 {
-  "current_best": 35,
+  "current_best": 36,
   "versions": [
     {
       "version": 0,
@@ -432,6 +432,18 @@
       "note": "The fourth 'Way too much' weapon and the second that changes the room (after the black hole): it really sets the room's gravity, so in the Playroom the tin cans fall up with it and come down in a heap (3 CANS!, CLEAN SWEEP!). Played in the Training Room and the Playroom at 390x670 (touch) and 1280x800 (mouse), and one full flip in each other room on the phone (same slams, no errors): a full charge (1.1 s) flips gravity to 2.4x upward for 0.95 s, then 2.6x downward for 0.5 s; the ceiling slam is 12-14% and the floor slam 12-14% more (a second bounce on the ceiling sometimes adds a few), about 26% a full flip. A 0.4 s charge gives a smaller flip (7-10% a slam); a tap does nothing and leaves gravity at 1; presses during a flip do nothing; putting the tool away mid-flip puts gravity back at once. Time to K.O. on the bot: 13.5 s at full charge, 12.7 s with small charges (anvil 9.7, express 10.0, black hole 11.7), so the charge buys the show, not speed. First numbers were 18.8 s: the flip was shortened (hang 1.3 -> 0.95 s, snap 0.6 -> 0.5 s) and its slams count 2.6 smashes. The ceiling slam gets the full frames (one inversion, a crack at full charge), the floor slam most of a second later only black line-art frames, so one flip stays inside the flash cap; Calmer hits gets calm frames with the words. The first build's purple wash was traced into the impact frame as a grey slab: it is left out while a frame traces the tool. Engine: PhysicsWorld.gravityScale / setGravityScale (wakes sleeping bodies), Game.setGravity, and the avatar's smash detector follows the room's gravity. Charge hum, flip swoop and clunks play without errors but were not heard.",
       "path": "versions/v35/index.html",
       "date": "2026-12-24"
+    },
+    {
+      "version": 36,
+      "cycle": 7,
+      "title": "Toolbox review: time to K.O., and the mallet stays",
+      "direction": "subtraction",
+      "hypothesis": "With 18 tools the phone belt is long, and the mallet's pancake is something the Sky Anvil also does: cutting the mallet makes the belt meaningfully shorter without losing a verb. And a time-to-K.O. bot can rank the heavy hitters where the 8-second damage bot could not (eight tools reached 100%), so whatever sticks out can be retuned. Build the cut, judge it head to head, keep the stronger toolbox.",
+      "outcome": "combined",
+      "featured": false,
+      "note": "The cut was built and lost; the measuring and the tuning were kept. Time to K.O., each tool played as fast as it allows (phone touch, Training Room): boxing gloves 5.9 s, bat 7.0, mallet 7.1, frying pan 7.4, bare hand 9.1, Overkill Fist 9.6, Sky Anvil 9.7, Doodle Express 9.7, Pocket Black Hole 11.8, Gravity Switch 13.6, bungee plunger 16.2, wet rag 17.0, banana peel 17.1, taser 19.1, slingshot 19.9, bubble wand no K.O. in 45 s (12.6% in 8 s), spray bottle and feather never (by design). The bot taps the mallet and the pan about 12 times a second, twice what a person manages, so read those two as about 14 s. Retuned: the boxing gloves were the fastest thing in the toolbox, ahead of every 'way too much' tool (damage x1.15 -> x0.95: K.O. 7.3 s); the slingshot paid worst of all for an aimed shot (x1.5 -> x1.8: 16.3 s). The cut: without the mallet the belt at 390x670 is 2.00 belt widths instead of 2.11, still 8 buttons in view, and the farthest tool is 0.99 of a swipe away instead of 1.10; the toolbox sheet is 1.70 screens instead of 1.84. That is a tenth of a swipe, for the loss of the only instant squash (a slam every tap; the anvil drops once a second after a half-second fall), of key 3 on desktop and of a starter tool the first-play walk uses. The mallet stays. The belt's far page turns out to be tidy as it is: its last screen holds exactly the 'From afar' and 'Way too much' sections. Polish pass: every weapon sound rendered offline on its own and compared by its loudest 50 ms; eleven were off their band (the track-laying clicks at -45 dB and the gravity rattle at -44 dB could not have been heard, the train whistle sat 8 dB under the black hole's hum) and now have level trims (LEVEL in src/audio/index.ts). The coach's lines for the three new gestures fit the pill at 375x548. Both instruments are in the repo: npm run balance and npm run sound-levels.",
+      "path": "versions/v36/index.html",
+      "date": "2026-12-25"
     }
   ]
 }
