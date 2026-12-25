@@ -35,6 +35,8 @@ const PLAN = [
   { tool: 'plunger', gesture: 'tap', kind: 'slap', min: 3, wait: 750 },
   // the pocket black hole: a tap opens it, it sucks it in and spits it out (a 'punch' with an impact frame)
   { tool: 'blackhole', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3, cooldown: true, wait: 1500 },
+  // the bubble wand: hold beside it and blow until it floats off in a big bubble (soapy: wet), then tap to pop it (a 'slap')
+  { tool: 'bubble', gesture: 'blowpop', kind: 'slap', min: 2, status: 'wet' },
 ];
 
 async function run(label, ctxOpts, touch) {
@@ -64,7 +66,7 @@ async function run(label, ctxOpts, touch) {
     const frames0 = await page.evaluate(() => window.__snapling.app.world.game.impactFrameCount ?? 0);
     let peak = 0;
     const sampleStatus = async () => { if (p.status) peak = Math.max(peak, await page.evaluate((k) => window.__snapling.app.world.avatar?.status?.[k] ?? 0, p.status)); };
-    for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : 5); i++) {
+    for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : p.gesture === 'blowpop' ? 3 : 5); i++) {
       const b = await body();
       if (p.gesture === 'tap') {
         if (p.cooldown) {
@@ -76,6 +78,15 @@ async function run(label, ctxOpts, touch) {
         await sleep(p.wait ?? (p.tool === 'mallet' ? 250 : p.tool === 'overkill' ? 800 : 450));
         await sampleStatus();
         await sleep(p.tool === 'mallet' ? 500 : 0);
+      } else if (p.gesture === 'blowpop') {
+        await page.waitForFunction(() => window.__snapling.app.world.toolCooldown === 0, null, { timeout: 3000 }).catch(() => {});
+        const hx = clampX(b.x > vw / 2 ? b.x - 110 : b.x + 110);
+        await down(hx, b.y - 30);
+        for (let s = 0; s < 24; s++) { await move(hx + (s % 2) * 4, b.y - 30); await sleep(60); if (s % 6 === 0) await sampleStatus(); }
+        await up(); await sampleStatus(); await sleep(700);
+        const b2 = await body();
+        if (touch) await page.touchscreen.tap(b2.x, b2.y); else await page.mouse.click(b2.x, b2.y);
+        await sleep(1200);
       } else if (p.gesture === 'pull') {
         const side = b.x > vw / 2 ? -1 : 1, fx = clampX(b.x + side * vw * 0.25), fy = b.y - 20;
         await down(fx, fy);

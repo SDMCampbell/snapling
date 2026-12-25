@@ -211,7 +211,8 @@ export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'w
   | 'anvil'    // the Sky Anvil: a gigantic anvil dropped out of the sky onto the creature
   | 'slingshot' // pull back and fire rubber balls that bounce round the room
   | 'plunger'  // a plunger on a bungee: shoot it, it sticks, reel the creature in, fling it
-  | 'blackhole'; // a pocket black hole: sucks the creature in along a spiral, spits it into the far wall
+  | 'blackhole' // a pocket black hole: sucks the creature in along a spiral, spits it into the far wall
+  | 'bubble';   // a bubble wand: hold to blow bubbles; enough and it floats off in a big one; tap to pop it
 
 /**
  * Where a tool sits in the toolbox (sections in the toolbox sheet, runs on the phone's belt):

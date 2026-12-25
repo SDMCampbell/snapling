@@ -46,6 +46,7 @@ const TOOL_WORDS: Partial<Record<ToolId, Words>> = {
   anvil: { soft: ['KA-CHUNK!', 'KLANG!'], hard: ['KA-CHUNK!!', 'KLANNNG!!'] },
   plunger: { soft: ['THWUCK!', 'SHLUP!'], hard: ['THWUCK!!', 'SHLORP!'] },
   blackhole: { soft: ['PTOO!', 'BLORP!'], hard: ['PTOOIE!!', 'YOINK!!'] },
+  bubble: { soft: ['BLUB!', 'PLIP!'], hard: ['KER-PLOP!', 'SPLAT!'] },
   slingshot: { soft: ['PLINK!', 'BOINK!', 'THWIP!'], hard: ['BULLSEYE!', 'BOINNNG!', 'THWAP!'] },
   rag: WORDS.whip,
   feather: WORDS.tickle,
@@ -64,7 +65,8 @@ const wordsFor = (r: HitResult, mat: Material = 'jelly'): Words => {
 };
 
 /** Growing word for a coalesced tick burst (n = ticks so far). */
-function burstWord(kind: HitResult['kind'], n: number, wet: boolean): string {
+function burstWord(kind: HitResult['kind'], n: number, wet: boolean, tool?: HitResult['tool']): string {
+  if (kind === 'splash' && tool === 'bubble') return n < 3 ? 'BLUB!' : n < 6 ? 'BLUB BLUB!' : 'SUDS!';
   if (kind === 'zap') {
     if (wet && n >= 4) return 'SHORT CIRCUIT!';
     return n < 3 ? 'ZAP!' : `B${'Z'.repeat(Math.min(7, 1 + Math.floor(n / 2)))}T!`;
@@ -283,7 +285,7 @@ export function createBeatHud(app: App): BeatHud {
     if (burst && burst.kind === r.kind) {
       burst.n++;
       const wet = (app.world.effects.wet || 0) > 0.4;
-      burst.word.textContent = burstWord(r.kind, burst.n, wet);
+      burst.word.textContent = burstWord(r.kind, burst.n, wet, r.tool);
       const size = Math.min(70, 30 + burst.n * 3.2);
       burst.el.style.setProperty('--size', `${size.toFixed(0)}px`);
       burst.el.classList.toggle('popup--huge', burst.n >= 8);
@@ -331,7 +333,7 @@ export function createBeatHud(app: App): BeatHud {
     const pool = s > 0.55 ? words.hard : words.soft;
     let word = pool[(Math.random() * pool.length) | 0];
     if (r.blocked) word = BLOCK_WORDS[(Math.random() * BLOCK_WORDS.length) | 0];
-    if (hold) word = burstWord(r.kind, 1, false);
+    if (hold) word = burstWord(r.kind, 1, false, r.tool);
     let x = (app.stageBox.left + app.stageBox.right) / 2, y = (app.stageBox.top + app.stageBox.bottom) / 2;
     if (app.world.screenPos(r.point, pos)) { x = pos.x; y = pos.y; }
     // The DOM burst is for hard hits the engine didn't give a full impact frame (it decides right
@@ -431,7 +433,8 @@ export function createBeatHud(app: App): BeatHud {
     restart(meter, 'is-hit');
     if (TICK_KINDS.has(r.kind)) { buzz(8); return; }
     // The Overkill Fist's and the Sky Anvil's sound words come with their impact frames (popped up when they snap back).
-    if ((r.tool !== 'overkill' && r.tool !== 'anvil' && r.tool !== 'blackhole') || r.kind === 'smash') popup(r);
+    // (and the bubble wand's pop, whose POP! comes with its small frame)
+    if ((r.tool !== 'overkill' && r.tool !== 'anvil' && r.tool !== 'blackhole' && r.tool !== 'bubble') || r.kind === 'smash') popup(r);
     const s = r.strength || 0;
     if (s > 0.75 || r.ko) {
       // no edge flash on top of a full-screen impact frame (flash budget)

@@ -7,6 +7,7 @@ import { anvilTool } from './anvil';
 import { batTool } from './bat';
 import { blackholeTool } from './blackhole';
 import { boxingTool } from './boxing';
+import { bubbleTool } from './bubble';
 import { featherTool } from './feather';
 import { handTool } from './hand';
 import { malletTool } from './mallet';
@@ -21,7 +22,7 @@ import { waterTool } from './water';
 
 export const TOOL_DEFS: readonly ToolDef[] = [
   handTool, boxingTool, malletTool, batTool, panTool, taserTool, waterTool, ragTool, featherTool, overkillTool,
-  slingshotTool, plungerTool, anvilTool, blackholeTool,
+  slingshotTool, plungerTool, anvilTool, blackholeTool, bubbleTool,
 ];
 
 /** All tools, in display order. */

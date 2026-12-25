@@ -31,6 +31,7 @@ const THROTTLE: Record<string, number> = {
   anvil: 0.2, anvilWhistle: 0.3, anvilThud: 0.2,
   plungerFire: 0.12, plungerStick: 0.08, plungerPop: 0.1,
   holeOpen: 0.5, holeSpit: 0.3, holeFizzle: 0.3,
+  bubbleBlow: 0.25, bubblePlip: 0.07, bubbleEngulf: 0.5, bubblePop: 0.12,
   slingStretch: 0.3, slingTwang: 0.12, slingHit: 0.06, slingBounce: 0.05,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
@@ -733,6 +734,39 @@ class SfxEngine {
     noise(bus, t, { filter: 'bandpass', freq: 900, freqTo: 200, q: 1.5, dur: 0.3, gain: 0.05 });
   }
 
+  /** Blowing through the bubble wand: a soft breathy whoo. */
+  bubbleBlow() {
+    const g = this.gate('bubbleBlow', 0.35); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 700, freqTo: 1100, q: 1.3, dur: 0.3, gain: 0.06, attack: 0.06 });
+    tone(bus, t + 0.05, { type: 'triangle', from: 640 * vary(0.06), to: 820, glide: 0.2, dur: 0.22, gain: 0.03, attack: 0.05 });
+  }
+
+  /** A bubble sticks to it: a tiny wet plip. */
+  bubblePlip() {
+    const g = this.gate('bubblePlip', 0.08); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 1400 * vary(0.12), to: 2200, glide: 0.03, dur: 0.05, gain: 0.07, attack: 0.002 });
+  }
+
+  /** The bubbles merge round it and it floats off: a big wobbly BLOOOP going up. */
+  bubbleEngulf() {
+    const g = this.gate('bubbleEngulf', 0.8, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'sine', from: 180 * vary(0.04), to: 620, glide: 0.45, dur: 0.55, gain: 0.22, attack: 0.01, vibrato: { rate: 9, depth: 30 } });
+    tone(bus, t + 0.05, { type: 'triangle', from: 900, to: 1500, glide: 0.4, dur: 0.45, gain: 0.05, attack: 0.05, vibrato: { rate: 13, depth: 60 } });
+    noise(bus, t, { filter: 'lowpass', freq: 600, q: 3, dur: 0.25, gain: 0.08, attack: 0.02 });
+  }
+
+  /** POP: a sharp click with a little wet drop after it (bigger for the big bubble). */
+  bubblePop(strength = 0.3) {
+    const s = clamp01(strength);
+    const g = this.gate('bubblePop', 0.25, s > 0.2); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'highpass', freq: 2200 - 900 * s, dur: 0.018 + 0.02 * s, gain: 0.3 + 0.5 * s });
+    tone(bus, t + 0.005, { from: 1800 - 900 * s, to: 500, glide: 0.04, dur: 0.06 + 0.06 * s, gain: 0.08 + 0.2 * s, attack: 0.001 });
+  }
+
   /** Two-note "wheee-whoo" whistle + crowd noise swell for a home run. */
   cheer() {
     const g = this.gate('cheer', 1.6); if (!g) return;
@@ -822,7 +856,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196, bubble: 1175 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

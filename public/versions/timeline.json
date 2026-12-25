@@ -1,5 +1,5 @@
 {
-  "current_best": 29,
+  "current_best": 30,
   "versions": [
     {
       "version": 0,
@@ -359,6 +359,18 @@
       "featured": true,
       "note": "The second 'Way too much' weapon after the Sky Anvil, and the first that does something to the whole room. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): every hole caught it and spat it (5/5 per run, both inputs), 9.2% for the spit plus 2.5-5.5% for the wall: 73% in 8 s of tapping as fast as it allows (5 holes), under the bare hand's 93% and the Overkill Fist's 93% (it is for the show). First builds swung the creature round the room on a long arm into the ceiling and walls before it was spat (an extra full-strength smash credited to the bare hand); the swirl now only starts within 0.6 m of the hole, a creature far away is pulled straight in, and the hole keeps clear of the walls, floor and ceiling: no smash before the spit in 4 traced holes. A grab mid-pull takes it out of the hole (it fizzles). One inversion per hole (3 brightness changes), a new hot orange-magenta impact tint; Calmer hits gets a calm frame with the word. Sounds (VWOOM, suction, PTOO boom, fizzle) play without errors but were not heard.",
       "path": "versions/v29/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 30,
+      "cycle": 6,
+      "title": "Bubble Wand",
+      "direction": "core-interaction",
+      "hypothesis": "A held weapon with a verb no tool had (trap, float, pop): hold to blow a stream of soap bubbles that drift toward the creature and stick (BLUB!), soaping it up so it's wet for the taser; enough of them merge into one big bubble round it (BLOOOP) that floats it up, helpless and bobbing; tap to pop it (POP!) and it drops to the floor.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "In 'Zap, soak & tease' next to the spray bottle, the only other held stream: the spray only soaks, the wand soaks and then floats it off. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): holding the wand beside it engulfs it in 0.4-1.3 s, it floats to near the ceiling and pops by itself after 3.2 s or when tapped (after 0.6 s), wet 0.9+ after a bubble, so a taser short-circuits next. It's a tease tool like the feather: the pop and the floor hit do 3.8-4.5% a bubble; holding and popping as fast as it goes: 9% in 8 s. A tap only puffs two bubbles and the hoop must be re-dipped for 0.85 s after a pop, so a tap-spam (117 taps in 8 s) floats and pops it 4 times for 17%, not a machine gun. POP! gets a faint water frame (no flash). Blow, plip, BLOOOP and pop sounds play without errors but were not heard.",
+      "path": "versions/v30/index.html",
       "date": "2026-12-24"
     }
   ]
