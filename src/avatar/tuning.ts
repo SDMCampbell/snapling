@@ -301,6 +301,8 @@ export const TOOLS = {
   anvilDamage: 0.14,
   /** Pocket Black Hole: the spit is a punch that hurts like a heavy blow, then the far wall finishes the job. */
   blackholeDamage: 2.6,
+  /** Bubble Wand: the pop's sting (a slap) is worth this many slaps; it scales with how high the float got. */
+  bubblePopDamage: 1.8,
   blackholeKnock: 1.2,
   batDamage: 0.07,
   panDamage: 0.075,

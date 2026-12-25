@@ -1,5 +1,5 @@
 {
-  "current_best": 31,
+  "current_best": 32,
   "versions": [
     {
       "version": 0,
@@ -383,6 +383,18 @@
       "featured": false,
       "note": "Checked at 390x670 (touch) and 1280x800 (mouse) on a fresh device: the coach starts 'Tap Bean to punch!', switching to the slingshot changes it to 'Press anywhere, pull back, let go!' with a fling glyph, three slingshot hits move it on to the slap step (before, slingshot hits never counted, so the step waited out its 25 s timeout). The equip tag no longer covers the coach's pill during that step (it said the same thing). With the coach done, equipping the black hole the first time shows its sparkle ring on the creature and a 5 s tag that leaves 0.7 s after the first hit; the second equip gets only the usual 2.6 s tag. An anvil dropped on a creature under the readout faded it during the fall on both sizes. The readout-vs-meter flake (10.0% vs 11.5% once in cycle 1) was a test timing issue: the meter was read after a screenshot, so a late wall smash could land between the two reads; both now read 10.0% vs 10.0%. Whether a first-time person notices the ring is untested.",
       "path": "versions/v31/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 32,
+      "cycle": 6,
+      "title": "Toolbox review: patient pops pay, the black hole keeps up",
+      "direction": "subtraction",
+      "hypothesis": "A head-to-head of all 15 tools (an 8-second damage bot per tool, each with its own gesture, 390x670 touch, Training Room) plus a gesture-to-payoff map finds a tool that duplicates another or doesn't pay for its gesture; subtract, merge or retune it and judge against v31.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "Damage in 8 s (fastest play): boxing 107% (K.O. 5.4 s), anvil 100%, overkill 100%, bat 100% (K.O. 8.5 s), mallet 100% (K.O. 7.1 s), pan 99% (K.O. 7.4 s), bare hand 99%, black hole 70%, slingshot 64%, plunger 49%, taser 40%, rag 35%, bubble 9%, water and feather 0% (by design: wet and tickle). Gesture map: tap the creature = hand, boxing, mallet, pan, overkill, anvil (6 tools); tap anywhere = black hole; swipe = bat, rag; hold = taser, water, feather, bubble; press-pull-release = slingshot, plunger. No tool was a strict duplicate (mallet pancakes, pan dizzies, anvil pancakes but is called in from the ceiling), so nothing was cut; two weak spots were retuned instead. (1) The black hole was the only outlandish tool far behind the others (70% vs 100%): cooldown 1.7 -> 1.4 s (one hole as the last collapses) -> 82%. (2) The bubble wand's pop paid the same however long it floated, so popping the moment it could was best: the pop's sting and drop now scale with how high the float got (a quick pop 3.1%, a pop from near the top 4.4-4.6% with a two-frame KER-POP!), the float rises slower (1.0 m/s) so waiting shows. Honest result: tap-spam still deals about as much per second (20% in 8 s) as patient pops, because spam pops sooner; it is no exploit (spam still runs the blow-float-pop loop). Also: the training readout's HIT line no longer turns into '0.0% str 100' when a harmless soap, spray or tickle tick follows a real hit. Lesson: the 8-s bot is saturated: 8 of 15 tools reach about 100% in 8 s, so it can't rank the heavy hitters any more.",
+      "path": "versions/v32/index.html",
       "date": "2026-12-24"
     }
   ]

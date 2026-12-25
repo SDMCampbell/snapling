@@ -159,7 +159,7 @@ export function slingImpact(s: number, bank: boolean): ImpactSpec | null {
  * (the hole itself lasts about 1.1 s before it spits, then collapses).
  */
 export const BLACKHOLE_TIMING = {
-  cooldown: 1.7,
+  cooldown: 1.4,
 };
 
 /**

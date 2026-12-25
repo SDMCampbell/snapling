@@ -30,6 +30,17 @@ describe('Bubble Wand', () => {
     expect(toolDamage('splash', 'bubble', 1)).toBe(0);
     const pop = toolDamage('slap', 'bubble', BUBBLE.popStrength);
     expect(pop).toBeGreaterThan(0);
-    expect(pop).toBeLessThan(0.04);
+    expect(pop).toBeLessThan(0.06); // a pop from the top: still well under a mallet blow
+    expect(toolDamage('slap', 'bubble', BUBBLE.popStrengthLow)).toBeLessThan(pop * 0.6); // popped straight away: much less
+  });
+});
+
+describe('bubble pop payoff', () => {
+  it('pays by how high the float got', async () => {
+    const { popHeight } = await import('../src/hand/tools/bubble');
+    expect(popHeight(1, 1, 3)).toBe(0);
+    expect(popHeight(2, 1, 3)).toBeCloseTo(0.5);
+    expect(popHeight(3.4, 1, 3)).toBe(1);
+    expect(popHeight(1, 1, 1.02)).toBe(1); // already at the top: full pop
   });
 });

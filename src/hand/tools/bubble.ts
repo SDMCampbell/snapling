@@ -38,15 +38,24 @@ export const BUBBLE = {
   tickStrength: 1,
   /** Floating in the big bubble: rise speed (m/s), how close to the ceiling it gets (m), the bob, and the
    *  longest it floats before it pops by itself; a tap can't pop it before `minFloat`. */
-  floatSpeed: 1.3,
+  floatSpeed: 1.0,
   floatTop: 0.95,
   bob: 0.07,
   maxFloat: 3.2,
   minFloat: 0.6,
-  /** The pop: it drops this fast (m/s), and the pop's sting. */
-  popDrop: 11,
-  popStrength: 0.5,
+  /** The pop: it drops this fast (m/s), and the pop's sting, from barely off the floor (`Low`) to the top of
+   *  the float: float it off, then pop it, pays (popping it the moment it can be popped barely does). */
+  popDropLow: 5,
+  popDrop: 13,
+  popStrengthLow: 0.25,
+  popStrength: 0.85,
 };
+
+/** How high the float got, 0 (just lifted) .. 1 (at the top): the pop's payoff. */
+export function popHeight(y: number, startY: number, top: number): number {
+  const span = top - startY;
+  return span <= 0.05 ? 1 : clamp01((y - startY) / span);
+}
 
 /** Re-dipping the hoop after a pop (s of live time): no soap builds and nothing sticks until it's done. */
 export const BUBBLE_TIMING = { dip: 0.85 };
@@ -165,6 +174,8 @@ class BubbleTool implements ToolController {
   private phase: Phase = 'idle';
   private floatT = 0;
   private readonly floatStart = { x: 0, y: 0 };
+  /** Where the float tops out (world y), for the pop's payoff. */
+  private floatTop = 0;
   private handle: GrabHandle | null = null;
   private big = 0.6;
   private wob = 0;
@@ -307,12 +318,14 @@ class BubbleTool implements ToolController {
     this.dip.trigger();
     const c = e ? this.centreOf(e) : null;
     if (c) this.pops.push({ x: c.x, y: c.y, r: this.big, t: 0 });
-    try { handle?.release(new THREE.Vector3(0, drop ? -BUBBLE.popDrop : 0, 0)); } catch { /* gone */ }
+    const k = c ? popHeight(c.y, this.floatStart.y, this.floatTop) : 0;
+    const speed = BUBBLE.popDropLow + (BUBBLE.popDrop - BUBBLE.popDropLow) * k;
+    try { handle?.release(new THREE.Vector3(0, drop ? -speed : 0, 0)); } catch { /* gone */ }
     if (drop && e && c) {
       const at = new THREE.Vector3(c.x, c.y + this.big * 0.6, 0);
-      h.hit(e, { kind: 'slap', point: at, direction: new THREE.Vector3(0, -1, 0), speed: BUBBLE.popDrop, strength: BUBBLE.popStrength }, {
+      h.hit(e, { kind: 'slap', point: at, direction: new THREE.Vector3(0, -1, 0), speed, strength: BUBBLE.popStrengthLow + (BUBBLE.popStrength - BUBBLE.popStrengthLow) * k * k }, {
         shake: 0.4, hitStop: 0.5, burst: 'splash', burstAhead: 0,
-        impact: () => ({ intensity: 0.32, palette: 'water', frames: 1, word: 'POP!' }),
+        impact: () => ({ intensity: 0.3 + 0.3 * k, palette: 'water', frames: k > 0.7 ? 2 : 1, word: k > 0.7 ? 'KER-POP!' : 'POP!' }),
       });
     } else {
       h.emit('whiff', this.at.set(c?.x ?? 0, c?.y ?? 0, 0), 0);
@@ -365,6 +378,7 @@ class BubbleTool implements ToolController {
     if (this.phase === 'float') {
       this.floatT += live;
       const top = b.ceiling - BUBBLE.floatTop - this.big * 0.4;
+      this.floatTop = top;
       const p = floatPoint(this.floatT, this.floatStart, top);
       try { this.handle?.move(this.at.set(p.x, p.y, 0)); } catch { this.handle = null; }
       if (!this.handle) { this.phase = 'idle'; this.dip.trigger(); }

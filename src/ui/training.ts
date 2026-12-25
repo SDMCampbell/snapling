@@ -14,6 +14,7 @@ import type { BeatHud } from './beat';
 import { h } from './dom';
 import { icon } from './icons';
 import { prefs } from './platform';
+import { TICK_KINDS } from './tools';
 
 export interface TrainingPanel {
   readonly el: HTMLElement;
@@ -62,6 +63,11 @@ export function createTrainingPanel(app: App, hud: BeatHud): TrainingPanel {
     if (n === 1 && lastCombo !== 1) comboDmg = 0;
     lastCombo = n;
     const d = Math.max(0, hit.damageDealt || 0);
+    // a harmless tick (soap, a spray, a tickle) doesn't wipe the last real hit off the HIT line
+    if (d === 0 && TICK_KINDS.has(hit.kind) && last && !last.blocked && last.dmg > 0) {
+      if (counted) hits++;
+      combo = n; comboLive = true; render(); return;
+    }
     if (counted || !last || last.blocked) { last = { dmg: d, str: hit.strength || 0, blocked: false }; hits++; }
     else { last.dmg += d; last.str = Math.max(last.str, hit.strength || 0); }
     combo = n;
