@@ -1,5 +1,5 @@
 {
-  "current_best": 33,
+  "current_best": 34,
   "versions": [
     {
       "version": 0,
@@ -407,6 +407,18 @@
       "featured": false,
       "note": "The third 'From afar' tool and the first that keeps working after you put it away (the hand now keeps a tool's traps live while another tool is equipped; a hit names the tool it belongs to). Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): a peel laid 0.5 m to one side is walked onto 0.8-2.3 s later (before the bait nudge the phone creature never came in 30 s, the desktop one after 19 s, and only because it follows the mouse); the slip is 2.3-3.2% and the landing on its back 2.7-4.0% more, about 6% a peel. Knocked across one at speed (a 0.9 slap): slip strength 0.84, a small gold WIPEOUT! frame as it lands and stars round its head. Carried over a peel in the hand it doesn't slip; dropped on one it does. A fourth peel flicks the oldest away. Tap-spam on the creature (a peel at its feet every 0.4 s): 48% in 8 s and a K.O. in 17.5 s, against the bare hand's 100% and 8.0 s, so no exploit. The first build barely left the ground and had no landing: the flip is now about its own height and the thud is the peel's own hit. Toss, splat and slide-whistle sounds play without errors but were not heard.",
       "path": "versions/v33/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 34,
+      "cycle": 7,
+      "title": "Doodle Express",
+      "direction": "core-interaction",
+      "hypothesis": "A third outlandish weapon, on a gesture no tool had (draw a path): press and drag and a railway track is laid under your finger, loops and hills welcome; let go and a tunnel pops open at each end, a little express train bursts out, runs along your track and, if the track goes through the creature, hits it (CHOO-CHOO!!), carries it off on its cowcatcher to the end of the line and hurls it on from there.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The third 'Way too much' weapon and the first you draw. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): a straight track through it, a leftward slope (the train is mirrored so it stays on top of the rail), a hill and a loop-the-loop all run; the train hits for 12.1%, the ride and the wall add 1-5.5%, so 13-18% a train. A track over its head is a clean miss, presses during a run do nothing, a tap is only a toot. Drawn as fast as it allows it knocks it out in 10.0 s (Sky Anvil 9.7 s, Pocket Black Hole 11.7 s, bare hand 8.0 s on the same bot). The impact frame traces the creature and the whole train as glowing line art; one inversion per train (3 brightness changes) and one train at a time, so it stays inside the flash cap; Calmer hits gets one calm frame with the word. First builds: the tunnels (0.36 m) covered the creature on a phone and the sleepers made the track look like a fence (now 0.27 m tunnels, denser and shorter sleepers); the blow knocked it up and away before the cowcatcher could take it (the train's hit now has no shove of its own). A thrown creature's next smash can now be credited to the tool that threw it (Avatar.launch tool option). Whistle, chuffing, clang and bell play without errors but were not heard; headless Chrome ran at about 7 frames a second during capture, so the train's speed was judged from frame sheets, not watched.",
+      "path": "versions/v34/index.html",
       "date": "2026-12-24"
     }
   ]

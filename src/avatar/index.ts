@@ -458,6 +458,13 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
           shake(0.35 + 0.45 * strength);
           hitStop(40 + 60 * strength);
           fx('impact', point);
+        } else if (tool === 'express') {
+          // hit by the train: no shove of its own (the cowcatcher carries it off), stars and spiral eyes
+          eyes.flinch(strength);
+          fx('stars', computeHead().clone());
+          fx('impact', point);
+          shake(0.4 + 0.5 * strength);
+          hitStop(40 + 60 * strength);
         } else {
           // frying pan (or any other blunt thing): BONK (spiral eyes via brain.noteBonk below)
           if (impulse) motor.hit(point, direction, strength * 0.6);
@@ -836,7 +843,7 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
       if (disposed) return;
       unstow();
       motor.launch(vx, vy, spin);
-      launchTool = 'hand'; launchT = 3;
+      launchTool = opts?.tool ?? 'hand'; launchT = 3;
       cannonT = opts?.shot === false ? 0 : 1.6;
       brain.noteRelease(Math.min(Math.hypot(vx, vy), MOTION.maxReleaseSpeed));
     },

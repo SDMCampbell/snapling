@@ -40,6 +40,9 @@ const PLAN = [
   // the banana peel: a trap. Tap the floor beside it and it wanders over and slips (a 'slap'); tapped on it, the peel
   // lands at its feet. Each slip ends with a thud on its back (a 'smash' of the peel's, checked after the plan)
   { tool: 'peel', gesture: 'trap', kind: 'slap', min: 3 },
+  // the Doodle Express: draw a line through it and let go; the train comes along the track and hits it (a 'whack'
+  // with an impact frame), one train at a time
+  { tool: 'express', gesture: 'draw', kind: 'whack', min: 3, impactFrames: 3 },
 ];
 
 async function run(label, ctxOpts, touch) {
@@ -96,6 +99,13 @@ async function run(label, ctxOpts, touch) {
         if (i % 2) { if (touch) await page.touchscreen.tap(b.x, b.y); else await page.mouse.click(b.x, b.y); }
         else { const x = clampX(b.x + side * 75); if (touch) await page.touchscreen.tap(x, fy - 8); else await page.mouse.click(x, fy - 8); }
         await sleep(2600);
+      } else if (p.gesture === 'draw') {
+        await page.waitForFunction(() => !window.__snapling.app.world.game.impactFrameActive && window.__snapling.app.world.toolCooldown === 0, null, { timeout: 6000 }).catch(() => {});
+        const b2 = await body();
+        const dir = b2.x > vw / 2 ? 1 : -1, x0 = clampX(b2.x - dir * 150), x1 = clampX(b2.x + dir * 70);
+        await down(x0, b2.y + 6);
+        for (let s = 1; s <= 8; s++) { await move(x0 + (x1 - x0) * s / 8, b2.y + 6); await sleep(16); }
+        await up(); await sleep(1500);
       } else if (p.gesture === 'pull') {
         const side = b.x > vw / 2 ? -1 : 1, fx = clampX(b.x + side * vw * 0.25), fy = b.y - 20;
         await down(fx, fy);

@@ -38,7 +38,7 @@ export function toolDamage(kind: HitKind, tool: ToolId, strength: number, wet = 
       return 0;
     case 'whack': {
       if (s < DAMAGE.minStrength) return 0;
-      const per = tool === 'bat' ? TOOLS.batDamage : tool === 'pan' ? TOOLS.panDamage : tool === 'anvil' ? TOOLS.anvilDamage : TOOLS.malletDamage;
+      const per = tool === 'bat' ? TOOLS.batDamage : tool === 'pan' ? TOOLS.panDamage : tool === 'anvil' ? TOOLS.anvilDamage : tool === 'express' ? TOOLS.expressDamage : TOOLS.malletDamage;
       return per * (TOOLS.whackFloor + (1 - TOOLS.whackFloor) * s);
     }
     case 'whip':

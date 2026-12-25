@@ -213,7 +213,8 @@ export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'w
   | 'plunger'  // a plunger on a bungee: shoot it, it sticks, reel the creature in, fling it
   | 'blackhole' // a pocket black hole: sucks the creature in along a spiral, spits it into the far wall
   | 'bubble'   // a bubble wand: hold to blow bubbles; enough and it floats off in a big one; tap to pop it
-  | 'peel';    // a banana peel: toss it on the floor, a trap; the creature slips when it steps on it
+  | 'peel'     // a banana peel: toss it on the floor, a trap; the creature slips when it steps on it
+  | 'express'; // the Doodle Express: draw a track through the room and a train comes along it
 
 /**
  * Where a tool sits in the toolbox (sections in the toolbox sheet, runs on the phone's belt):
@@ -440,8 +441,9 @@ export interface Avatar extends Entity {
   /**
    * Optional: fire the whole creature at (vx, vy) m/s with a spin (rad/s); it smashes into the room as if thrown.
    * By default the first thing it hits is a cannon-shot smash (x3); `shot: false` makes it an ordinary throw.
+   * `tool`: the tool that threw it (what it smashes into next is that tool's; default the hand's).
    */
-  launch?(vx: number, vy: number, spin?: number, opts?: { shot?: boolean }): void;
+  launch?(vx: number, vy: number, spin?: number, opts?: { shot?: boolean; tool?: ToolId }): void;
   /** Optional (bait, e.g. a banana peel on the floor): something interesting lies at world x; an idle creature wanders over for a look. */
   lure?(x: number): void;
   /** Optional (room gadgets): what a gadget did to it (soaked, cooked, pressed flat, spun dizzy, a blow). */

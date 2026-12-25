@@ -22,6 +22,8 @@
  *   Sky Anvil      every drop that lands, bigger in a row         1.05-1.4    ink        L B U .. L X L X B U T, beam from above, crack from the 3rd
  *                  (one drop per ANVIL_TIMING.cooldown s)
  *   banana peel    the landing after a wipeout (a slip at speed)   0.36-0.5    gold       subtle / L, "WIPEOUT!"
+ *   Doodle Express the train hits it (every train that does)    1.15 / 1.3  red        L X U T; K.O.: L X L B U T, beam along the track
+ *                  (one train at a time)
  *   Black Hole     the spit (every hole that caught it)          1.1 / 1.25  void       L X U T, beam along the spit; K.O.: L X L B U T
  *                  (one hole per BLACKHOLE_TIMING.cooldown s)
  */
@@ -182,4 +184,21 @@ export function blackholeImpact(ko: boolean): ImpactSpec {
 /** A banana-peel slip: only a wipeout (it crossed the peel at speed) gets a frame, a small gold one, as it lands on its back. */
 export function peelImpact(slip: number): ImpactSpec | null {
   return slip >= 0.8 ? { intensity: 0.36 + 0.14 * ramp(slip, 0.8, 1), palette: 'gold', frames: 1, word: 'WIPEOUT!' } : null;
+}
+
+export const EXPRESS_WORDS = ['CHOO-CHOO!!', 'ALL ABOARD!!', 'WHOO-WHOOO!!', 'NEXT STOP: WALL!!'];
+
+/**
+ * The Doodle Express hits it: a full sequence, the beam streaking along the track (the blow's direction).
+ * One inversion per train and only one train at a time (it has to cross the room and clear the line first),
+ * so it stays well inside the flash cap. The words take turns (`n` = trains that have hit so far).
+ */
+export function expressImpact(ko: boolean, n: number): ImpactSpec {
+  return {
+    intensity: ko ? 1.3 : 1.15,
+    palette: 'red',
+    sequence: ko ? ['lines', 'cross', 'lines', 'beam', 'urchin', 'tint'] : ['lines', 'cross', 'urchin', 'tint'],
+    hold: ko ? 1.15 : 1.05,
+    word: ko ? 'END OF THE LINE!!' : EXPRESS_WORDS[Math.max(0, Math.floor(n)) % EXPRESS_WORDS.length],
+  };
 }

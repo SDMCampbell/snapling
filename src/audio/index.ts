@@ -34,6 +34,7 @@ const THROTTLE: Record<string, number> = {
   bubbleBlow: 0.25, bubblePlip: 0.07, bubbleEngulf: 0.5, bubblePop: 0.12,
   slingStretch: 0.3, slingTwang: 0.12, slingHit: 0.06, slingBounce: 0.05,
   peelToss: 0.15, peelSplat: 0.1, peelSlip: 0.25,
+  trackLay: 0.2, trainWhistle: 0.6, trainHit: 0.3, trainToot: 0.3,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
 };
@@ -674,6 +675,56 @@ class SfxEngine {
     tone(bus, t, { from: 380 + 300 * s, to: 220, glide: 0.05, dur: 0.07, gain: 0.06 + 0.12 * s, attack: 0.001 });
   }
 
+  /** Doodle Express, the pencil lays track: three quick ratchet clicks. */
+  trackLay() {
+    const g = this.gate('trackLay', 0.2); if (!g) return;
+    const [bus, t] = g;
+    for (let i = 0; i < 3; i++) noise(bus, t + i * 0.045, { filter: 'bandpass', freq: 1900 + i * 500, q: 5, dur: 0.018, gain: 0.16 });
+  }
+
+  /**
+   * The train comes: a two-note steam whistle (whoo-WHOOO), then chuffing that speeds up for as long
+   * as it runs (`durS`), over a low rumble.
+   */
+  trainWhistle(durS = 1) {
+    const d = Math.max(0.5, Math.min(2.4, durS));
+    const g = this.gate('trainWhistle', d + 0.3, true); if (!g) return;
+    const [bus, t] = g;
+    const p = vary(0.03);
+    for (const [at, len, gain] of [[0, 0.14, 0.11], [0.19, 0.4, 0.14]] as const) {
+      for (const f of [587, 698, 880]) tone(bus, t + at, { type: 'triangle', from: f * p * 0.96, to: f * p, glide: 0.05, dur: len, gain: gain * (f === 698 ? 1 : 0.7), attack: 0.02, vibrato: { rate: 6, depth: 5 } });
+      noise(bus, t + at, { filter: 'bandpass', freq: 3200, q: 0.8, dur: len, gain: gain * 0.35, attack: 0.02 });
+    }
+    let at = 0.12, gap = 0.15;
+    while (at < d) {
+      noise(bus, t + at, { filter: 'lowpass', freq: 620, q: 0.8, dur: 0.06, gain: 0.2, attack: 0.008 });
+      at += gap;
+      gap = Math.max(0.075, gap * 0.9);
+    }
+    tone(bus, t + 0.05, { type: 'sawtooth', from: 48, to: 62, glide: d, dur: d, gain: 0.07, attack: 0.15, vibrato: { rate: 13, depth: 4 } });
+  }
+
+  /** The train hits it: an iron clang over a deep thud, with the bell dinging after. */
+  trainHit(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('trainHit', 0.9, true); if (!g) return;
+    const [bus, t] = g;
+    const p = vary(0.03);
+    noise(bus, t, { filter: 'bandpass', freq: 1500, q: 0.9, dur: 0.05, gain: 0.7 });
+    tone(bus, t, { from: 130, to: 42, glide: 0.16, dur: 0.34, gain: 0.5 + 0.2 * s, attack: 0.002 });
+    for (const [mult, gain, dur] of [[1, 0.2, 0.5], [2.76, 0.11, 0.35], [5.4, 0.06, 0.22]] as const) {
+      tone(bus, t, { type: 'triangle', from: 240 * p * mult, dur, gain: gain * (0.7 + 0.3 * s), attack: 0.002 });
+    }
+    for (const at of [0.16, 0.36]) tone(bus, t + at, { type: 'triangle', from: 1568 * p, dur: 0.3, gain: 0.09, attack: 0.002 });
+  }
+
+  /** A doodle too short to be a railway: one small, sad toot. */
+  trainToot() {
+    const g = this.gate('trainToot', 0.3); if (!g) return;
+    const [bus, t] = g;
+    for (const f of [587, 698]) tone(bus, t, { type: 'triangle', from: f, to: f * 0.92, glide: 0.14, dur: 0.16, gain: 0.07, attack: 0.02 });
+  }
+
   /** A banana peel is tossed: a soft floppy flutter. */
   peelToss() {
     const g = this.gate('peelToss', 0.2); if (!g) return;
@@ -883,7 +934,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196, bubble: 1175, peel: 784 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196, bubble: 1175, peel: 784, express: 523 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

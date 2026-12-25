@@ -313,6 +313,8 @@ export const TOOLS = {
   peelSpin: 7,
   /** ...and sees stars for this long (s) after a wipeout (a slip at strength >= 0.8). */
   peelDizzy: 1.4,
+  /** Doodle Express: being hit by the train (a whack; it sees spirals after, like the pan's bonk), then the ride and the wall. */
+  expressDamage: 0.13,
   batDamage: 0.07,
   panDamage: 0.075,
   whackFloor: 0.3,
