@@ -673,6 +673,8 @@ async function beatPass(browser) {
   const via = await hitCreature(page, 6, { strength: 0.55 });
   console.log('  hits landed via:', via === 'hand' ? 'mouse clicks (hand)' : 'avatar.receiveHit (hand not wired yet)');
   await sleep(60);
+  // count the hit words before the screenshot: a word lives ~0.6 s and the shot can outlast the last one
+  const popupsBeforeShot = await page.evaluate(() => document.querySelectorAll('.popup').length);
   await shot(page, 'beat-02-combo');
   const hud = await page.evaluate(() => ({
     hits: window.__hits.length,
@@ -682,6 +684,7 @@ async function beatPass(browser) {
     pct: document.querySelector('.pulp__pct').textContent,
     unlocked: null,
   }));
+  hud.popups = Math.max(hud.popups, popupsBeforeShot);
   hud.unlocked = await page.evaluate(async () => (await import('/src/audio/index.ts')).sfx.unlocked);
   expect(hud.hits >= 3, `beat: hits land (${hud.hits})`);
   expect(hud.combo && Number(hud.comboN) >= 2, `beat: combo counter shows (${hud.comboN} HIT COMBO)`);
