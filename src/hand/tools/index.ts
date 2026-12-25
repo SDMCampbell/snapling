@@ -1,8 +1,9 @@
 /**
  * The toolbox: one file per tool (info + art + gestures + tuning), listed here in display order
- * (desktop number keys 1-9, then 0, follow this order).
+ * (desktop number keys 1-9, then 0, stay on the first ten; the toolbox groups them by section).
  */
 import type { ToolId, ToolInfo } from '../../core/contracts';
+import { anvilTool } from './anvil';
 import { batTool } from './bat';
 import { boxingTool } from './boxing';
 import { featherTool } from './feather';
@@ -17,6 +18,7 @@ import { waterTool } from './water';
 
 export const TOOL_DEFS: readonly ToolDef[] = [
   handTool, boxingTool, malletTool, batTool, panTool, taserTool, waterTool, ragTool, featherTool, overkillTool,
+  anvilTool,
 ];
 
 /** All tools, in display order. */

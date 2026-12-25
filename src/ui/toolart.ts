@@ -16,6 +16,7 @@ const SVG: Record<ToolId, string> = {
   water: `<rect x="14" y="17" width="18" height="25" rx="5" fill="#7fd0ff"/><path d="M14 27h18" fill="none" stroke-width="2"/><path d="M17 17v-5h12v5" fill="#fff"/><path d="M29 12h7l2 4h-9z" fill="#ff7aa8"/><path d="M41 10l3-2M42 15h3.5M41 20l3 2" fill="none" stroke="#3fa9f5" stroke-width="2.4"/>`,
   rag: `<path d="M9 12c6-3 10 3 16 0s9-2 14 1l-3 22c-5-3-8-3-13 0s-9 2-14-1z" fill="#59d8a5"/><path d="M14 18c4 2 8 2 12 0M13 26c4 2 8 2 12 0" fill="none" stroke-width="2"/><path d="M18 40l-1 4M27 39l1 4" fill="none" stroke="#3fa9f5" stroke-width="2.2"/>`,
   feather: `<path d="M38 7C24 8 13 19 12 34l4 2c13-3 23-13 22-29z" fill="#c9a6ff"/><path d="M8 42 30 16" fill="none"/><path d="M19 30l7 1M22 25l8 0M26 20l7-1" fill="none" stroke-width="2"/>`,
+  anvil: `<path d="M5 15c5-3 9-3 13-3h26v7l-10 1c-3 3-3 6-2 9l5 2 2 8H11l2-8 5-2c1-3 1-6-2-8C12 19 8 18 5 15z" fill="#5d6478"/><path d="M18 12h26v4H18z" fill="#d7ddea"/><path d="M17 24h16" stroke="#ff5148" stroke-width="3"/>`,
   overkill: `<path d="M15 31h18l3 13H12z" fill="#4b3f78"/><rect x="11" y="16" width="26" height="17" rx="5" fill="#ff5148"/><rect x="11" y="7" width="26" height="12" rx="4" fill="#f1eeff"/><path d="M17.5 7v12M24 7v12M30.5 7v12" fill="none" stroke-width="2"/><circle cx="24" cy="38" r="2.5" fill="#3df0ff"/>`,
 };
 

@@ -18,6 +18,8 @@
  *                  (a launch into the wall: HOME RUN!)        1.0         gold       L U X L B T, beam along the flight
  *   Overkill Fist  EVERY hit, escalating with the chain       1.05-1.5    purple     L X U T .. L X L X B U T, crack from the 3rd
  *                  (at most one super punch per OVERKILL_TIMING.cooldown s)
+ *   Sky Anvil      every drop that lands, bigger in a row         1.05-1.4    ink        L B U .. L X L X B U T, beam from above, crack from the 3rd
+ *                  (one drop per ANVIL_TIMING.cooldown s)
  */
 import type { ImpactSpec } from './types';
 
@@ -106,5 +108,39 @@ export function overkillImpact(chain: number): ImpactSpec {
     hold: 1 + 0.05 * Math.min(c, 5),
     word,
     crack: c >= 2 ? Math.min(1, 0.35 + 0.16 * (c - 2)) : 0,
+  };
+}
+
+/**
+ * The Sky Anvil's rhythm, in seconds of live time: one drop per `cooldown` (counted from the tap; the fall
+ * itself takes about half a second), and drops within `chainWindow` of each other grow bigger.
+ */
+export const ANVIL_TIMING = {
+  cooldown: 1.0,
+  chainWindow: 2.4,
+};
+
+export const ANVIL_WORDS = ['KA-CHUNK!', 'KLANNNG!!', "ANVIL'D!!!", 'MEGA-CHUNK!!!'];
+
+/**
+ * A landing anvil: the white-out beam always comes straight down from above (the blow's direction), the
+ * frames grow with each drop in a row (they grow bigger too) and the third cracks the screen. One
+ * inversion per drop, so the cooldown keeps it well inside the flash cap.
+ */
+export function anvilImpact(chain: number): ImpactSpec {
+  const c = Math.max(0, chain);
+  const word = ANVIL_WORDS[Math.min(c, ANVIL_WORDS.length - 1)];
+  const sequence: ImpactSpec['sequence'] = c === 0
+    ? ['lines', 'beam', 'urchin']
+    : c === 1
+      ? ['lines', 'cross', 'beam', 'urchin', 'tint']
+      : ['lines', 'cross', 'lines', 'beam', 'urchin', 'tint'];
+  return {
+    intensity: Math.min(1.4, 1.05 + 0.15 * c),
+    palette: 'ink',
+    sequence,
+    hold: 1.05 + 0.05 * Math.min(c, 3),
+    word,
+    crack: c >= 2 ? Math.min(0.9, 0.5 + 0.15 * (c - 2)) : 0,
   };
 }

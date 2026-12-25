@@ -13,6 +13,9 @@ export function installSound(app: App): void {
   /** Overkill Fist hits in a row (its sound escalates like its impact frames). */
   let overkillChain = -1;
   let lastOverkill = 0;
+  /** Sky Anvil drops in a row (its landing gets heavier, like its impact frames). */
+  let anvilChain = -1;
+  let lastAnvil = 0;
 
   const ouch = (s: number) => {
     const now = performance.now();
@@ -50,6 +53,12 @@ export function installSound(app: App): void {
       lastOverkill = now;
       sfx.overkill(s, overkillChain);
       if (overkillChain >= 2) setTimeout(() => sfx.glassHit(), 90); // the screen cracks
+    } else if (tool === 'anvil') {
+      const now = performance.now();
+      anvilChain = now - lastAnvil < 2600 ? anvilChain + 1 : 0;
+      lastAnvil = now;
+      sfx.anvil(s, anvilChain);
+      if (anvilChain >= 2) setTimeout(() => sfx.glassHit(), 90); // the screen cracks
     } else if (tool === 'boxing') sfx.boxing(s);
     else if (tool === 'mallet') sfx.boing(s);
     else if (tool === 'bat') sfx.crack(s, s > 0.8);
@@ -72,8 +81,9 @@ export function installSound(app: App): void {
   app.world.onHand((e) => {
     const tool = e.tool || 'hand';
     switch (e.type) {
-      case 'swing': if (tool === 'hand') sfx.whoosh(e.speed); else sfx.toolWhoosh(tool, e.speed); break;
-      case 'whiff': if (tool === 'hand') sfx.whoosh(Math.max(3, e.speed)); else sfx.toolWhoosh(tool, Math.max(3, e.speed)); break;
+      // the Sky Anvil's 'swing' is the drop (its speed carries the fall time), its 'whiff' the floor
+      case 'swing': if (tool === 'anvil') sfx.anvilWhistle(e.speed); else if (tool === 'hand') sfx.whoosh(e.speed); else sfx.toolWhoosh(tool, e.speed); break;
+      case 'whiff': if (tool === 'anvil') sfx.anvilThud(); else if (tool === 'hand') sfx.whoosh(Math.max(3, e.speed)); else sfx.toolWhoosh(tool, Math.max(3, e.speed)); break;
       case 'grab': sfx.grab(); setTimeout(() => sfx.voice('eep', pitch()), 60); break;
       case 'throw': sfx.throwSwoosh(e.speed); break;
       case 'tool-start':

@@ -365,7 +365,8 @@ export const createAvatar: CreateAvatar = (game: Game, model: VoxelModel): Debug
     const tool: ToolId = toolIn ?? 'hand';
     const point = new THREE.Vector3(pointIn.x, pointIn.y, 0);
     const direction = new THREE.Vector3(dirIn.x, dirIn.y, 0);
-    const mallet = kind === 'whack' && tool === 'mallet';
+    // the mallet and the Sky Anvil squash it flat (a pancake) instead of knocking it away
+    const mallet = kind === 'whack' && (tool === 'mallet' || tool === 'anvil');
     // 2D rule: no usable direction -> away from the side the hit came from; blows always juggle a bit
     if (direction.lengthSq() < 1e-6) direction.set(mallet ? 0 : Math.sign(position.x - point.x) || 1, mallet ? -1 : 0, 0);
     direction.normalize();

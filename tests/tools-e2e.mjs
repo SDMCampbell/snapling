@@ -26,7 +26,9 @@ const PLAN = [
   { tool: 'feather', gesture: 'wiggle', kind: 'tickle', min: 3 },
   // every Overkill Fist hit plays an impact frame (each tap waits out its half-second cooldown; the
   // cooldown itself is checked after the plan)
-  { tool: 'overkill', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3 },
+  { tool: 'overkill', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3, cooldown: true },
+  // the Sky Anvil: a tap drops an anvil out of the sky that pancakes it, with an impact frame per landing
+  { tool: 'anvil', gesture: 'tap', kind: 'whack', min: 3, status: 'flattened', impactFrames: 3, cooldown: true, wait: 1100 },
 ];
 
 async function run(label, ctxOpts, touch) {
@@ -59,13 +61,13 @@ async function run(label, ctxOpts, touch) {
     for (let i = 0; i < (p.gesture === 'hold' || p.gesture === 'wiggle' ? 1 : 5); i++) {
       const b = await body();
       if (p.gesture === 'tap') {
-        if (p.tool === 'overkill') {
+        if (p.cooldown) {
           await page.waitForFunction(() => !window.__snapling.app.world.game.impactFrameActive && window.__snapling.app.world.toolCooldown === 0, null, { timeout: 4000 }).catch(() => {});
           await sleep(60);
         }
-        const b2 = p.tool === 'overkill' ? await body() : b;
+        const b2 = p.cooldown ? await body() : b;
         if (touch) await page.touchscreen.tap(b2.x, b2.y); else await page.mouse.click(b2.x, b2.y);
-        await sleep(p.tool === 'mallet' ? 250 : p.tool === 'overkill' ? 800 : 450);
+        await sleep(p.wait ?? (p.tool === 'mallet' ? 250 : p.tool === 'overkill' ? 800 : 450));
         await sampleStatus();
         await sleep(p.tool === 'mallet' ? 500 : 0);
       } else if (p.gesture === 'swipe') {

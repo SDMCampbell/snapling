@@ -294,6 +294,8 @@ export const TOOLS = {
   overkillKnock: 2.4,
   /** Whacks. */
   malletDamage: 0.085,
+  /** Sky Anvil: a landing anvil squashes like the mallet and hurts a lot (~7-8 drops to K.O., about as fast as the Overkill Fist). */
+  anvilDamage: 0.14,
   batDamage: 0.07,
   panDamage: 0.075,
   whackFloor: 0.3,

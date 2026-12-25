@@ -28,6 +28,7 @@ const THROTTLE: Record<string, number> = {
   splashTick: 0.11, drip: 0.09, snap: 0.07, tickle: 0.12, equip: 0.15, toolbox: 0.2,
   growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
   tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8, overkill: 0.12,
+  anvil: 0.2, anvilWhistle: 0.3, anvilThud: 0.2,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
 };
@@ -593,6 +594,44 @@ class SfxEngine {
     }
   }
 
+  /** Sky Anvil on its way down: a long falling whistle (about as long as the fall). */
+  anvilWhistle(durS = 0.5) {
+    const d = Math.max(0.25, Math.min(1.2, durS));
+    const g = this.gate('anvilWhistle', d + 0.1, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 2100 * vary(0.03), to: 520, glide: d, dur: d, gain: 0.11, attack: 0.04, vibrato: { rate: 7, depth: 18 } });
+    noise(bus, t, { filter: 'bandpass', freq: 900, freqTo: 2600, q: 1.2, dur: d, gain: 0.07, attack: d * 0.8 });
+  }
+
+  /**
+   * Sky Anvil lands on it: a heavy iron KLANG (inharmonic, anvil-like partials), a deep thud and a
+   * crunch. `chain` (0, 1, 2...) drops it lower and adds a ground-shaking sub.
+   */
+  anvil(strength: number, chain = 0) {
+    const s = clamp01(strength);
+    const c = Math.max(0, Math.min(4, Math.floor(chain)));
+    const g = this.gate('anvil', 1.6, true); if (!g) return;
+    const [bus, t] = g;
+    const p = vary(0.03) * (1 - c * 0.08);
+    noise(bus, t, { filter: 'highpass', freq: 2600, dur: 0.03, gain: 0.85 });
+    for (const [mult, gain, dur] of [[1, 0.34, 1.1], [2.76, 0.22, 0.8], [5.4, 0.12, 0.5], [8.93, 0.07, 0.3]] as const) {
+      tone(bus, t, { type: 'triangle', from: 560 * p * mult, dur: dur * (0.7 + 0.4 * s), gain: gain * (0.7 + 0.4 * s), attack: 0.001, vibrato: { rate: 6, depth: 2 * mult } });
+    }
+    tone(bus, t, { from: 100 * p, to: 32, glide: 0.35, dur: 0.6 + 0.1 * c, gain: 0.9, attack: 0.002 });
+    noise(bus, t + 0.005, { filter: 'lowpass', freq: 1400, freqTo: 120, dur: 0.45 + 0.1 * c, gain: 0.55, attack: 0.003 });
+    if (c >= 1) tone(bus, t + 0.02, { from: 55, to: 24, dur: 0.9, gain: 0.5 + 0.1 * c, attack: 0.01 });
+  }
+
+  /** Sky Anvil hits the floor (a miss): a dull boom, a clank and dust. */
+  anvilThud() {
+    const g = this.gate('anvilThud', 0.8, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 85, to: 30, glide: 0.3, dur: 0.5, gain: 0.75, attack: 0.002 });
+    noise(bus, t, { filter: 'lowpass', freq: 900, freqTo: 100, dur: 0.4, gain: 0.5 });
+    tone(bus, t, { type: 'triangle', from: 480 * vary(0.05), dur: 0.35, gain: 0.12, attack: 0.001 });
+    noise(bus, t + 0.05, { filter: 'bandpass', freq: 700, q: 0.8, dur: 0.5, gain: 0.12, attack: 0.08 });
+  }
+
   /** Two-note "wheee-whoo" whistle + crowd noise swell for a home run. */
   cheer() {
     const g = this.gate('cheer', 1.6); if (!g) return;
@@ -682,7 +721,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

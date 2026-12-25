@@ -1,5 +1,5 @@
 {
-  "current_best": 25,
+  "current_best": 26,
   "versions": [
     {
       "version": 0,
@@ -311,6 +311,18 @@
       "featured": true,
       "note": "Run 2 starts here. Between v24 and this version the game grew outside the loop (eye editor, a 9 MB first-photo download, anime-style impact frames, the Overkill Fist, five rooms incl. a Training Room, a slim phone HUD); v25 is built on that, not on the v24 snapshot. Head-to-head with current main at 390x670 (and 375x548), with the tool list projected to 18 by appending stand-ins: the old belt shrinks every button to 17px and the icons overlap; the new one keeps 38px buttons, about 8 in view, and scrolls. The old sheet clipped the how-to line on 9 of 10 cards and showed 9 of 10 at 390x670; the new one shows all 10 with nothing clipped (12 of 18 projected, then scrolls). Cost: with today's 10 tools the belt shows 8 at a time instead of all 10 at 33px; worth it once the new weapons arrive.",
       "path": "versions/v25/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 26,
+      "cycle": 5,
+      "title": "Sky Anvil",
+      "direction": "core-interaction",
+      "hypothesis": "A new outlandish weapon with a verb nothing else has (call it in, wait, watch it fall): tap the creature (or anywhere) and a red target locks on, a whistle falls with a growing shadow, and a gigantic anvil drops out of the sky and pancakes it (KA-CHUNK!), sits a beat, rocks and poofs. Drops in a row grow bigger, up to an anvil that cracks the screen, each with an impact frame whose white-out beam comes straight down. A 1 s cooldown keeps it to one drop at a time.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The first run-2 weapon, in the new 'Way too much' section next to the Overkill Fist. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): every drop lands (homes onto the creature for most of the fall), 13.8-14% of the Pulp-o-meter per drop, a K.O. in about 8 drops, close to the Overkill Fist (97% vs 89% damage in 8 s of tapping as fast as each allows). The third drop in a row is a 1.6x anvil with a six-frame sequence and screen cracks; at most 4 brightness changes per drop, one drop a second, so it stays under the flash cap; reduced motion gets calm frames with the words. A miss craters the floor; presses during the cooldown do nothing. Sound (whistle, clang, thud) was rendered without errors but not heard.",
+      "path": "versions/v26/index.html",
       "date": "2026-12-24"
     }
   ]

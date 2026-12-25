@@ -15,12 +15,13 @@ export const FALLBACK_TOOLS: readonly ToolInfo[] = [
   { id: 'rag', group: 'mess', name: 'Wet rag', blurb: 'Towel-snap sting', howTo: { mouse: 'Flick fast across it', touch: 'Flick fast across it' } },
   { id: 'feather', group: 'mess', name: 'Feather', blurb: 'Tickle torture', howTo: { mouse: 'Wiggle over it', touch: 'Wiggle on it' } },
   { id: 'overkill', group: 'over', name: 'Overkill Fist', blurb: 'Every hit is the season finale', howTo: { mouse: 'Click for a dramatic haymaker', touch: 'Tap for a dramatic haymaker' } },
+  { id: 'anvil', group: 'over', name: 'Sky Anvil', blurb: 'Drop one from the sky', howTo: { mouse: 'Click to drop an anvil on it', touch: 'Tap to drop an anvil on it' } },
 ];
 
 /** Tool card accent colours (match the style palette). */
 export const TOOL_TINT: Record<ToolId, string> = {
   hand: 'var(--sun-l)', boxing: '#ffd3cc', mallet: '#ffe2b8', bat: '#f3e1c6', pan: '#dfe3ea',
-  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2',
+  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2', anvil: '#dfe4f0',
 };
 
 /** Tick-based kinds: many small hits per second, coalesced in the HUD. */
@@ -49,6 +50,7 @@ export const CARD_COPY: Record<ToolId, { blurb: string; mouse: string; touch: st
   rag: { blurb: 'Towel-snap sting', mouse: 'Flick to snap', touch: 'Flick to snap' },
   feather: { blurb: 'Tickles, no damage', mouse: 'Hold & wiggle', touch: 'Hold & wiggle' },
   overkill: { blurb: 'Every hit is a finale', mouse: 'Click to finish', touch: 'Tap to finish' },
+  anvil: { blurb: 'Drop one from the sky', mouse: 'Click to drop', touch: 'Tap to drop' },
 };
 
 /** Toolbox sections, in order (a tool without a group counts as 'hit'). */
