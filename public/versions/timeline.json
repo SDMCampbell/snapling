@@ -1,5 +1,5 @@
 {
-  "current_best": 34,
+  "current_best": 35,
   "versions": [
     {
       "version": 0,
@@ -419,6 +419,18 @@
       "featured": true,
       "note": "The third 'Way too much' weapon and the first you draw. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): a straight track through it, a leftward slope (the train is mirrored so it stays on top of the rail), a hill and a loop-the-loop all run; the train hits for 12.1%, the ride and the wall add 1-5.5%, so 13-18% a train. A track over its head is a clean miss, presses during a run do nothing, a tap is only a toot. Drawn as fast as it allows it knocks it out in 10.0 s (Sky Anvil 9.7 s, Pocket Black Hole 11.7 s, bare hand 8.0 s on the same bot). The impact frame traces the creature and the whole train as glowing line art; one inversion per train (3 brightness changes) and one train at a time, so it stays inside the flash cap; Calmer hits gets one calm frame with the word. First builds: the tunnels (0.36 m) covered the creature on a phone and the sleepers made the track look like a fence (now 0.27 m tunnels, denser and shorter sleepers); the blow knocked it up and away before the cowcatcher could take it (the train's hit now has no shove of its own). A thrown creature's next smash can now be credited to the tool that threw it (Avatar.launch tool option). Whistle, chuffing, clang and bell play without errors but were not heard; headless Chrome ran at about 7 frames a second during capture, so the train's speed was judged from frame sheets, not watched.",
       "path": "versions/v34/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 35,
+      "cycle": 7,
+      "title": "Gravity Switch",
+      "direction": "core-interaction",
+      "hypothesis": "A fourth outlandish weapon, on the last unused gesture (a long press that charges, and a release): hold anywhere and a big lever strains upward while the room trembles and loose bits start to float; let go and gravity flips. Everything loose falls up, the creature slams into the ceiling (CEILING!!) and hangs there upside down, then the lever snaps back and it is thrown at the floor (...AND BACK!!). A longer charge pulls harder each way and stays flipped longer; a tap only rattles the lever.",
+      "outcome": "kept",
+      "featured": true,
+      "note": "The fourth 'Way too much' weapon and the second that changes the room (after the black hole): it really sets the room's gravity, so in the Playroom the tin cans fall up with it and come down in a heap (3 CANS!, CLEAN SWEEP!). Played in the Training Room and the Playroom at 390x670 (touch) and 1280x800 (mouse), and one full flip in each other room on the phone (same slams, no errors): a full charge (1.1 s) flips gravity to 2.4x upward for 0.95 s, then 2.6x downward for 0.5 s; the ceiling slam is 12-14% and the floor slam 12-14% more (a second bounce on the ceiling sometimes adds a few), about 26% a full flip. A 0.4 s charge gives a smaller flip (7-10% a slam); a tap does nothing and leaves gravity at 1; presses during a flip do nothing; putting the tool away mid-flip puts gravity back at once. Time to K.O. on the bot: 13.5 s at full charge, 12.7 s with small charges (anvil 9.7, express 10.0, black hole 11.7), so the charge buys the show, not speed. First numbers were 18.8 s: the flip was shortened (hang 1.3 -> 0.95 s, snap 0.6 -> 0.5 s) and its slams count 2.6 smashes. The ceiling slam gets the full frames (one inversion, a crack at full charge), the floor slam most of a second later only black line-art frames, so one flip stays inside the flash cap; Calmer hits gets calm frames with the words. The first build's purple wash was traced into the impact frame as a grey slab: it is left out while a frame traces the tool. Engine: PhysicsWorld.gravityScale / setGravityScale (wakes sleeping bodies), Game.setGravity, and the avatar's smash detector follows the room's gravity. Charge hum, flip swoop and clunks play without errors but were not heard.",
+      "path": "versions/v35/index.html",
       "date": "2026-12-24"
     }
   ]

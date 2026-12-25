@@ -21,13 +21,14 @@ export const FALLBACK_TOOLS: readonly ToolInfo[] = [
   { id: 'bubble', group: 'mess', name: 'Bubble Wand', blurb: 'Float it off, then pop it', howTo: { mouse: 'Hold to blow, click to pop', touch: 'Hold to blow, tap to pop' } },
   { id: 'peel', group: 'throw', name: 'Banana Peel', blurb: 'A trap: it slips on it', howTo: { mouse: 'Click the floor to lay one', touch: 'Tap the floor to lay one' } },
   { id: 'express', group: 'over', name: 'Doodle Express', blurb: 'Draw a track, get a train', howTo: { mouse: 'Drag a line through it', touch: 'Drag a line through it' } },
+  { id: 'gravity', group: 'over', name: 'Gravity Switch', blurb: 'Down is now up', howTo: { mouse: 'Hold to charge, let go to flip', touch: 'Hold to charge, let go to flip' } },
   { id: 'blackhole', group: 'over', name: 'Pocket Black Hole', blurb: 'Swallows it, spits it out', howTo: { mouse: 'Click anywhere', touch: 'Tap anywhere' } },
 ];
 
 /** Tool card accent colours (match the style palette). */
 export const TOOL_TINT: Record<ToolId, string> = {
   hand: 'var(--sun-l)', boxing: '#ffd3cc', mallet: '#ffe2b8', bat: '#f3e1c6', pan: '#dfe3ea',
-  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2', anvil: '#dfe4f0', slingshot: '#ffe0d6', plunger: '#ffe7a8', blackhole: '#e6d6ff', bubble: '#d8f3ff', peel: '#fff2b0', express: '#d5f3ec',
+  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2', anvil: '#dfe4f0', slingshot: '#ffe0d6', plunger: '#ffe7a8', blackhole: '#e6d6ff', bubble: '#d8f3ff', peel: '#fff2b0', express: '#d5f3ec', gravity: '#ddd6ff',
 };
 
 /** Tick-based kinds: many small hits per second, coalesced in the HUD. */
@@ -63,6 +64,7 @@ export const CARD_COPY: Record<ToolId, { blurb: string; mouse: string; touch: st
   bubble: { blurb: 'Float it off, then pop it', mouse: 'Hold to blow, click to pop', touch: 'Hold to blow, tap to pop' },
   peel: { blurb: 'A trap. Whoops!', mouse: 'Click the floor', touch: 'Tap the floor' },
   express: { blurb: 'Draw a track, get a train', mouse: 'Drag a line through it', touch: 'Drag a line through it' },
+  gravity: { blurb: 'Down is now up', mouse: 'Hold, then let go', touch: 'Hold, then let go' },
 };
 
 /**
@@ -89,6 +91,7 @@ export const TOOL_TEACH: Record<ToolId, { touch: string; mouse: string; glyph: '
   bubble: { touch: 'Hold near {name} to blow bubbles, then tap!', mouse: 'Hold near {name} to blow bubbles, then click!', glyph: 'drop' },
   peel: { touch: 'Tap the floor near {name} to lay a banana peel!', mouse: 'Click the floor near {name} to lay a banana peel!', glyph: 'toss' },
   express: { touch: 'Draw a line through {name}. A train is coming!', mouse: 'Drag a line through {name}. A train is coming!', glyph: 'swipe' },
+  gravity: { touch: 'Hold anywhere to charge, then let go. Hold on to something!', mouse: 'Hold the button anywhere to charge, then let go!', glyph: 'sparkle' },
 };
 
 /** Toolbox sections, in order (a tool without a group counts as 'hit'). */

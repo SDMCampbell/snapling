@@ -140,6 +140,12 @@ export interface PhysicsWorld {
   onPreStep(cb: (dt: number) => void): () => void;
   /** Called after every fixed physics step. */
   onPostStep(cb: (dt: number) => void): () => void;
+  /**
+   * Optional: gravity in multiples of normal (1 = -9.81 Y; negative = up), and a way to change it (the Gravity
+   * Switch). Changing it wakes every sleeping body. Code that removes gravity from a measurement reads `gravityScale`.
+   */
+  readonly gravityScale?: number;
+  setGravityScale?(scale: number): void;
   /** Cast a ray against the physics world. Returns null on miss. */
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null;
 }
@@ -214,7 +220,8 @@ export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'w
   | 'blackhole' // a pocket black hole: sucks the creature in along a spiral, spits it into the far wall
   | 'bubble'   // a bubble wand: hold to blow bubbles; enough and it floats off in a big one; tap to pop it
   | 'peel'     // a banana peel: toss it on the floor, a trap; the creature slips when it steps on it
-  | 'express'; // the Doodle Express: draw a track through the room and a train comes along it
+  | 'express'  // the Doodle Express: draw a track through the room and a train comes along it
+  | 'gravity'; // the Gravity Switch: hold to charge, let go and gravity flips: it falls up, then is thrown back
 
 /**
  * Where a tool sits in the toolbox (sections in the toolbox sheet, runs on the phone's belt):
@@ -373,6 +380,8 @@ export interface Game {
   impactFrame?(opts: ImpactFrameOptions): boolean;
   /** Optional: tone impact frames down ('calm', the player's "Calmer hits" setting) or back up. */
   setImpactFrameLevel?(level: ImpactFrameLevel): void;
+  /** Optional: which way and how hard gravity pulls, in multiples of normal (1 = normal, negative = up). The caller puts it back. */
+  setGravity?(scale: number): void;
   /** Hand gestures (for sound/HUD). */
   onHand(cb: (e: HandEvent) => void): () => void;
   /** The toolbox: all tools, in display order. */

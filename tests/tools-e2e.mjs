@@ -43,6 +43,9 @@ const PLAN = [
   // the Doodle Express: draw a line through it and let go; the train comes along the track and hits it (a 'whack'
   // with an impact frame), one train at a time
   { tool: 'express', gesture: 'draw', kind: 'whack', min: 3, impactFrames: 3 },
+  // the Gravity Switch: hold anywhere to charge, let go and gravity flips: it slams into the ceiling and back into
+  // the floor (its 'smash'es, each with an impact frame), and gravity is normal again after (checked after the plan)
+  { tool: 'gravity', gesture: 'charge', kind: 'smash', min: 4, impactFrames: 4 },
 ];
 
 async function run(label, ctxOpts, touch) {
@@ -106,6 +109,10 @@ async function run(label, ctxOpts, touch) {
         await down(x0, b2.y + 6);
         for (let s = 1; s <= 8; s++) { await move(x0 + (x1 - x0) * s / 8, b2.y + 6); await sleep(16); }
         await up(); await sleep(1500);
+      } else if (p.gesture === 'charge') {
+        await page.waitForFunction(() => !window.__snapling.app.world.game.impactFrameActive && window.__snapling.app.world.toolCooldown === 0, null, { timeout: 6000 }).catch(() => {});
+        const hx = vw / 2, hy = ctxOpts.viewport.height * 0.4;
+        await down(hx, hy); await sleep(i % 2 ? 1250 : 600); await up(); await sleep(2600);
       } else if (p.gesture === 'pull') {
         const side = b.x > vw / 2 ? -1 : 1, fx = clampX(b.x + side * vw * 0.25), fy = b.y - 20;
         await down(fx, fy);
@@ -136,6 +143,25 @@ async function run(label, ctxOpts, touch) {
     if (!ok) failed = true;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} ${p.tool}: ${n} ${p.kind}${p.status ? `, peak ${p.status} ${peak.toFixed(2)}` : ''}${p.impactFrames ? `, ${frames} impact frames` : ''}${lands >= 0 ? `, ${lands} landings` : ''}`);
     await page.screenshot({ path: resolve(root, `tests/out/tools-e2e-${label}-${p.tool}.png`) });
+  }
+  // the Gravity Switch put gravity back, and a tap (no charge) never flips it
+  {
+    await page.evaluate(() => { window.__snapling.app.world.heal(); window.__snapling.app.world.game.setTool('gravity'); window.__hits = []; });
+    await sleep(2200);
+    const before = await page.evaluate(() => window.__snapling.app.world.game.physics.gravityScale);
+    const hx = vw / 2, hy = ctxOpts.viewport.height * 0.4;
+    if (touch) await page.touchscreen.tap(hx, hy); else await page.mouse.click(hx, hy);
+    await sleep(150);
+    const tapped = await page.evaluate(() => window.__snapling.app.world.game.physics.gravityScale);
+    await down(hx, hy); await sleep(700); await up(); await sleep(250);
+    const flipped = await page.evaluate(() => window.__snapling.app.world.game.physics.gravityScale);
+    await page.evaluate(() => window.__snapling.app.world.game.setTool('hand'));
+    await sleep(100);
+    const after = await page.evaluate(() => window.__snapling.app.world.game.physics.gravityScale);
+    const ok = before === 1 && tapped === 1 && flipped < -1 && after === 1;
+    if (!ok) failed = true;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} gravity: normal ${before}, after a tap ${tapped}, flipped ${flipped.toFixed(2)}, tool put away mid-flip -> ${after}`);
+    await sleep(1200);
   }
   // Overkill cooldown: a second press right after a super punch lands nothing; the cooldown shows on the
   // equipped tool's button (belt on phones, the toolbox window on desktop); once it's ready the next press lands

@@ -24,6 +24,9 @@
  *   banana peel    the landing after a wipeout (a slip at speed)   0.36-0.5    gold       subtle / L, "WIPEOUT!"
  *   Doodle Express the train hits it (every train that does)    1.15 / 1.3  red        L X U T; K.O.: L X L B U T, beam along the track
  *                  (one train at a time)
+ *   Gravity Switch the slam into the ceiling (every flip)         1.1-1.35    purple     L X U T, beam straight up, crack at full charge
+ *                  the slam back into the floor                  0.8-1.0     purple     L X L (no inversion); K.O.: L X L B U T
+ *                  (one flip at a time: the two slams are most of a second apart)
  *   Black Hole     the spit (every hole that caught it)          1.1 / 1.25  void       L X U T, beam along the spit; K.O.: L X L B U T
  *                  (one hole per BLACKHOLE_TIMING.cooldown s)
  */
@@ -201,4 +204,25 @@ export function expressImpact(ko: boolean, n: number): ImpactSpec {
     hold: ko ? 1.15 : 1.05,
     word: ko ? 'END OF THE LINE!!' : EXPRESS_WORDS[Math.max(0, Math.floor(n)) % EXPRESS_WORDS.length],
   };
+}
+
+/**
+ * The Gravity Switch's two slams. Into the ceiling: the full sequence, bigger with the charge, the beam
+ * straight up, a crack at (nearly) full charge. Back into the floor, most of a second later: black frames
+ * with line art only (no second inversion so soon, whatever the flash guard would allow), unless it's the K.O.
+ */
+export function gravityImpact(up: boolean, charge: number, ko: boolean): ImpactSpec {
+  const c = clamp01(charge);
+  if (ko) return { intensity: 1.3, palette: 'purple', sequence: ['lines', 'cross', 'lines', 'beam', 'urchin', 'tint'], hold: 1.15, word: 'WHAT GOES UP!!' };
+  if (up) {
+    return {
+      intensity: 1.1 + 0.25 * c,
+      palette: 'purple',
+      sequence: c >= 0.7 ? ['lines', 'cross', 'lines', 'beam', 'urchin', 'tint'] : ['lines', 'cross', 'urchin', 'tint'],
+      hold: 1.05 + 0.1 * c,
+      word: c >= 0.95 ? 'CEILING!!!' : 'CEILING!!',
+      crack: c >= 0.95 ? 0.6 : 0,
+    };
+  }
+  return { intensity: 0.8 + 0.2 * c, palette: 'purple', sequence: ['lines', 'cross', 'lines'], hold: 1, word: '...AND BACK!!' };
 }

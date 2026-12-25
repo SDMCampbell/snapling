@@ -313,6 +313,8 @@ export const TOOLS = {
   peelSpin: 7,
   /** ...and sees stars for this long (s) after a wipeout (a slip at strength >= 0.8). */
   peelDizzy: 1.4,
+  /** Gravity Switch: a slam into the ceiling or back into the floor while gravity is the switch's counts this many smashes. */
+  gravitySmash: 2.6,
   /** Doodle Express: being hit by the train (a whack; it sees spirals after, like the pan's bonk), then the ride and the wall. */
   expressDamage: 0.13,
   batDamage: 0.07,

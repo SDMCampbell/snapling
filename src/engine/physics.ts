@@ -92,6 +92,26 @@ export async function createPhysics(): Promise<EnginePhysics> {
   system.SetGravity(gravity);
   Jolt.destroy(gravity);
 
+  // Which way is down, in multiples of normal (the Gravity Switch flips it). Sleeping bodies don't notice a
+  // change of gravity on their own, so every dynamic body is woken.
+  let gravityScale = 1;
+  const wakeIds = new Jolt.BodyIDVector();
+  const setGravityScale = (scale: number) => {
+    const k = Number.isFinite(scale) ? Math.max(-4, Math.min(4, scale)) : 1;
+    if (k === gravityScale) return;
+    gravityScale = k;
+    const g = new Jolt.Vec3(0, -9.81 * k, 0);
+    system.SetGravity(g);
+    Jolt.destroy(g);
+    wakeIds.clear();
+    system.GetBodies(wakeIds);
+    for (let i = 0, n = wakeIds.size(); i < n; i++) {
+      const id = wakeIds.at(i);
+      if (bodyInterface.GetMotionType(id) === Jolt.EMotionType_Dynamic) bodyInterface.ActivateBody(id);
+    }
+    wakeIds.clear();
+  };
+
   // --- Step hooks -------------------------------------------------------------
   const pre: Array<(dt: number) => void> = [];
   const post: Array<(dt: number) => void> = [];
@@ -215,6 +235,7 @@ export async function createPhysics(): Promise<EnginePhysics> {
   };
 
   const dispose = () => {
+    Jolt.destroy(wakeIds);
     Jolt.destroy(idVec);
     Jolt.destroy(posTmp);
     Jolt.destroy(zeroV);
@@ -242,6 +263,8 @@ export async function createPhysics(): Promise<EnginePhysics> {
     fixedDt: FIXED_DT,
     onPreStep: (cb) => subscribe(pre, cb),
     onPostStep: (cb) => subscribe(post, cb),
+    get gravityScale() { return gravityScale; },
+    setGravityScale,
     raycast,
     advance,
     keepInside,

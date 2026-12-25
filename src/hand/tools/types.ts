@@ -81,6 +81,11 @@ export interface ToolHost {
   /** A little water puddle on the floor (cosmetic). */
   puddle(x: number, y: number, size: number): void;
   /**
+   * Optional: set gravity for the whole room, in multiples of normal (1 = normal, negative = up). A tool that
+   * changes it must put it back to 1 (also in reset()).
+   */
+  setGravity?(scale: number): void;
+  /**
    * Draw the gloved fist that holds a tool: at canvas CSS px (x, y), `ang` = the direction the
    * held handle runs (screen radians), `side` = which side the wrist comes from (+1 / -1).
    */

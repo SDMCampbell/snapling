@@ -203,6 +203,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     impactFrame,
     impactHidesTool: () => impact.hidesTool(),
     puddle: (x, y, size) => particles.puddle(x, y, size),
+    setGravity: (scale) => physics.setGravityScale?.(scale),
     emitHand(e) {
       for (const cb of handListeners.slice()) {
         try { cb(e); } catch (err) { console.error('[engine] hand listener failed', err); }
@@ -420,6 +421,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     get toolCooldown() { return hand.cooldown; },
     toolEffectRect: (out) => hand.effectRect(out),
     setTool,
+    setGravity: (scale) => physics.setGravityScale?.(scale),
     get roomBounds() { return getRoomBounds(); },
     onRoomBounds: (cb) => onRoomBoundsChange(cb),
     setViewInsets(next) {

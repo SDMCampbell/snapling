@@ -438,8 +438,10 @@ export function createBeatHud(app: App): BeatHud {
     restart(meter, 'is-hit');
     if (TICK_KINDS.has(r.kind)) { buzz(8); return; }
     // The Overkill Fist's and the Sky Anvil's sound words come with their impact frames (popped up when they snap back).
-    // (and the bubble wand's pop, whose POP! comes with its small frame)
-    if ((r.tool !== 'overkill' && r.tool !== 'anvil' && r.tool !== 'blackhole' && r.tool !== 'bubble' && r.tool !== 'express') || r.kind === 'smash') popup(r);
+    // (and the bubble wand's pop, whose POP! comes with its small frame; the Gravity Switch's slams into the ceiling
+    // and back into the floor are smashes whose words, CEILING!! and ...AND BACK!!, come with their frames too)
+    const framed = r.kind === 'smash' ? r.tool === 'gravity' : r.tool === 'overkill' || r.tool === 'anvil' || r.tool === 'blackhole' || r.tool === 'bubble' || r.tool === 'express';
+    if (!framed) popup(r);
     const s = r.strength || 0;
     if (s > 0.75 || r.ko) {
       // no edge flash on top of a full-screen impact frame (flash budget)

@@ -35,6 +35,7 @@ const THROTTLE: Record<string, number> = {
   slingStretch: 0.3, slingTwang: 0.12, slingHit: 0.06, slingBounce: 0.05,
   peelToss: 0.15, peelSplat: 0.1, peelSlip: 0.25,
   trackLay: 0.2, trainWhistle: 0.6, trainHit: 0.3, trainToot: 0.3,
+  gravityCharge: 0.3, gravityFlip: 0.6, gravityBack: 0.4, gravityRattle: 0.15,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
 };
@@ -675,6 +676,45 @@ class SfxEngine {
     tone(bus, t, { from: 380 + 300 * s, to: 220, glide: 0.05, dur: 0.07, gain: 0.06 + 0.12 * s, attack: 0.001 });
   }
 
+  /** The Gravity Switch charges: a hum that climbs for about as long as a full charge takes, with a strained creak. */
+  gravityCharge() {
+    const g = this.gate('gravityCharge', 1.2); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'sawtooth', from: 70, to: 210, glide: 1.1, dur: 1.15, gain: 0.05, attack: 0.08, vibrato: { rate: 17, depth: 5 } });
+    tone(bus, t, { type: 'triangle', from: 280, to: 840, glide: 1.1, dur: 1.15, gain: 0.04, attack: 0.2 });
+    noise(bus, t + 0.1, { filter: 'bandpass', freq: 500, freqTo: 1500, q: 7, dur: 1.0, gain: 0.03, attack: 0.3 });
+  }
+
+  /** The lever goes over and gravity flips: a heavy clunk, then everything swoops upward for as long as it stays flipped. */
+  gravityFlip(durS = 1) {
+    const d = Math.max(0.5, Math.min(1.6, durS));
+    const g = this.gate('gravityFlip', d + 0.3, true); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 900, q: 1.2, dur: 0.035, gain: 0.6 });
+    tone(bus, t, { from: 150, to: 60, glide: 0.08, dur: 0.16, gain: 0.4, attack: 0.002 });
+    tone(bus, t + 0.04, { from: 140 * vary(0.04), to: 1250, glide: 0.42, dur: 0.5, gain: 0.2, attack: 0.03, vibrato: { rate: 11, depth: 18 } });
+    tone(bus, t + 0.04, { type: 'triangle', from: 210, to: 1900, glide: 0.42, dur: 0.46, gain: 0.06, attack: 0.03 });
+    noise(bus, t + 0.05, { filter: 'bandpass', freq: 400, freqTo: 2600, q: 1.6, dur: 0.5, gain: 0.12, attack: 0.2 });
+    tone(bus, t + 0.5, { type: 'sawtooth', from: 96, to: 90, glide: d, dur: Math.max(0.1, d - 0.4), gain: 0.04, attack: 0.1, vibrato: { rate: 6, depth: 4 } });
+  }
+
+  /** The lever snaps back: the clunk again and a swoop down. */
+  gravityBack() {
+    const g = this.gate('gravityBack', 0.6, true); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 800, q: 1.2, dur: 0.035, gain: 0.6 });
+    tone(bus, t, { from: 130, to: 55, glide: 0.08, dur: 0.16, gain: 0.4, attack: 0.002 });
+    tone(bus, t + 0.03, { from: 1250, to: 110, glide: 0.34, dur: 0.4, gain: 0.2, attack: 0.02, vibrato: { rate: 11, depth: 18 } });
+    noise(bus, t + 0.03, { filter: 'bandpass', freq: 2400, freqTo: 350, q: 1.6, dur: 0.38, gain: 0.12, attack: 0.1 });
+  }
+
+  /** Let go before it's charged: the lever only rattles. */
+  gravityRattle() {
+    const g = this.gate('gravityRattle', 0.15); if (!g) return;
+    const [bus, t] = g;
+    for (let i = 0; i < 2; i++) noise(bus, t + i * 0.05, { filter: 'bandpass', freq: 1300 - i * 300, q: 4, dur: 0.02, gain: 0.2 });
+  }
+
   /** Doodle Express, the pencil lays track: three quick ratchet clicks. */
   trackLay() {
     const g = this.gate('trackLay', 0.2); if (!g) return;
@@ -934,7 +974,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196, bubble: 1175, peel: 784, express: 523 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349, blackhole: 196, bubble: 1175, peel: 784, express: 523, gravity: 147 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

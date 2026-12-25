@@ -36,6 +36,7 @@ export interface MotorEvents {
 
 export class Motor {
   readonly sb: SoftBody;
+  private readonly physics: PhysicsWorld;
   readonly rest: Float32Array;          // rest offsets from rest COM (m), stride 3
   readonly restBottom: number;          // lowest rest y offset (negative)
   readonly restTop: number;
@@ -156,6 +157,7 @@ export class Motor {
 
   /** @param cellM lattice cell size (m) */
   constructor(physics: PhysicsWorld, sb: SoftBody, rest: Float32Array, tuning: BodyTuning, quads: Uint32Array, bounds: () => RoomBounds, cellM: number) {
+    this.physics = physics;
     this.sb = sb;
     this.maxRel = Math.min(SIM.maxRelSpeed, cellM * SIM.maxRelCellsPerSecond);
     this.rest = rest;
@@ -316,7 +318,7 @@ export class Motor {
     // smash detection: velocity change caused by collisions only (gravity and our writes removed)
     this.impAcc.multiplyScalar(0.6);
     this.impAcc.x += this.comVel[0] - this.postComVel[0];
-    this.impAcc.y += this.comVel[1] - this.postComVel[1] + 9.81 * dt;
+    this.impAcc.y += this.comVel[1] - this.postComVel[1] + 9.81 * (this.physics.gravityScale ?? 1) * dt;
     if (this.impCool > 0) this.impCool -= dt;
     const impMag = this.impAcc.length();
     if (this.impArmed > 0) {

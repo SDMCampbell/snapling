@@ -36,6 +36,8 @@ export interface HandHost {
   emitHand(e: HandEvent): void;
   /** Cosmetic floor puddle (water). */
   puddle?(x: number, y: number, size: number): void;
+  /** Gravity in multiples of normal (1 = normal, negative = up): the Gravity Switch. */
+  setGravity?(scale: number): void;
 }
 
 const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
@@ -373,6 +375,7 @@ export class Hand {
       hitStop: (ms) => this.host.hitStop(ms),
       impactFrame: (spec, subject) => this.playImpact(spec, subject),
       puddle: (x, y, size) => this.host.puddle?.(x, y, size),
+      setGravity: this.host.setGravity ? (scale) => this.host.setGravity!(scale) : undefined,
       drawFist: (g, x, y, ang, side, scale) => this.drawFist(g, x, y, ang, side, scale),
     };
   }
