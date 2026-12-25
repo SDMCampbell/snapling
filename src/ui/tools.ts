@@ -61,6 +61,30 @@ export const CARD_COPY: Record<ToolId, { blurb: string; mouse: string; touch: st
   bubble: { blurb: 'Float it off, then pop it', mouse: 'Hold to blow, click to pop', touch: 'Hold to blow, tap to pop' },
 };
 
+/**
+ * How to use each tool, as the coach says it ({name} = the creature's name), and the gesture glyph on the
+ * ring that follows the creature ('tap' = a finger on touch, a fist with a mouse). The first-play coach's
+ * first step and a tool's first equip on a device use these, so a player holding a slingshot isn't told
+ * to tap to punch.
+ */
+export const TOOL_TEACH: Record<ToolId, { touch: string; mouse: string; glyph: 'tap' | 'swipe' | 'toss' | 'bolt' | 'drop' | 'sparkle' }> = {
+  hand: { touch: 'Tap {name} to punch!', mouse: 'Click {name} to punch!', glyph: 'tap' },
+  boxing: { touch: 'Tap {name} to punch!', mouse: 'Click {name} to punch!', glyph: 'tap' },
+  mallet: { touch: 'Tap {name} to squash it flat!', mouse: 'Click {name} to squash it flat!', glyph: 'tap' },
+  bat: { touch: 'Swipe through {name} to swing!', mouse: 'Drag through {name} to swing!', glyph: 'swipe' },
+  pan: { touch: 'Tap {name} to bonk!', mouse: 'Click {name} to bonk!', glyph: 'tap' },
+  taser: { touch: 'Hold on {name} to zap!', mouse: 'Hold the button on {name} to zap!', glyph: 'bolt' },
+  water: { touch: 'Hold to spray {name}!', mouse: 'Hold the button to spray {name}!', glyph: 'drop' },
+  rag: { touch: 'Flick fast across {name}!', mouse: 'Flick fast across {name}!', glyph: 'swipe' },
+  feather: { touch: 'Hold on {name} and wiggle!', mouse: 'Hold the button and wiggle on {name}!', glyph: 'swipe' },
+  overkill: { touch: 'Tap {name}. Brace yourself.', mouse: 'Click {name}. Brace yourself.', glyph: 'tap' },
+  slingshot: { touch: 'Press anywhere, pull back, let go!', mouse: 'Press anywhere, pull back, let go!', glyph: 'toss' },
+  plunger: { touch: 'Press anywhere: it sticks to {name}. Hold & drag!', mouse: 'Press anywhere: it sticks to {name}. Hold & drag!', glyph: 'toss' },
+  anvil: { touch: 'Tap {name} to drop an anvil on it!', mouse: 'Click {name} to drop an anvil on it!', glyph: 'tap' },
+  blackhole: { touch: 'Tap anywhere to open a black hole!', mouse: 'Click anywhere to open a black hole!', glyph: 'sparkle' },
+  bubble: { touch: 'Hold near {name} to blow bubbles, then tap!', mouse: 'Hold near {name} to blow bubbles, then click!', glyph: 'drop' },
+};
+
 /** Toolbox sections, in order (a tool without a group counts as 'hit'). */
 export const TOOL_GROUPS: readonly { id: ToolGroup; label: string }[] = [
   { id: 'hit', label: 'Punch & bonk' },

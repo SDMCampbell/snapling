@@ -924,7 +924,12 @@ async function pickTool(page, id) {
   }
   await page.click(`[data-testid=tool-card][data-tool=${id}]`);
   await page.waitForFunction(() => document.querySelector('.toolbox')?.hidden, null, { timeout: 3000 }).catch(() => {});
-  return page.evaluate(() => ({ tool: window.__snapling.app.world.tool, btn: document.querySelector('[data-testid=toolbox-btn]').dataset.tool, toast: document.querySelector('[data-testid=tool-tag]')?.textContent ?? '' }));
+  // while the first-play coach's first step is up, its pill says how to use the equipped tool instead of the equip tag
+  return page.evaluate(() => ({
+    tool: window.__snapling.app.world.tool, btn: document.querySelector('[data-testid=toolbox-btn]').dataset.tool,
+    toast: document.querySelector('[data-testid=tool-tag]')?.textContent ?? '',
+    coach: document.querySelector('.coach:not([hidden])[data-step="punch"] .coach__text')?.textContent ?? '',
+  }));
 }
 
 /**
@@ -987,7 +992,7 @@ async function toolsPass(browser) {
   for (const id of order) {
     const r = await pickTool(page, id);
     expect(r.tool === id && r.btn === id, `tools: picked ${id} (world=${r.tool}, button=${r.btn})`);
-    if (id !== 'hand') expect(/equipped/i.test(r.toast), `tools: ${id} toast "${r.toast.slice(0, 60)}"`);
+    if (id !== 'hand') expect(/equipped/i.test(r.toast) || r.coach.length > 6, `tools: ${id} how-to shown (${r.coach ? `coach "${r.coach}"` : `toast "${r.toast.slice(0, 60)}"`})`);
     await sleep(300);
     const before = await page.evaluate(() => ({ hits: window.__hits.length, pops: window.__popups }));
     await useTool(page, id);
@@ -1279,9 +1284,12 @@ async function trainingCheck(page, cdp, label, { touch }) {
     await sleep(230);
   }
   await sleep(120);
+  // let the damage settle first (a punch can knock it into the wall for a late smash a moment later), then
+  // read the readout and the meter together, so a hit landing between the two reads can't split them
+  await page.waitForFunction(() => new Promise((r) => { const d0 = window.__snapling.app.world.damage; setTimeout(() => r(window.__snapling.app.world.damage === d0), 450); }), null, { timeout: 6000, polling: 100 }).catch(() => {});
+  const hud = await page.evaluate(() => window.__snapling.app.world.damage);
   t = await trainingInfo(page);
   await shot(page, `R-training-${label}`);
-  const hud = await page.evaluate(() => window.__snapling.app.world.damage);
   expect(+t.combo >= 2 && /%$/.test(t.comboDmg) && parseFloat(t.total) > 0 && /^\d+ hits$/.test(t.hits) && /^str \d+$/.test(t.str), `rooms ${label}: the readout counts the combo (${JSON.stringify(t)})`);
   expect(Math.abs(parseFloat(t.total) - hud * 100) < 1, `rooms ${label}: its total matches the Pulp-o-meter (${t.total} vs ${(hud * 100).toFixed(1)}%)`);
   expect(!t.hud.length && !t.onBody, `rooms ${label}: the readout stays clear during the combo (or fades)`);

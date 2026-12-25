@@ -19,7 +19,7 @@ import type { App } from './app';
 import { isMouseDevice } from './beat';
 import { clear, h, reducedMotion } from './dom';
 import { icon } from './icons';
-import { buzz } from './platform';
+import { buzz, prefs } from './platform';
 import { CARD_COPY, groupedTools, groupOf, howParts, keyFor, KEY_TOOLS, TOOL_GROUPS, TOOL_TINT } from './tools';
 import { setToolIcon, toolIcon } from './toolart';
 
@@ -241,9 +241,22 @@ export function createToolbox(app: App): Toolbox {
   const tagText = h('span', { class: 'tool-tag__text' });
   const tag = h('div', { class: 'tool-tag', role: 'status', 'aria-live': 'polite', 'data-testid': 'tool-tag', hidden: true }, tagIco, tagText);
   let tagTimer = 0;
+  let tagUnsub: (() => void) | null = null;
+  const hideTag = () => {
+    tagUnsub?.(); tagUnsub = null;
+    clearTimeout(tagTimer);
+    tag.classList.remove('is-in');
+    tagTimer = window.setTimeout(() => { tag.hidden = true; }, 250);
+  };
+  /**
+   * The equip tag. A tool's first equip on this device keeps it up longer (5 s) and takes it down as soon as the
+   * tool lands a hit (the coach's gesture ring shows where); after that, the usual 2.6 s.
+   */
   const showTag = (id: ToolId, text: string) => {
     // The help card (same spot) already shows the new tool's how-to.
     if (el.closest('.screen')?.querySelector('.controls-help:not([hidden])')) return;
+    // The first-play coach's first step says how to use whatever is equipped (same spot): no second line.
+    if (el.closest('.screen')?.querySelector('.coach:not([hidden])[data-step="punch"]')) return;
     setToolIcon(tagIco, id, 30);
     tagText.replaceChildren(...text.split('\n').map((line, i) => h(i ? 'span' : 'strong', null, line)));
     tag.hidden = false;
@@ -251,7 +264,14 @@ export function createToolbox(app: App): Toolbox {
     void tag.offsetWidth;
     tag.classList.add('is-in');
     clearTimeout(tagTimer);
-    tagTimer = window.setTimeout(() => { tag.classList.remove('is-in'); tagTimer = window.setTimeout(() => { tag.hidden = true; }, 250); }, 2600);
+    tagUnsub?.(); tagUnsub = null;
+    const first = id !== 'hand' && !prefs.get(`tagSeen.${id}`);
+    if (first) {
+      prefs.set(`tagSeen.${id}`, '1');
+      // once it has been tried, the tag has done its job (a beat later, so the hit itself is seen)
+      tagUnsub = app.world.onHit((r) => { if (r.tool === id && r.kind !== 'smash') { tagUnsub?.(); tagUnsub = null; clearTimeout(tagTimer); tagTimer = window.setTimeout(hideTag, 700); } });
+    }
+    tagTimer = window.setTimeout(hideTag, first ? 5000 : 2600);
   };
   let lastToastFor: ToolId | null = null;
   const onTool = (id: ToolId) => {
@@ -356,6 +376,7 @@ export function createToolbox(app: App): Toolbox {
       window.removeEventListener('keydown', onKey);
       unsubTool?.();
       unsubTool = null;
+      tagUnsub?.(); tagUnsub = null;
       cancelAnimationFrame(coolRaf);
       for (const e of coolEls) { e.classList.remove('is-cooling'); e.style.removeProperty('--cool'); }
       coolEls = [];

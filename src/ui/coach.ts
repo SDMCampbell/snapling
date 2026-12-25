@@ -5,7 +5,7 @@
  * the room; a pulsing target ring with a little gesture glyph follows the creature. Skippable; shown
  * once per device (the ? button still opens the full controls help).
  */
-import type { HandEvent, HitResult } from '../core/contracts';
+import type { HandEvent, HitResult, ToolId } from '../core/contracts';
 import type { PropEvent } from '../room/props';
 import type { App } from './app';
 import { isMouseDevice } from './beat';
@@ -13,6 +13,7 @@ import { clear, h, reducedMotion } from './dom';
 import { icon, type IconName } from './icons';
 import { prefs } from './platform';
 import { roomDef, type RoomId } from '../room/rooms';
+import { TICK_KINDS, TOOL_TEACH } from './tools';
 
 type StepId = 'punch' | 'cannon' | 'slap' | 'tools';
 interface Step { id: StepId; icon: IconName; touch: string; mouse: string; ring: boolean; timeout: number }
@@ -38,6 +39,12 @@ export interface Coach {
    * tip pointing at its attraction. Does nothing while the coach runs or once seen. Returns true if shown.
    */
   roomHint(id: RoomId): boolean;
+  /**
+   * A tool's first equip on this device (not the bare hand): the gesture ring with the tool's own glyph follows
+   * the creature (no pill: the equip tag says the how-to) until the tool lands a hit, the tool changes, or 6 s
+   * pass. Does nothing while the coach or a room tip runs. Returns true if shown.
+   */
+  toolHint(id: ToolId): boolean;
   stop(): void;
 }
 
@@ -58,6 +65,9 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
 
   let step = -1;
   let punches = 0;
+  let tickCount = 0;
+  /** A tool's first-equip ring is up (toolHint). */
+  let toolHintOn = false;
   let raf = 0;
   let stepTimer = 0;
   let unsubs: (() => void)[] = [];
@@ -70,7 +80,23 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     if (hint) { renderHint(); return; }
     if (step < 0) return;
     const s = STEPS[step];
-    text.textContent = (s.id === 'tools' && beltShown() ? 'More ways to vent: tap a tool below!' : (isMouseDevice() ? s.mouse : s.touch)).replace('{name}', name()).replace('{thing}', thing());
+    const teach = TOOL_TEACH[app.world.game?.tool ?? 'hand'] ?? TOOL_TEACH.hand;
+    // the first step teaches whatever is in your hand (a slingshot isn't tapped to punch)
+    const line = s.id === 'punch' ? (isMouseDevice() ? teach.mouse : teach.touch)
+      : s.id === 'tools' && beltShown() ? 'More ways to vent: tap a tool below!' : (isMouseDevice() ? s.mouse : s.touch);
+    text.textContent = line.replace('{name}', name()).replace('{thing}', thing());
+  };
+  /** The gesture glyph for a tool (the ring on the creature and the pill's icon). */
+  const glyphFor = (id: ToolId): IconName => {
+    const g = (TOOL_TEACH[id] ?? TOOL_TEACH.hand).glyph;
+    return g === 'tap' ? (isMouseDevice() ? 'fist' : 'finger') : g;
+  };
+  const setPunchGlyph = () => {
+    if (step < 0 || STEPS[step].id !== 'punch') return;
+    const g = glyphFor(app.world.game?.tool ?? 'hand');
+    clear(glyph); glyph.appendChild(icon(g, 22));
+    clear(ringGlyph); ringGlyph.appendChild(icon(g, 26));
+    ring.dataset.glyph = (TOOL_TEACH[app.world.game?.tool ?? 'hand'] ?? TOOL_TEACH.hand).glyph;
   };
   // --- the one-time room tip ---
   let hint: RoomId | null = null;
@@ -101,6 +127,9 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
     clear(ringGlyph);
     ringGlyph.appendChild(icon(s.id === 'punch' ? (isMouseDevice() ? 'fist' : 'finger') : s.icon, 26));
     ring.dataset.step = s.id;
+    el.dataset.step = s.id;
+    delete ring.dataset.glyph;
+    setPunchGlyph();
     ring.hidden = !s.ring;
     target.hidden = s.id !== 'cannon';
     throwsMissed = 0;
@@ -118,7 +147,10 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
   const onHit = (r: HitResult) => {
     if (step < 0) return;
     const id = STEPS[step].id;
-    if (id === 'punch' && (r.kind === 'punch' || r.kind === 'whack')) { if (++punches >= PUNCHES) advance('punch'); }
+    // the first step: any hit the equipped tool lands counts (ticks once per burst, roughly: every 4th tick)
+    if (id === 'punch' && r.kind !== 'smash' && r.tool === (app.world.game?.tool ?? r.tool)) {
+      if (!TICK_KINDS.has(r.kind) || ++tickCount % 4 === 1) { if (++punches >= PUNCHES) advance('punch'); }
+    }
     else if (id === 'slap' && (r.kind === 'slap' || r.kind === 'whip')) advance('slap');
   };
   const onHand = (e: HandEvent) => {
@@ -135,6 +167,10 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
 
   const tick = () => {
     raf = requestAnimationFrame(tick);
+    if (toolHintOn) {
+      if (app.world.bodyScreenPos(pos)) ring.style.transform = `translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
+      return;
+    }
     if (hint && step < 0) {
       if (app.world.bodyScreenPos(pos)) ring.style.transform = `translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`;
       if (app.world.attractionScreenPos(tpos)) {
@@ -185,9 +221,10 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       if (prefs.get('coachDone')) return false;
       api.stop();
       punches = 0;
+      tickCount = 0;
       skip.hidden = false;
       el.hidden = false;
-      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onProps(onProps), app.world.onTool(() => advance('tools')), app.creatures.onChange(renderText), app.world.onRoom(() => { if (step >= 0 && STEPS[step].id === 'cannon' && noThing()) advance('cannon'); else renderText(); })];
+      unsubs = [app.world.onHit(onHit), app.world.onHand(onHand), app.world.onProps(onProps), app.world.onTool(() => { if (step >= 0 && STEPS[step].id === 'punch') { renderText(); setPunchGlyph(); } else advance('tools'); }), app.creatures.onChange(renderText), app.world.onRoom(() => { if (step >= 0 && STEPS[step].id === 'cannon' && noThing()) advance('cannon'); else renderText(); })];
       raf = requestAnimationFrame(tick);
       show(0);
       return true;
@@ -216,8 +253,36 @@ export function createCoach(app: App, opts: { toolboxButton: HTMLElement; toolbo
       pill.classList.remove('is-in'); void pill.offsetWidth; pill.classList.add('is-in');
       return true;
     },
+    toolHint(id) {
+      if (step >= 0 || hint || id === 'hand' || !TOOL_TEACH[id]) return false;
+      const key = `toolHint.${id}`;
+      if (prefs.get(key)) return false;
+      prefs.set(key, '1');
+      api.stop();
+      el.hidden = false;
+      el.classList.add('coach--ring-only');
+      toolHintOn = true;
+      clear(ringGlyph); ringGlyph.appendChild(icon(glyphFor(id), 26));
+      ring.dataset.step = 'tool';
+      ring.dataset.glyph = TOOL_TEACH[id].glyph;
+      ring.hidden = false;
+      const end = () => api.stop();
+      unsubs = [
+        app.world.onHit((r) => { if (r.tool === id && r.kind !== 'smash') end(); }),
+        app.world.onTool((t) => { if (t !== id) end(); }),
+        app.world.onRoom(end),
+      ];
+      raf = requestAnimationFrame(tick);
+      clearTimeout(hintTimer);
+      hintTimer = window.setTimeout(end, 6000);
+      return true;
+    },
     stop() {
       cancelAnimationFrame(raf);
+      el.classList.remove('coach--ring-only');
+      toolHintOn = false;
+      delete el.dataset.step;
+      delete ring.dataset.glyph;
       clearTimeout(stepTimer);
       clearTimeout(hintTimer);
       hint = null;

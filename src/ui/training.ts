@@ -101,12 +101,19 @@ export function createTrainingPanel(app: App, hud: BeatHud): TrainingPanel {
   };
   // ---- fade out of the way when the creature is knocked behind the panel ---------------------
   const bp = { x: 0, y: 0 };
+  const fx = { l: 0, t: 0, r: 0, b: 0 };
   let raf = 0, behind = false;
   const watch = () => {
     raf = requestAnimationFrame(watch);
     if (el.hidden) return;
     const b = el.getBoundingClientRect(), m = 28;
-    const on = app.world.bodyScreenPos(bp) && bp.x > b.left - m && bp.x < b.right + m && bp.y > b.top - m && bp.y < b.bottom + m;
+    let on = app.world.bodyScreenPos(bp) && bp.x > b.left - m && bp.x < b.right + m && bp.y > b.top - m && bp.y < b.bottom + m;
+    // a big tool effect passing behind it (a falling anvil, a black hole) fades it too
+    const g = app.world.game as { canvas?: HTMLCanvasElement; toolEffectRect?: (o: typeof fx) => boolean } | null;
+    if (!on && g?.toolEffectRect?.(fx) && g.canvas) {
+      const c = g.canvas.getBoundingClientRect();
+      on = fx.l + c.left < b.right && fx.r + c.left > b.left && fx.t + c.top < b.bottom && fx.b + c.top > b.top;
+    }
     if (on !== behind) { behind = on; el.classList.toggle('is-behind', on); }
   };
   let unsubs: (() => void)[] = [];

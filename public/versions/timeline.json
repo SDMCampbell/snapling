@@ -1,5 +1,5 @@
 {
-  "current_best": 30,
+  "current_best": 31,
   "versions": [
     {
       "version": 0,
@@ -371,6 +371,18 @@
       "featured": false,
       "note": "In 'Zap, soak & tease' next to the spray bottle, the only other held stream: the spray only soaks, the wand soaks and then floats it off. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): holding the wand beside it engulfs it in 0.4-1.3 s, it floats to near the ceiling and pops by itself after 3.2 s or when tapped (after 0.6 s), wet 0.9+ after a bubble, so a taser short-circuits next. It's a tease tool like the feather: the pop and the floor hit do 3.8-4.5% a bubble; holding and popping as fast as it goes: 9% in 8 s. A tap only puffs two bubbles and the hoop must be re-dipped for 0.85 s after a pop, so a tap-spam (117 taps in 8 s) floats and pops it 4 times for 17%, not a machine gun. POP! gets a faint water frame (no flash). Blow, plip, BLOOOP and pop sounds play without errors but were not heard.",
       "path": "versions/v30/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 31,
+      "cycle": 6,
+      "title": "Every tool teaches its own move",
+      "direction": "navigation",
+      "hypothesis": "A player holding any of the 15 tools is told that tool's move, not 'Tap Bean to punch!': the first-play coach's first step says how to use whatever is equipped (and changes when you switch), with that gesture's glyph on the ring round the creature, and counts any hit the tool lands; a tool's first equip on a device keeps its equip tag up until you've tried it (up to 5 s) and puts its gesture ring on the creature. Plus cycle-1 debts: the training readout fades when a falling anvil or a black hole passes behind it, the touch cursor's little anvil no longer lingers over the creature after a tap, and the smoke check that compares the readout with the Pulp-o-meter waits for the damage to settle and reads both together.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "Checked at 390x670 (touch) and 1280x800 (mouse) on a fresh device: the coach starts 'Tap Bean to punch!', switching to the slingshot changes it to 'Press anywhere, pull back, let go!' with a fling glyph, three slingshot hits move it on to the slap step (before, slingshot hits never counted, so the step waited out its 25 s timeout). The equip tag no longer covers the coach's pill during that step (it said the same thing). With the coach done, equipping the black hole the first time shows its sparkle ring on the creature and a 5 s tag that leaves 0.7 s after the first hit; the second equip gets only the usual 2.6 s tag. An anvil dropped on a creature under the readout faded it during the fall on both sizes. The readout-vs-meter flake (10.0% vs 11.5% once in cycle 1) was a test timing issue: the meter was read after a screenshot, so a late wall smash could land between the two reads; both now read 10.0% vs 10.0%. Whether a first-time person notices the ring is untested.",
+      "path": "versions/v31/index.html",
       "date": "2026-12-24"
     }
   ]

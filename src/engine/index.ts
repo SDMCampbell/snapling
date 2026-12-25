@@ -65,6 +65,8 @@ export interface EngineGame extends Game {
   readonly impactFrameCount: number;
   /** True while an impact frame holds time frozen. */
   readonly impactFrameActive: boolean;
+  /** The equipped tool's big effect in flight (a falling anvil, a black hole) as a canvas CSS px box; false if none. */
+  toolEffectRect(out: { l: number; t: number; r: number; b: number }): boolean;
   /** Debug / captures: stretch impact-frame timing by this factor (1 = normal). */
   impactTimeScale: number;
   /** Called when an impact frame snaps back (its `word`, for the HUD to pop up beside the hit). */
@@ -416,6 +418,7 @@ function buildGame(container: HTMLElement, physics: EnginePhysics): EngineGame {
     tools: TOOLS,
     get tool() { return hand.tool; },
     get toolCooldown() { return hand.cooldown; },
+    toolEffectRect: (out) => hand.effectRect(out),
     setTool,
     get roomBounds() { return getRoomBounds(); },
     onRoomBounds: (cb) => onRoomBoundsChange(cb),

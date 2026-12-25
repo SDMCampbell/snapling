@@ -122,6 +122,10 @@ export class Hand {
   get isPunching() { return this.ctl.busy; }
   /** The equipped tool's remaining cooldown (1 just used .. 0 ready; 0 for tools without one). */
   get cooldown(): number { return this.ctl.cooldown ?? 0; }
+  /** The equipped tool's big effect in flight, as a canvas CSS px box (see ToolController.effectRect). */
+  effectRect(out: { l: number; t: number; r: number; b: number }): boolean {
+    try { return !!this.ctl.effectRect?.(out); } catch { return false; }
+  }
   /** True while the cursor is on screen. */
   get visible() { return this.appear > 0.01; }
   /** The tool's business end (world, z = 0). Do not mutate. */

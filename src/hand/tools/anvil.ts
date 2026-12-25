@@ -150,8 +150,21 @@ export class AnvilTool implements ToolController {
   private chain = -1;
   private readyPing = 0;
   private spin = 0;
+  /** What the last drop was called with: on touch the cursor's little anvil hides while a drop is in (it read as a second anvil). */
+  private lastTapKind: 'mouse' | 'touch' = 'mouse';
 
   constructor(host: ToolHost) { this.h = host; }
+
+  effectRect(out: { l: number; t: number; r: number; b: number }): boolean {
+    const d = this.drop;
+    if (!d) return false;
+    const ppm = getRoomBounds().pxPerMeter;
+    this.h.toScreen(d.x, d.y, this.scr2);
+    const hw = d.half * ppm * 1.1;
+    out.l = this.scr2.x - hw; out.r = this.scr2.x + hw;
+    out.t = this.scr2.y - d.half * ppm * 1.25; out.b = this.scr2.y + 4;
+    return true;
+  }
 
   get busy() { return !!this.drop && this.drop.phase === 'fall'; }
   get effects() { return !!this.drop; }
@@ -188,6 +201,7 @@ export class AnvilTool implements ToolController {
   tap(point: THREE.Vector3, entity: Entity | null) {
     if (this.drop && this.drop.phase === 'fall') return;
     if (!this.cool.trigger()) return;
+    this.lastTapKind = this.h.kind;
     const b = getRoomBounds();
     // drops in a row grow (live time, so impact frames don't break the chain)
     this.chain = this.liveTime - this.lastDropAt < ANVIL_TIMING.chainWindow ? this.chain + 1 : 0;
@@ -321,7 +335,7 @@ export class AnvilTool implements ToolController {
     const ppm = getRoomBounds().pxPerMeter;
     const d = this.drop;
     if (d) this.drawDrop(g, d, dpr, ppm);
-    if (h.appear > 0.01) this.drawCursor(g, dpr);
+    if (h.appear > 0.01 && !(d && this.lastTapKind === 'touch')) this.drawCursor(g, dpr);
   }
 
   private drawDrop(g: CanvasRenderingContext2D, d: Drop, dpr: number, ppm: number) {

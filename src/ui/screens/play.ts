@@ -77,6 +77,8 @@ export function createPlay(app: App): Screen {
     toolboxOpen: () => toolbox.isOpen,
     belt: toolbox.belt,
   });
+  // a tool's first equip on this device: its gesture ring on the creature until it's been tried
+  app.world.onTool((id) => { if (app.current === 'play') coach.toolHint(id); });
 
   // ---- The ⋯ menu (phones) / a row of icon buttons (desktop) ------------------------------
   const item = (o: { icon: IconName; label: string; testid: string; onClick: () => void }) => h('button', {

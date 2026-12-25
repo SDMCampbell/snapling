@@ -104,6 +104,11 @@ export interface ToolController {
   /** A drag that starts on a creature swings the tool (bat / rag) instead of grabbing it;
    *  a still press-and-hold still grabs. */
   readonly dragSwings?: boolean;
+  /**
+   * Optional: the canvas CSS px box of a big effect in flight away from the cursor (a falling anvil, an open black
+   * hole), so DOM panels over the room can fade out of its way. False when there's none.
+   */
+  effectRect?(out: { l: number; t: number; r: number; b: number }): boolean;
   equip(): void;
   /** Quick click / tap at `point` (`entity` = under it, or null). */
   tap(point: THREE.Vector3, entity: Entity | null): void;

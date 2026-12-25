@@ -2628,3 +2628,7 @@ a.btn { text-decoration: none; }
   .training__toggle, .training__reset { min-height: 26px; }
   .training__v { font-size: 13px; }
 }
+
+/* A tool's first equip: only the gesture ring on the creature (the equip tag says the how-to) */
+.coach--ring-only .coach__pill { display: none; }
+.coach-ring[data-glyph='swipe'] .coach-ring__glyph { animation-name: coach-swipe; }

@@ -182,6 +182,17 @@ export class BlackHoleTool implements ToolController {
 
   constructor(host: ToolHost) { this.h = host; }
 
+  effectRect(out: { l: number; t: number; r: number; b: number }): boolean {
+    const o = this.hole;
+    if (!o) return false;
+    const ppm = getRoomBounds().pxPerMeter;
+    this.h.toScreen(o.x, o.y, this.scr);
+    const R = BLACKHOLE.radius * ppm * 1.2;
+    out.l = this.scr.x - R * 2.3; out.r = this.scr.x + R * 2.3;
+    out.t = this.scr.y - R * 1.4; out.b = this.scr.y + R * 1.4;
+    return true;
+  }
+
   get busy() { return !!this.hole && this.hole.phase !== 'collapse'; }
   get effects() { return !!this.hole; }
   get anchor() { return this.hole ? this.anchorV.set(this.hole.x, this.hole.y, 0) : this.cursor; }
