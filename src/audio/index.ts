@@ -29,6 +29,7 @@ const THROTTLE: Record<string, number> = {
   growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
   tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8, overkill: 0.12,
   anvil: 0.2, anvilWhistle: 0.3, anvilThud: 0.2,
+  plungerFire: 0.12, plungerStick: 0.08, plungerPop: 0.1,
   slingStretch: 0.3, slingTwang: 0.12, slingHit: 0.06, slingBounce: 0.05,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
@@ -670,6 +671,34 @@ class SfxEngine {
     tone(bus, t, { from: 380 + 300 * s, to: 220, glide: 0.05, dur: 0.07, gain: 0.06 + 0.12 * s, attack: 0.001 });
   }
 
+  /** The bungee plunger shoots out: a rubbery fwip with the cord whirring after it. */
+  plungerFire() {
+    const g = this.gate('plungerFire', 0.12); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 260, to: 900, glide: 0.08, dur: 0.1, gain: 0.12, attack: 0.002 });
+    noise(bus, t, { filter: 'bandpass', freq: 2400, q: 1.2, dur: 0.14, gain: 0.07, attack: 0.01 });
+  }
+
+  /** It sticks: a wet THWUCK (a low thud + a short suction squelch). */
+  plungerStick(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('plungerStick', 0.08); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 170, to: 70, glide: 0.06, dur: 0.12, gain: 0.25 + 0.1 * s, attack: 0.001 });
+    noise(bus, t + 0.01, { filter: 'lowpass', freq: 900, q: 2, dur: 0.1, gain: 0.16, attack: 0.002 });
+    tone(bus, t + 0.05, { type: 'triangle', from: 520, to: 300, glide: 0.07, dur: 0.09, gain: 0.08, vibrato: { rate: 40, depth: 40 } });
+  }
+
+  /** It pops off: a rising SHLOOP-pop, bigger after a big fling. */
+  plungerPop(speed: number) {
+    const s = clamp01(speed / 12);
+    const g = this.gate('plungerPop', 0.1); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'triangle', from: 220, to: 700 + 500 * s, glide: 0.09 + 0.05 * s, dur: 0.12 + 0.06 * s, gain: 0.14 + 0.08 * s, attack: 0.003 });
+    tone(bus, t + 0.1 + 0.05 * s, { from: 1300, to: 900, glide: 0.03, dur: 0.04, gain: 0.12, attack: 0.001 });
+    noise(bus, t, { filter: 'bandpass', freq: 700, q: 1.4, dur: 0.12, gain: 0.08, attack: 0.01 });
+  }
+
   /** Two-note "wheee-whoo" whistle + crowd noise swell for a home run. */
   cheer() {
     const g = this.gate('cheer', 1.6); if (!g) return;
@@ -759,7 +788,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698, plunger: 349 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

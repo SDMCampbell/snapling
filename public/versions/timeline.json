@@ -1,5 +1,5 @@
 {
-  "current_best": 27,
+  "current_best": 28,
   "versions": [
     {
       "version": 0,
@@ -335,6 +335,18 @@
       "featured": false,
       "note": "In a new 'From afar' section of the toolbox. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): aimed shots land (4-5 of 5 per pass), tap-flicks land 7/7, a shot pulled toward the creature off the far wall comes back as a bank shot (5/6 on desktop; on the phone it depends on where the creature stands). A full pull hits at strength 0.82, 5.2% of the Pulp-o-meter; a bank 0.72, 4.3%. The first build let a tap-spam fire 88 balls in 8 s and K.O. in 2.3 s; a 0.42 s reload (the pouch shows empty) brought it to 84% in 8 s, under the bare hand's 94%. A miss used to rattle round and score lucky full-strength 'bank shots' 1.7 s later; balls are now spent after 3 bounces or 1.3 s. Twang, boink and bounce sounds play without errors but were not heard.",
       "path": "versions/v27/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 28,
+      "cycle": 5,
+      "title": "Bungee Plunger",
+      "direction": "core-interaction",
+      "hypothesis": "A grab from across the room, the one verb no tool had: press anywhere and a plunger on a bungee cord shoots at the creature and sticks (THWUCK!); keep holding and the cord reels it in to a leash's length from your finger, so you can drag it about the room from afar and fling it into a wall when you let go (the plunger pops off, SHLOOP!). A tap is a yank: it sticks, tugs it toward you and pops.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "The second 'From afar' weapon. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): every tap sticks (3/3 THWUCKs a pass, 1.6% each) and a tap-yank moved it ~350 px on the phone; held, it follows the finger on the cord and a fling smashes it into the wall (1.6-3.5% more). The first build reeled it right into your fist, so it looked like the bare-hand grab; the cord now stops at 0.75 m, so the plunger, the taut yellow cord and the creature stay apart. A tap-spam fired 86 plungers in 8 s for 103%; it now has to come back before the next shot: 54% in 8 s, under the bare hand's 94% (it is for moving it about, not damage). A big fling gets a small water-blue SHLOOP! frame (calm frame with the word under reduced motion). Sounds play without errors but were not heard.",
+      "path": "versions/v28/index.html",
       "date": "2026-12-24"
     }
   ]

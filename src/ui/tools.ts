@@ -16,13 +16,14 @@ export const FALLBACK_TOOLS: readonly ToolInfo[] = [
   { id: 'feather', group: 'mess', name: 'Feather', blurb: 'Tickle torture', howTo: { mouse: 'Wiggle over it', touch: 'Wiggle on it' } },
   { id: 'overkill', group: 'over', name: 'Overkill Fist', blurb: 'Every hit is the season finale', howTo: { mouse: 'Click for a dramatic haymaker', touch: 'Tap for a dramatic haymaker' } },
   { id: 'slingshot', group: 'throw', name: 'Slingshot', blurb: 'Pull back, let fly', howTo: { mouse: 'Press, pull back and let go', touch: 'Press, pull back and let go' } },
+  { id: 'plunger', group: 'throw', name: 'Bungee Plunger', blurb: 'Stick it, reel it, fling it', howTo: { mouse: 'Hold, move, let go', touch: 'Hold, move, let go' } },
   { id: 'anvil', group: 'over', name: 'Sky Anvil', blurb: 'Drop one from the sky', howTo: { mouse: 'Click to drop an anvil on it', touch: 'Tap to drop an anvil on it' } },
 ];
 
 /** Tool card accent colours (match the style palette). */
 export const TOOL_TINT: Record<ToolId, string> = {
   hand: 'var(--sun-l)', boxing: '#ffd3cc', mallet: '#ffe2b8', bat: '#f3e1c6', pan: '#dfe3ea',
-  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2', anvil: '#dfe4f0', slingshot: '#ffe0d6',
+  taser: '#fff3a6', water: '#cfeeff', rag: '#d8f6e8', feather: '#f1dcff', overkill: '#ffc9c2', anvil: '#dfe4f0', slingshot: '#ffe0d6', plunger: '#ffe7a8',
 };
 
 /** Tick-based kinds: many small hits per second, coalesced in the HUD. */
@@ -53,6 +54,7 @@ export const CARD_COPY: Record<ToolId, { blurb: string; mouse: string; touch: st
   overkill: { blurb: 'Every hit is a finale', mouse: 'Click to finish', touch: 'Tap to finish' },
   anvil: { blurb: 'Drop one from the sky', mouse: 'Click to drop', touch: 'Tap to drop' },
   slingshot: { blurb: 'Bank shots hit harder', mouse: 'Pull back & let go', touch: 'Pull back & let go' },
+  plunger: { blurb: 'Stick it, reel it, fling it', mouse: 'Hold, move, let go', touch: 'Hold, move, let go' },
 };
 
 /** Toolbox sections, in order (a tool without a group counts as 'hit'). */

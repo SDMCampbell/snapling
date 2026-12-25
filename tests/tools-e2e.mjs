@@ -31,6 +31,8 @@ const PLAN = [
   { tool: 'anvil', gesture: 'tap', kind: 'whack', min: 3, status: 'flattened', impactFrames: 3, cooldown: true, wait: 1100 },
   // the slingshot: press away from it, pull back (away from it) and let go; the ball flies across and hits
   { tool: 'slingshot', gesture: 'pull', kind: 'punch', min: 3 },
+  // the bungee plunger: a tap shoots it, it sticks (THWUCK, a 'slap') and yanks; it has to come back first
+  { tool: 'plunger', gesture: 'tap', kind: 'slap', min: 3, wait: 750 },
 ];
 
 async function run(label, ctxOpts, touch) {

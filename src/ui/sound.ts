@@ -60,6 +60,7 @@ export function installSound(app: App): void {
       sfx.anvil(s, anvilChain);
       if (anvilChain >= 2) setTimeout(() => sfx.glassHit(), 90); // the screen cracks
     } else if (tool === 'slingshot') sfx.slingHit(s);
+    else if (tool === 'plunger') sfx.plungerStick(s);
     else if (tool === 'boxing') sfx.boxing(s);
     else if (tool === 'mallet') sfx.boing(s);
     else if (tool === 'bat') sfx.crack(s, s > 0.8);
@@ -83,8 +84,8 @@ export function installSound(app: App): void {
     const tool = e.tool || 'hand';
     switch (e.type) {
       // the Sky Anvil's 'swing' is the drop (its speed carries the fall time), its 'whiff' the floor
-      case 'swing': if (tool === 'slingshot') sfx.slingTwang(e.speed); else if (tool === 'anvil') sfx.anvilWhistle(e.speed); else if (tool === 'hand') sfx.whoosh(e.speed); else sfx.toolWhoosh(tool, e.speed); break;
-      case 'whiff': if (tool === 'slingshot') sfx.slingBounce(e.speed); else if (tool === 'anvil') sfx.anvilThud(); else if (tool === 'hand') sfx.whoosh(Math.max(3, e.speed)); else sfx.toolWhoosh(tool, Math.max(3, e.speed)); break;
+      case 'swing': if (tool === 'plunger') sfx.plungerFire(); else if (tool === 'slingshot') sfx.slingTwang(e.speed); else if (tool === 'anvil') sfx.anvilWhistle(e.speed); else if (tool === 'hand') sfx.whoosh(e.speed); else sfx.toolWhoosh(tool, e.speed); break;
+      case 'whiff': if (tool === 'plunger') sfx.plungerPop(e.speed); else if (tool === 'slingshot') sfx.slingBounce(e.speed); else if (tool === 'anvil') sfx.anvilThud(); else if (tool === 'hand') sfx.whoosh(Math.max(3, e.speed)); else sfx.toolWhoosh(tool, Math.max(3, e.speed)); break;
       case 'grab': sfx.grab(); setTimeout(() => sfx.voice('eep', pitch()), 60); break;
       case 'throw': sfx.throwSwoosh(e.speed); break;
       case 'tool-start':
