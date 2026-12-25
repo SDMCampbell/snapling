@@ -1,6 +1,6 @@
 # Agile Loops run: how a cycle is run in this repo
 
-This is the working brief for whoever runs a cycle (6 rounds) of the Agile Loops refinement run on
+This is the working brief for whoever runs a cycle (6 rounds in run 1, 4 in run 2; see `settings` in the state file) of the Agile Loops refinement run on
 Snapling. The run's state lives in `iteration-state.json` (counters, strongest version, the brief for
 the next round); the version history lives in `public/versions/timeline.json`.
 
@@ -44,6 +44,15 @@ Read them first. This file only adds what is specific to Snapling.
   own port (snapshots have no `window.__snapling` hooks, so bots can't drive them). In dev, a snapshot
   opens at `/versions/v<N>/` with the trailing slash (before 2026-12-19 that URL silently served the live
   game, which made some cycle 4 comparisons compare the new code with itself).
+- Weapons and balance (since run 2): play a new tool in the Training Room (`world.setRoom('training')`; its readout shows
+  each hit's share of the Pulp-o-meter). `npm run balance` gives the time to K.O. per tool, each played as fast as it
+  allows (it taps tools with no cadence limit about 12 times a second, so check tap-spam on every first build and read
+  those numbers with care). `npm run sound-levels` renders every weapon sound offline and prints its loudness; level trims
+  live in `LEVEL` in `src/audio/index.ts`. Neither is a pass/fail check, and neither replaces a person playing.
+- Sequences: headless Chrome runs the game slowly (about 7 frames a second at phone size, 200 ms per `page.screenshot`).
+  Record a CDP screencast (`Page.startScreencast`) and lay the frames out as a sheet; judge what happens, not how fast
+  it feels, and log speed and feel as unverified.
+- Run one e2e suite at a time and don't edit `src/` while one runs (the dev server transforms modules on request).
 - Every round: `npm run typecheck` and `npm test` must pass. Run the e2e suites the change touches
   (`npm run smoke`, `npm run test:beat`, `npm run test:tools`). At the end of the cycle all of them must
   pass, plus `npm run build` and `npm run test:versions`. Update a test only when the experiment changed

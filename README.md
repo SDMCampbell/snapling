@@ -2,7 +2,13 @@
 
 Snap a photo of the thing that wronged you and it becomes a living, squishy voxel creature you can punch, slap, grab, throw and beat to a pulp.
 
-**Toolbox** — glove, boxing gloves, mallet, baseball bat, frying pan, taser, spray bottle, wet rag, feather, Overkill Fist (keys 1–9 and 0 on desktop), plus bubble wand, slingshot, bungee plunger, banana peel, Sky Anvil, Pocket Black Hole, Doodle Express and Gravity Switch ([ and ] step through every tool). The Gravity Switch (`src/hand/tools/gravity.ts`): press and hold anywhere to charge the lever, let go and gravity flips for a moment: everything loose falls up (the creature slams into the ceiling, the tin cans too), then the lever snaps back and it is thrown at the floor; a longer charge pulls harder and stays flipped longer; a tap does nothing. Gravity is `physics.gravityScale` (1 = normal), set through `game.setGravity`; the switch always puts it back. The Doodle Express (`src/hand/tools/express.ts`): press and drag to draw a railway track through the room (loops welcome); let go and a train bursts out of a tunnel at one end, runs along your track and, if it meets the creature, hits it, carries it on its cowcatcher to the end of the line and hurls it on; one train at a time. The banana peel (`src/hand/tools/peel.ts`) is a trap: tap the floor to toss one there (up to three lie about, and they stay while you use other tools); an idle creature wanders over for a look, and whatever steps on one or is knocked across it slips, flips and lands on its back (faster = a WIPEOUT). The bubble wand (`src/hand/tools/bubble.ts`): hold to blow bubbles that stick and soap it up (wet: zap it after); enough and it floats off in a big bubble; tap to pop it and it drops. Wet creatures short-circuit when tased. The Pocket Black Hole (`src/hand/tools/blackhole.ts`) opens where you tap (above the creature if you tap on it), darkens the room as it pulls everything in, drags the creature in along a spiral and spits it into the far wall; one hole per 1.7 s (`BLACKHOLE_TIMING`).
+**Toolbox** — 18 tools in four sections (one file per tool in `src/hand/tools/`; the toolbox sheet and the phone's belt group them the same way). Keys 1–9 and 0 on desktop stay on the first ten; [ and ] step through every tool.
+- **Punch & bonk**: bare hand, boxing gloves, mallet (squashes it flat), baseball bat (launches it; a hard wall hit is a home run), frying pan (BONK, spiral eyes).
+- **Zap, soak & tease**: taser (worse when wet), spray bottle, wet rag (towel snap), feather (tickles, no damage), **bubble wand** (hold to blow bubbles that soap it up; enough and it floats off in a big bubble; tap to pop it and it drops).
+- **From afar**: **slingshot** (press, pull back, let go; a shot off a wall is a bank shot), **bungee plunger** (press anywhere: it sticks; hold to drag the creature about on the cord, let go to fling it), **banana peel** (a trap: tap the floor to toss one there, up to three; an idle creature wanders over for a look, and whatever steps on one or is knocked across it slips, flips and lands on its back; peels stay live while you use other tools).
+- **Way too much**: Overkill Fist (every hit is a full impact-frame sequence; 0.5 s between punches), **Sky Anvil** (tap to call in a gigantic anvil; drops in a row grow), **Pocket Black Hole** (opens where you tap, darkens the room, drags the creature in along a spiral and spits it into the far wall; one hole per 1.4 s), **Doodle Express** (press and drag to draw a railway track, loops welcome; let go and a train runs it, hits the creature, carries it on its cowcatcher to the end of the line and throws it on), **Gravity Switch** (hold anywhere to charge, let go and gravity flips: everything loose falls up, then is thrown back at the floor; a longer charge pulls harder; a tap does nothing).
+
+The eight tools in bold were added in Agile Loops run 2 (v25–v36); the last four are the outlandish ones. Three pieces of plumbing came with them: a tool may leave traps that stay live while another tool is equipped (`ToolController.lingers` / `linger`, hits name their tool with `ToolHit.tool`); gravity is `physics.gravityScale` (1 = normal), set through `game.setGravity` (the Gravity Switch always puts it back); and the creature takes a bait nudge (`Avatar.lure`) and a throw credited to a tool (`Avatar.launch(..., { tool })`). Balance is checked with `npm run balance` (time to K.O. per tool) and sound levels with `npm run sound-levels` (offline render; trims in `LEVEL` in `src/audio/index.ts`).
 
 **Impact frames** — big hits freeze for a beat and cut through a few held frames in a glowing line-art style
 (drawn by one GPU pass per frame): the creature and the tool traced as glowing lines on black, an inverted white frame
@@ -79,14 +85,16 @@ npm run test:beat    # real-app mouse + touch check that punches, slaps and thro
 npm run test:tools   # every toolbox tool used on the real creature (mouse + touch), status effects, wet+zap combo
 npm run test:versions # after a build: every version snapshot boots, and the in-game timeline works
 npm run test:deploy  # a returning player's first launch after a new deploy loads the new version
+npm run balance      # not a pass/fail check: time to K.O. for every tool, each played as fast as it allows (phone touch)
+npm run sound-levels # not a pass/fail check: offline loudness of every weapon sound
 ```
 Module harnesses (run `npx vite` and open the page): `src/engine/dev/`, `src/capture/dev/`, `src/avatar/dev/`.
 
 ## Refinement runs (Agile Loops)
 The game is refined in versioned build, test and decide rounds. Every version stays playable at
 `/versions/v<N>/` and on the in-game timeline ("Versions" on the home screen). Start with
-`docs/HANDOFF-AGILE-LOOPS-RUN-1.md` (where run 1 ended and the brief for the next run), then
-`docs/AGILE-LOOPS.md` (how a cycle is run). State: `iteration-state.json`; history:
+`docs/HANDOFF-AGILE-LOOPS-RUN-2.md` (where run 2 ended, v36: the eight new weapons and the brief for the next run),
+then `docs/HANDOFF-AGILE-LOOPS-RUN-1.md` (run 1, v0 to v24) and `docs/AGILE-LOOPS.md` (how a cycle is run). State: `iteration-state.json`; history:
 `public/versions/timeline.json`; new snapshot: `npm run snapshot -- <N> "title"`.
 
 ## Layout
