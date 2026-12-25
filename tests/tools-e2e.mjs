@@ -29,6 +29,8 @@ const PLAN = [
   { tool: 'overkill', gesture: 'tap', kind: 'punch', min: 3, impactFrames: 3, cooldown: true },
   // the Sky Anvil: a tap drops an anvil out of the sky that pancakes it, with an impact frame per landing
   { tool: 'anvil', gesture: 'tap', kind: 'whack', min: 3, status: 'flattened', impactFrames: 3, cooldown: true, wait: 1100 },
+  // the slingshot: press away from it, pull back (away from it) and let go; the ball flies across and hits
+  { tool: 'slingshot', gesture: 'pull', kind: 'punch', min: 3 },
 ];
 
 async function run(label, ctxOpts, touch) {
@@ -70,6 +72,11 @@ async function run(label, ctxOpts, touch) {
         await sleep(p.wait ?? (p.tool === 'mallet' ? 250 : p.tool === 'overkill' ? 800 : 450));
         await sampleStatus();
         await sleep(p.tool === 'mallet' ? 500 : 0);
+      } else if (p.gesture === 'pull') {
+        const side = b.x > vw / 2 ? -1 : 1, fx = clampX(b.x + side * vw * 0.25), fy = b.y - 20;
+        await down(fx, fy);
+        for (let s = 1; s <= 8; s++) { await move(clampX(fx + side * vw * 0.12 * s / 8), fy + 15 * s / 8); await sleep(20); }
+        await up(); await sleep(900);
       } else if (p.gesture === 'swipe') {
         const dir = i % 2 ? -1 : 1, x0 = clampX(b.x - dir * 140), x1 = clampX(b.x + dir * 140);
         await down(x0, b.y);

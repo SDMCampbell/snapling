@@ -18,6 +18,7 @@
  *                  (a launch into the wall: HOME RUN!)        1.0         gold       L U X L B T, beam along the flight
  *   Overkill Fist  EVERY hit, escalating with the chain       1.05-1.5    purple     L X U T .. L X L X B U T, crack from the 3rd
  *                  (at most one super punch per OVERKILL_TIMING.cooldown s)
+ *   slingshot      hard shots >= 0.8, bank shots always            0.35-0.5    red / gold subtle / L, "BANK SHOT!"
  *   Sky Anvil      every drop that lands, bigger in a row         1.05-1.4    ink        L B U .. L X L X B U T, beam from above, crack from the 3rd
  *                  (one drop per ANVIL_TIMING.cooldown s)
  */
@@ -143,4 +144,10 @@ export function anvilImpact(chain: number): ImpactSpec {
     word,
     crack: c >= 2 ? Math.min(0.9, 0.5 + 0.15 * (c - 2)) : 0,
   };
+}
+
+/** A slingshot ball: a bank shot (it bounced off the room first) always gets a gold frame and its word; a hard straight shot a faint one. */
+export function slingImpact(s: number, bank: boolean): ImpactSpec | null {
+  if (bank) return { intensity: 0.4 + 0.15 * ramp(s, 0.5, 1), palette: 'gold', frames: 1, word: 'BANK SHOT!' };
+  return s >= 0.8 ? { intensity: 0.35, palette: 'red', frames: 1 } : null;
 }

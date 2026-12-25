@@ -927,20 +927,31 @@ async function pickTool(page, id) {
   return page.evaluate(() => ({ tool: window.__snapling.app.world.tool, btn: document.querySelector('[data-testid=toolbox-btn]').dataset.tool, toast: document.querySelector('[data-testid=tool-tag]')?.textContent ?? '' }));
 }
 
-/** Every toolbox card fully readable: no clipped text, no ellipsis, whole grid visible without scrolling. */
+/**
+ * Every toolbox card fully readable: no clipped text, no ellipsis, and every card reachable: scrolled
+ * into view, it sits wholly inside the sheet and the screen (since run 2 the sheet is sectioned and
+ * scrolls once the toolbox outgrows a short screen; the equipped card is shown on open).
+ */
 async function cardsFit(page, label) {
   const r = await page.evaluate(() => {
     const bad = [];
+    const g = document.querySelector('.toolbox__grid');
+    const on = g.querySelector('.tool-card.is-on');
+    if (on) {
+      const gr = g.getBoundingClientRect(), cr = on.getBoundingClientRect();
+      if (cr.top < gr.top - 1 || cr.bottom > gr.bottom + 1) bad.push(`equipped ${on.dataset.tool}: not in view on open`);
+    }
+    const top = g.scrollTop;
     for (const card of document.querySelectorAll('[data-testid=tool-card]')) {
       for (const el of card.querySelectorAll('.tool-card__name, .tool-card__blurb, .tool-card__how')) {
         const cs = getComputedStyle(el);
         if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || cs.textOverflow === 'ellipsis' || /…|\.\.\.$/.test(el.textContent)) bad.push(`${card.dataset.tool}: ${el.textContent}`);
       }
-      const cr = card.getBoundingClientRect();
-      if (cr.bottom > innerHeight + 1 || cr.right > innerWidth + 1) bad.push(`${card.dataset.tool}: off-screen`);
+      card.scrollIntoView({ block: 'nearest' });
+      const gr = g.getBoundingClientRect(), cr = card.getBoundingClientRect();
+      if (cr.top < gr.top - 1 || cr.bottom > gr.bottom + 1 || cr.bottom > innerHeight + 1 || cr.right > innerWidth + 1) bad.push(`${card.dataset.tool}: can't be scrolled fully into view`);
     }
-    const g = document.querySelector('.toolbox__grid');
-    if (g.scrollHeight > g.clientHeight + 2) bad.push(`grid scrolls (${g.scrollHeight} > ${g.clientHeight})`);
+    g.scrollTop = top;
     return bad;
   });
   expect(r.length === 0, `tools ${label}: every card fully readable${r.length ? ' — ' + r.join('; ') : ''}`);

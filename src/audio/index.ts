@@ -29,6 +29,7 @@ const THROTTLE: Record<string, number> = {
   growl: 0.8, counter: 0.6, glass: 0.6, finisher: 1.5, block: 0.06, clank: 0.06, sweep: 1.2,
   tink: 0.1, thump: 0.1, bwomp: 0.12, gulp: 0.4, cannon: 0.8, overkill: 0.12,
   anvil: 0.2, anvilWhistle: 0.3, anvilThud: 0.2,
+  slingStretch: 0.3, slingTwang: 0.12, slingHit: 0.06, slingBounce: 0.05,
   // room gadgets
   gLoad: 0.4, gStart: 0.4, gPay: 0.8, tick: 0.05,
 };
@@ -632,6 +633,43 @@ class SfxEngine {
     noise(bus, t + 0.05, { filter: 'bandpass', freq: 700, q: 0.8, dur: 0.5, gain: 0.12, attack: 0.08 });
   }
 
+  /** Slingshot pulled back: a rubbery creak. */
+  slingStretch() {
+    const g = this.gate('slingStretch', 0.35); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'sawtooth', from: 140 * vary(0.05), to: 230, glide: 0.25, dur: 0.28, gain: 0.05, attack: 0.03, vibrato: { rate: 23, depth: 12 } });
+    noise(bus, t, { filter: 'bandpass', freq: 900, freqTo: 1500, q: 3, dur: 0.25, gain: 0.04, attack: 0.05 });
+  }
+
+  /** Slingshot fired: a band TWANG and a little whoosh (faster shots are brighter). */
+  slingTwang(speed: number) {
+    const s = clamp01(speed / 15);
+    const g = this.gate('slingTwang', 0.4, true); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { type: 'triangle', from: 300 + 260 * s, to: 110, glide: 0.12, dur: 0.22, gain: 0.22, attack: 0.001, vibrato: { rate: 38, depth: 30 } });
+    noise(bus, t, { filter: 'highpass', freq: 2500, dur: 0.02, gain: 0.35 });
+    noise(bus, t + 0.02, { filter: 'bandpass', freq: 600, freqTo: 2400 + s * 1500, q: 1.4, dur: 0.18, gain: 0.08 + s * 0.12, attack: 0.03 });
+  }
+
+  /** A slingshot ball hits it: a rubbery BOINK with a little ring on hard shots. */
+  slingHit(strength: number) {
+    const s = clamp01(strength);
+    const g = this.gate('slingHit', 0.4, true); if (!g) return;
+    const [bus, t] = g;
+    noise(bus, t, { filter: 'bandpass', freq: 1800, q: 1.2, dur: 0.025, gain: 0.5 + 0.3 * s });
+    tone(bus, t, { from: 520 * vary(0.06), to: 180, glide: 0.12, dur: 0.18, gain: 0.32 + 0.2 * s, attack: 0.001 });
+    tone(bus, t, { from: 140, to: 70, dur: 0.12, gain: 0.3 * s });
+    if (s > 0.75) tone(bus, t + 0.03, { type: 'triangle', from: 1320 * vary(0.03), dur: 0.2, gain: 0.1 });
+  }
+
+  /** A slingshot ball bounces off the room: a small rubber boip. */
+  slingBounce(speed: number) {
+    const s = clamp01(speed / 12);
+    const g = this.gate('slingBounce', 0.15); if (!g) return;
+    const [bus, t] = g;
+    tone(bus, t, { from: 380 + 300 * s, to: 220, glide: 0.05, dur: 0.07, gain: 0.06 + 0.12 * s, attack: 0.001 });
+  }
+
   /** Two-note "wheee-whoo" whistle + crowd noise swell for a home run. */
   cheer() {
     const g = this.gate('cheer', 1.6); if (!g) return;
@@ -721,7 +759,7 @@ class SfxEngine {
   equip(tool: string) {
     const g = this.gate('equip', 0.3); if (!g) return;
     const [bus, t] = g;
-    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262 } as Record<string, number>)[tool] ?? 660;
+    const f = ({ hand: 660, boxing: 440, mallet: 392, bat: 494, pan: 587, taser: 880, water: 740, rag: 523, feather: 988, overkill: 330, anvil: 262, slingshot: 698 } as Record<string, number>)[tool] ?? 660;
     noise(bus, t, { filter: 'bandpass', freq: 3000, q: 4, dur: 0.02, gain: 0.25 });
     tone(bus, t + 0.03, { type: 'triangle', from: f, dur: 0.12, gain: 0.14 });
     tone(bus, t + 0.09, { type: 'triangle', from: f * 1.5, dur: 0.16, gain: 0.12 });

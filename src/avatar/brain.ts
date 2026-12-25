@@ -114,7 +114,7 @@ export class Brain {
    */
   guardHit(kind: HitKind, tool: ToolId): 'block' | 'none' {
     if (this.ko || this.t >= this.windupUntil) return 'none';
-    if (kind === 'punch' && tool !== 'boxing' && tool !== 'overkill') { this.fight('block'); return 'block'; }
+    if (kind === 'punch' && tool !== 'boxing' && tool !== 'overkill' && tool !== 'slingshot') { this.fight('block'); return 'block'; }
     return 'none';
   }
 

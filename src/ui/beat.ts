@@ -44,6 +44,7 @@ const TOOL_WORDS: Partial<Record<ToolId, Words>> = {
   bat: { soft: ['CRACK!', 'THWOCK!'], hard: ['CRACK!!', 'THWAAACK!'] },
   pan: { soft: ['BONK!', 'CLANG!'], hard: ['BONG!!', 'CLAAANG!'] },
   anvil: { soft: ['KA-CHUNK!', 'KLANG!'], hard: ['KA-CHUNK!!', 'KLANNNG!!'] },
+  slingshot: { soft: ['PLINK!', 'BOINK!', 'THWIP!'], hard: ['BULLSEYE!', 'BOINNNG!', 'THWAP!'] },
   rag: WORDS.whip,
   feather: WORDS.tickle,
 };

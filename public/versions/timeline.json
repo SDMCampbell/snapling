@@ -1,5 +1,5 @@
 {
-  "current_best": 26,
+  "current_best": 27,
   "versions": [
     {
       "version": 0,
@@ -323,6 +323,18 @@
       "featured": true,
       "note": "The first run-2 weapon, in the new 'Way too much' section next to the Overkill Fist. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): every drop lands (homes onto the creature for most of the fall), 13.8-14% of the Pulp-o-meter per drop, a K.O. in about 8 drops, close to the Overkill Fist (97% vs 89% damage in 8 s of tapping as fast as each allows). The third drop in a row is a 1.6x anvil with a six-frame sequence and screen cracks; at most 4 brightness changes per drop, one drop a second, so it stays under the flash cap; reduced motion gets calm frames with the words. A miss craters the floor; presses during the cooldown do nothing. Sound (whistle, clang, thud) was rendered without errors but not heard.",
       "path": "versions/v26/index.html",
+      "date": "2026-12-24"
+    },
+    {
+      "version": 27,
+      "cycle": 5,
+      "title": "Slingshot",
+      "direction": "core-interaction",
+      "hypothesis": "The first weapon that works from across the room: press anywhere to plant the fork, pull back (a dotted arc shows where it will go) and let go; rubber balls fly under gravity, bounce round the room and hit once. Bounce one off a wall and it's a bank shot: it lands solidly whatever it lost and gets a gold BANK SHOT! frame. A tap flicks a ball at it from where you tapped.",
+      "outcome": "kept",
+      "featured": false,
+      "note": "In a new 'From afar' section of the toolbox. Played in the Training Room at 390x670 (touch) and 1280x800 (mouse): aimed shots land (4-5 of 5 per pass), tap-flicks land 7/7, a shot pulled toward the creature off the far wall comes back as a bank shot (5/6 on desktop; on the phone it depends on where the creature stands). A full pull hits at strength 0.82, 5.2% of the Pulp-o-meter; a bank 0.72, 4.3%. The first build let a tap-spam fire 88 balls in 8 s and K.O. in 2.3 s; a 0.42 s reload (the pouch shows empty) brought it to 84% in 8 s, under the bare hand's 94%. A miss used to rattle round and score lucky full-strength 'bank shots' 1.7 s later; balls are now spent after 3 bounces or 1.3 s. Twang, boink and bounce sounds play without errors but were not heard.",
+      "path": "versions/v27/index.html",
       "date": "2026-12-24"
     }
   ]

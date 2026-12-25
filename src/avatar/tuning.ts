@@ -292,6 +292,9 @@ export const TOOLS = {
   /** Overkill Fist: punches hit harder still and send it flying (the impact frames are the real show). */
   overkillDamage: 1.3,
   overkillKnock: 2.4,
+  /** Slingshot balls: a punch from afar, a bit harder than a bare-hand punch, a modest knock. */
+  slingDamage: 1.5,
+  slingKnock: 1.3,
   /** Whacks. */
   malletDamage: 0.085,
   /** Sky Anvil: a landing anvil squashes like the mallet and hurts a lot (~7-8 drops to K.O., about as fast as the Overkill Fist). */

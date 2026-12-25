@@ -208,7 +208,8 @@ export type HitKind =
  */
 export type ToolId = 'hand' | 'boxing' | 'mallet' | 'bat' | 'pan' | 'taser' | 'water' | 'rag' | 'feather'
   | 'overkill' // the Overkill Fist: a huge gauntlet whose every hit gets the full impact-frame sequence
-  | 'anvil';   // the Sky Anvil: a gigantic anvil dropped out of the sky onto the creature
+  | 'anvil'    // the Sky Anvil: a gigantic anvil dropped out of the sky onto the creature
+  | 'slingshot'; // pull back and fire rubber balls that bounce round the room
 
 /**
  * Where a tool sits in the toolbox (sections in the toolbox sheet, runs on the phone's belt):
